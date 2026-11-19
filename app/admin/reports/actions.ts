@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { supabaseRest } from "@/lib/supabase-rest";
-import { runDailyBrandReports, runBrandRecaps, sendBrandReport, sendTestBrandReport, easternYesterday } from "@/lib/brand-report";
+import { runMonthlyBrandReports, runBrandRecaps, sendBrandReport, sendTestBrandReport, easternYesterday, lastMonthEnd, monthStartFor, BOUNCE_ERROR } from "@/lib/brand-report";
 import { refreshBrandContact } from "@/lib/brand-contact-finder";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
@@ -26,11 +26,12 @@ export async function sendTestAction(formData: FormData) {
   back(result.ok ? { tested: "1" } : { error: result.error ?? "Test send failed" });
 }
 
-/** Sends every draft in one group (same day + kind). */
+/** Sends every draft in one group (same end date + kind). */
 export async function sendAllDraftsAction(formData: FormData) {
   const actor = await requirePermission("reports.send");
   const date = String(formData.get("date") ?? "");
-  const kind = formData.get("kind") === "recap" ? "recap" : "daily";
+  const rawKind = String(formData.get("kind") ?? "");
+  const kind = rawKind === "recap" || rawKind === "daily" || rawKind === "weekly" ? rawKind : "monthly";
   const drafts = await supabaseRest<Array<{ id: string }>>(`brand_report_emails?status=eq.draft&report_date=eq.${date}&kind=eq.${kind}&select=id`, { noStore: true });
   const errors: string[] = [];
   let sent = 0;
@@ -52,16 +53,17 @@ export async function skipReportAction(formData: FormData) {
   back({ skipped: "1" });
 }
 
+/** Builds monthly reports for the calendar month ending on the selected date (default: last month). */
 export async function generateReportsAction(formData: FormData) {
   const actor = await requirePermission("reports.manage");
-  const date = String(formData.get("date") ?? "") || easternYesterday();
+  const date = String(formData.get("date") ?? "") || lastMonthEnd();
   if (!isDate(date)) back({ error: "Pick a valid date" });
-  const result = await runDailyBrandReports(date);
-  await recordAudit(actorOf(actor), { action: "report.generate", summary: `Built daily brand reports for ${date}`, targetType: "report", details: { date, drafts: result.drafts, sent: result.sent, problems: result.errors.length } });
+  const result = await runMonthlyBrandReports(date);
+  await recordAudit(actorOf(actor), { action: "report.generate", summary: `Built monthly brand reports for the month ending ${date}`, targetType: "report", details: { date, drafts: result.drafts, sent: result.sent, problems: result.errors.length } });
   revalidatePath("/admin/reports");
   back(result.errors.length
     ? { error: `${result.errors.length} problem(s): ${result.errors[0]}` }
-    : { generated: `daily ${date}: ${result.drafts} draft(s), ${result.sent} sent, ${result.skipped} skipped` });
+    : { generated: `month of ${monthStartFor(date)} to ${date}: ${result.drafts} draft(s), ${result.sent} sent, ${result.skipped} skipped (no email, unsubscribed or bounced)` });
 }
 
 export async function generateRecapAction(formData: FormData) {
@@ -84,15 +86,23 @@ export async function saveContactAction(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) back({ error: `"${email}" doesn't look like an email address` });
   const now = new Date().toISOString();
+  // A bounce belongs to one address: typing the same address again keeps it blocked, a new one clears it.
+  const before = (await supabaseRest<Array<{ contact_email: string | null; bounced_email: string | null }>>(`brand_contacts?brand_id=eq.${brandId}&select=contact_email,bounced_email`, { noStore: true }))[0];
+  const stillBounced = Boolean(email) && before?.bounced_email?.toLowerCase() === email;
   await supabaseRest("brand_contacts?on_conflict=brand_id", {
     method: "POST",
-    body: { brand_id: brandId, contact_email: email || null, contact_email_source: email ? "manual" : null, contact_email_checked_at: now, updated_at: now },
+    body: {
+      brand_id: brandId, contact_email: email || null, contact_email_source: email ? "manual" : null, contact_email_checked_at: now, updated_at: now,
+      ...(stillBounced ? {} : { email_bounced_at: null, bounced_email: null, bounce_reason: null }),
+    },
     prefer: "resolution=merge-duplicates,return=minimal",
   });
-  if (email) {
-    await supabaseRest(`brand_report_emails?brand_id=eq.${brandId}&status=eq.skipped&error=eq.No%20contact%20email%20on%20file`, {
-      method: "PATCH", body: { status: "draft", error: null, to_email: email }, prefer: "return=minimal",
-    });
+  if (email && !stillBounced) {
+    for (const reason of ["No contact email on file", BOUNCE_ERROR]) {
+      await supabaseRest(`brand_report_emails?brand_id=eq.${brandId}&status=eq.skipped&error=eq.${encodeURIComponent(reason)}`, {
+        method: "PATCH", body: { status: "draft", error: null, to_email: email }, prefer: "return=minimal",
+      });
+    }
   }
   await recordAudit(actorOf(actor), { action: "report.contact_save", summary: `Updated a brand contact`, targetType: "brand", targetId: brandId, details: { hasEmail: Boolean(email) } });
   revalidatePath("/admin/reports");

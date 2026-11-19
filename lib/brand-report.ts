@@ -1,21 +1,25 @@
 // Brand report emails: "here's the traffic Street sent you".
 //
-// - Daily: every morning, for each brand Street sent shoppers to the day
-//   before (Eastern time).
+// - Monthly: on the first morning of each month, for each brand Street sent
+//   shoppers to during the prior Eastern calendar month.
 // - Recap: one-off, for a date range (e.g. everything since tracking began),
 //   sent as a brand's first email.
+// - Daily: the old every-morning report. No longer scheduled; old rows stay as history.
 // Rows land in brand_report_emails as drafts for review in /admin/reports, or
-// send straight away when BRAND_REPORTS_AUTO_SEND=1 (daily only).
+// send straight away when BRAND_REPORTS_AUTO_SEND=1 (monthly only).
+//
+// A brand whose address bounced is skipped until its address is changed.
 //
 // Everything is counted in SHOPPERS (distinct people), not raw clicks: one
 // person often clicks through twice (product page, then StreetBag).
 
 import { supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
+import { estimateWeightedValue } from "@/lib/analytics-estimated-value";
 
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com").replace(/\/$/, "");
 const TZ = "America/New_York";
 
-export type ReportKind = "daily" | "recap";
+export type ReportKind = "daily" | "recap" | "weekly" | "monthly";
 export type ReportProduct = {
   slug: string; title: string; price: number | null; imageUrl: string | null;
   clicks: number; shoppers?: number; // clicked through to the brand's store
@@ -23,7 +27,9 @@ export type ReportProduct = {
 };
 export type ReportStats = {
   date: string; // last day covered (YYYY-MM-DD, Eastern)
-  periodStart?: string; // first day covered, recaps only
+  periodStart?: string; // first day covered, recaps and scheduled reports
+  weekly?: boolean; // a Monday-Sunday weekly report (periodStart is the Monday)
+  monthly?: boolean; // a calendar-month report (periodStart is the first day)
   clicks: number;
   shoppers: number; // distinct shoppers sent to the store
   productViews: number;
@@ -32,11 +38,22 @@ export type ReportStats = {
   checkoutShoppers?: number; // distinct shoppers who clicked checkout for this brand
   allTimeClicks: number;
   allTimeShoppers?: number;
+  estimatedRevenue?: number; // modeled from click / bag / checkout intent; never confirmed sales
   products: ReportProduct[];
 };
 
 type BrandRow = { id: string; slug: string; name: string };
-type ContactRow = { brand_id: string; contact_email: string | null; reports_opted_out_at: string | null; report_token: string };
+type ContactRow = {
+  brand_id: string; contact_email: string | null; reports_opted_out_at: string | null; report_token: string;
+  email_bounced_at?: string | null; bounced_email?: string | null; bounce_reason?: string | null;
+};
+
+export const BOUNCE_ERROR = "Email bounced, address needs updating";
+
+/** True while the address on file is the one that bounced. A new address clears it automatically. */
+export function isBounced(contact: Pick<ContactRow, "contact_email" | "email_bounced_at" | "bounced_email">) {
+  return Boolean(contact.email_bounced_at && contact.contact_email && contact.bounced_email?.toLowerCase() === contact.contact_email.toLowerCase());
+}
 
 // ---------------------------------------------------------------- dates
 
@@ -59,8 +76,29 @@ export function easternRange(from: string, to = from) {
 }
 export const easternDayRange = (date: string) => easternRange(date);
 
+/** The Monday of the Monday-Sunday week that ended on `end`. */
+export const weekStartFor = (end: string) => addDays(end, -6);
+
+/** The most recent Sunday that is already over, in Eastern time (the end of "last week"). */
+export function lastWeekEnd(now = new Date()): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now);
+  const [y, m, d] = today.split("-").map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay(); // 0 = Sunday
+  return addDays(today, -(weekday === 0 ? 7 : weekday));
+}
+
 export function easternYesterday(now = new Date()): string {
   return addDays(new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now), -1);
+}
+
+/** The first day of the Eastern calendar month containing `date`. */
+export const monthStartFor = (date: string) => `${date.slice(0, 8)}01`;
+
+/** The final day of the last fully completed Eastern calendar month. */
+export function lastMonthEnd(now = new Date()): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now);
+  const [year, month] = today.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10);
 }
 
 function prettyDate(date: string, opts: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" }) {
@@ -79,7 +117,7 @@ async function countRows(path: string) {
   return total;
 }
 
-export async function computeBrandReportStats(brandSlug: string, date: string, periodStart?: string): Promise<ReportStats> {
+export async function computeBrandReportStats(brandSlug: string, date: string, periodStart?: string, weekly = false, monthly = false): Promise<ReportStats> {
   const { start, end } = easternRange(periodStart ?? date, date);
   const slug = encodeURIComponent(brandSlug);
   const inRange = `created_at=gte.${start}&created_at=lt.${end}`;
@@ -89,7 +127,7 @@ export async function computeBrandReportStats(brandSlug: string, date: string, p
       `outbound_clicks?select=product_id,product_slug,product_title,product_price,anonymous_user_id&brand_slug=eq.${slug}&excluded=is.false&${inRange}`),
     fetchAll<{ product_id: string | null; price: number | null; anonymous_user_id: string | null }>(
       `site_events?select=product_id,price,anonymous_user_id&event_type=eq.add_to_cart&brand_slug=eq.${slug}&excluded=is.false&${inRange}`),
-    fetchAll<{ anonymous_user_id: string | null }>(`site_events?select=anonymous_user_id&event_type=eq.cart_checkout_click&brand_slug=eq.${slug}&excluded=is.false&${inRange}`),
+    fetchAll<{ anonymous_user_id: string | null; metadata: Record<string, unknown> | null }>(`site_events?select=anonymous_user_id,metadata&event_type=eq.cart_checkout_click&brand_slug=eq.${slug}&excluded=is.false&${inRange}`),
     countRows(`site_events?select=id&event_type=eq.product_view&brand_slug=eq.${slug}&excluded=is.false&${inRange}`),
     countRows(`site_events?select=id&event_type=eq.product_impression&brand_slug=eq.${slug}&excluded=is.false&${inRange}`),
     fetchAll<{ anonymous_user_id: string | null }>(`outbound_clicks?select=anonymous_user_id&brand_slug=eq.${slug}&excluded=is.false&created_at=lt.${end}`),
@@ -135,10 +173,19 @@ export async function computeBrandReportStats(brandSlug: string, date: string, p
 
   const distinct = (rows: Array<{ anonymous_user_id: string | null }>, prefix: string) =>
     new Set(rows.map((row, index) => row.anonymous_user_id ?? `${prefix}-${index}`)).size;
+  const estimatedRevenue = estimateWeightedValue(
+    [
+      ...bagEvents.map((event) => ({ ...event, event_type: "add_to_cart", brand_slug: brandSlug, metadata: null })),
+      ...checkoutEvents.map((event) => ({ ...event, event_type: "cart_checkout_click", product_id: null, brand_slug: brandSlug, price: null, metadata: event.metadata })),
+    ],
+    clicks.map((click) => ({ ...click, brand_slug: brandSlug })),
+  );
 
   return {
     date,
     ...(periodStart ? { periodStart } : {}),
+    ...(weekly ? { weekly: true } : {}),
+    ...(monthly ? { monthly: true } : {}),
     clicks: clicks.length,
     // A checkout click also sends the shopper to the brand's site, so they count as "sent".
     shoppers: distinct([...clicks, ...checkoutEvents], "c"),
@@ -148,6 +195,7 @@ export async function computeBrandReportStats(brandSlug: string, date: string, p
     checkoutShoppers: distinct(checkoutEvents, "k"),
     allTimeClicks: allTime.length,
     allTimeShoppers: distinct(allTime, "a"),
+    estimatedRevenue,
     products: [...byKey.values()]
       .map(({ productId: _id, people, baggers, ...product }) => ({ ...product, shoppers: people.size, bagShoppers: baggers.size }))
       .sort((a, b) => (b.shoppers + b.bagShoppers) - (a.shoppers + a.bagShoppers) || (b.price ?? 0) - (a.price ?? 0))
@@ -171,6 +219,8 @@ export type RenderInput = { brand: BrandRow; stats: ReportStats; isFirst: boolea
 
 /** "yesterday" / "on Sunday, October 4" / "since September 26". */
 function whenLabel(stats: ReportStats) {
+  if (stats.weekly) return "last week";
+  if (stats.monthly) return "last month";
   if (stats.periodStart) return `since ${prettyDate(stats.periodStart, { month: "long", day: "numeric" })}`;
   return stats.date === easternYesterday() ? "yesterday" : `on ${prettyDate(stats.date)}`;
 }
@@ -178,12 +228,14 @@ function whenLabel(stats: ReportStats) {
 function headerLabel(stats: ReportStats) {
   if (stats.periodStart) {
     const short: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-    return `Recap &middot; ${esc(prettyDate(stats.periodStart, short))} &ndash; ${esc(prettyDate(stats.date, short))}`;
+    return `${stats.monthly ? "Monthly report" : stats.weekly ? "Weekly report" : "Recap"} &middot; ${esc(prettyDate(stats.periodStart, short))} &ndash; ${esc(prettyDate(stats.date, short))}`;
   }
   return `Daily report &middot; ${esc(prettyDate(stats.date))}`;
 }
 
 export function reportSubject({ brand, stats }: Pick<RenderInput, "brand" | "stats">) {
+  if (stats.weekly) return `${brand.name} got ${plural(stats.shoppers, "shopper")} from Street last week`;
+  if (stats.monthly) return `${brand.name} got ${plural(stats.shoppers, "shopper")} from Street last month`;
   return stats.periodStart
     ? `Street sent ${brand.name} ${plural(stats.shoppers, "shopper")} ${whenLabel(stats)}`
     : `${brand.name} got ${plural(stats.shoppers, "shopper")} from Street ${whenLabel(stats)}`;
@@ -196,7 +248,7 @@ export function renderBrandReport(input: RenderInput): { subject: string; html: 
   const name = esc(brand.name);
   const subject = reportSubject(input);
   const when = whenLabel(stats);
-  const recap = Boolean(stats.periodStart);
+  const recap = Boolean(stats.periodStart) && !stats.weekly && !stats.monthly;
   const bag = stats.bagShoppers ?? 0;
   const checkout = stats.checkoutShoppers ?? 0;
   const allTimeShoppers = stats.allTimeShoppers ?? 0;
@@ -210,17 +262,21 @@ export function renderBrandReport(input: RenderInput): { subject: string; html: 
 
   // Only show numbers that aren't zero, so nothing reads like a mistake.
   const boxes: Array<[number, string]> = [[stats.shoppers, "Shoppers sent to your store"], [stats.productViews, "Product views"]];
+  if ((stats.estimatedRevenue ?? 0) > 0) boxes.push([stats.estimatedRevenue ?? 0, "Estimated sales value"]);
   if (bag > 0) boxes.push([bag, "Added to StreetBag"]);
   if (checkout > 0) boxes.push([checkout, "Checkout clicks"]);
   const boxWidth = `${Math.floor(100 / boxes.length)}%`;
   const statBoxes = boxes.map(([value, label]) => `
     <td width="${boxWidth}" valign="top" style="padding:14px 12px;border:1px solid #dddbd3;background:#ffffff;">
-      <div style="font-size:26px;line-height:30px;font-weight:700;letter-spacing:-0.5px;color:#101010;">${value.toLocaleString("en-US")}</div>
+      <div style="font-size:26px;line-height:30px;font-weight:700;letter-spacing:-0.5px;color:#101010;">${label === "Estimated sales value" ? money(value) : value.toLocaleString("en-US")}</div>
       <div style="font-size:10px;line-height:14px;letter-spacing:1.2px;text-transform:uppercase;color:#6b6a65;padding-top:4px;">${label}</div>
     </td>`).join("");
 
   const explainer = bag > 0 || checkout > 0
     ? `<strong style="color:#101010;">StreetBag</strong> is Street's cart: shoppers save pieces from different brands, then check out on each brand's own store.${checkout > 0 ? ` A <strong style="color:#101010;">checkout click</strong> means a shopper left their bag to pay on your site.` : ""}`
+    : "";
+  const estimateNote = (stats.estimatedRevenue ?? 0) > 0
+    ? `Estimated sales value is a conservative model based on the product prices and whether someone clicked through, saved an item to StreetBag, or opened checkout. It is not confirmed revenue.`
     : "";
 
   const productLines = (product: ReportProduct) => [
@@ -265,7 +321,7 @@ export function renderBrandReport(input: RenderInput): { subject: string; html: 
   <tr><td style="padding:0 0 ${explainer ? 12 : 26}px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>${statBoxes}</tr></table>
   </td></tr>
-  ${explainer ? `<tr><td style="padding:0 0 26px;font-size:13px;line-height:20px;color:#6b6a65;">${explainer}</td></tr>` : ""}
+  ${explainer || estimateNote ? `<tr><td style="padding:0 0 26px;font-size:13px;line-height:20px;color:#6b6a65;">${[explainer, estimateNote].filter(Boolean).join("<br><br>")}</td></tr>` : ""}
   ${stats.products.length ? `
   <tr><td style="padding:0 0 6px;font-size:10px;line-height:14px;letter-spacing:1.4px;text-transform:uppercase;color:#6b6a65;">What caught their eye</td></tr>
   <tr><td style="padding:0 0 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${productRows}</table></td></tr>` : ""}
@@ -297,6 +353,7 @@ export function renderBrandReport(input: RenderInput): { subject: string; html: 
     "",
     ...boxes.map(([value, label]) => `${label}: ${value}`),
     ...(explainer ? ["", strip(explainer)] : []),
+    ...(estimateNote ? ["", estimateNote] : []),
     "",
     ...(stats.products.length ? ["What caught their eye:", ...stats.products.map((p) => `- ${p.slug === "store" ? "Your store (homepage)" : p.title}${p.price != null ? ` (${money(p.price)})` : ""}: ${productLines(p).join(", ")}`), ""] : []),
     `We know these numbers are small right now. Street is new and growing every week, so give us a little time and they'll get bigger. We built Street to connect real customers with brands the world deserves to know about, and ${brand.name} is one of them.`,
@@ -341,7 +398,7 @@ const unsubscribeUrlFor = (token: string) => `${SITE}/api/reports/unsubscribe?to
 const PREVIEW_UNSUBSCRIBE = `${SITE}/api/reports/unsubscribe?token=00000000-0000-0000-0000-000000000000`;
 
 async function getContact(brandId: string): Promise<ContactRow> {
-  const rows = await supabaseRest<ContactRow[]>(`brand_contacts?brand_id=eq.${brandId}&select=brand_id,contact_email,reports_opted_out_at,report_token`, { noStore: true });
+  const rows = await supabaseRest<ContactRow[]>(`brand_contacts?brand_id=eq.${brandId}&select=brand_id,contact_email,reports_opted_out_at,report_token,email_bounced_at,bounced_email,bounce_reason`, { noStore: true });
   if (rows[0]) return rows[0];
   const created = await supabaseRest<ContactRow[]>("brand_contacts?on_conflict=brand_id", {
     method: "POST", body: { brand_id: brandId }, prefer: "resolution=merge-duplicates,return=representation",
@@ -360,7 +417,7 @@ export async function buildBrandReport(brand: BrandRow, date: string, kind: Repo
   if (existing[0]?.status === "sent") return existing[0];
 
   const [stats, contact, sentBefore] = await Promise.all([
-    computeBrandReportStats(brand.slug, date, kind === "recap" ? periodStart : undefined),
+    computeBrandReportStats(brand.slug, date, kind === "daily" ? undefined : periodStart, kind === "weekly", kind === "monthly"),
     getContact(brand.id),
     hasBeenSentBefore(brand.id),
   ]);
@@ -374,11 +431,12 @@ export async function buildBrandReport(brand: BrandRow, date: string, kind: Repo
   let error: string | null = null;
   if (contact.reports_opted_out_at) { status = "skipped"; error = "Brand unsubscribed"; }
   else if (!contact.contact_email) { status = "skipped"; error = "No contact email on file"; }
+  else if (isBounced(contact)) { status = "skipped"; error = BOUNCE_ERROR; }
 
   const saved = await supabaseRest<ReportRow[]>("brand_report_emails?on_conflict=brand_id,report_date,kind", {
     method: "POST",
     body: {
-      brand_id: brand.id, report_date: date, kind, period_start: kind === "recap" ? periodStart : null,
+      brand_id: brand.id, report_date: date, kind, period_start: kind === "daily" ? null : periodStart ?? null,
       status, error, to_email: contact.contact_email,
       subject: rendered.subject, html: rendered.html, text_body: rendered.text, stats, is_first: !sentBefore,
     },
@@ -420,6 +478,7 @@ export async function sendBrandReport(reportId: string): Promise<{ ok: boolean; 
   const contact = await getContact(row.brand_id);
   if (contact.reports_opted_out_at) return fail("Brand unsubscribed", "skipped");
   if (!contact.contact_email) return fail("No contact email on file", "skipped");
+  if (isBounced(contact)) return fail(BOUNCE_ERROR, "skipped");
 
   const sentBefore = await hasBeenSentBefore(row.brand_id);
   const unsubscribeUrl = unsubscribeUrlFor(contact.report_token);
@@ -469,7 +528,7 @@ async function brandsWithTraffic(start: string, end: string) {
 
 type RunResult = { date: string; periodStart?: string; brands: number; drafts: number; skipped: number; sent: number; errors: string[] };
 
-/** Daily job: build a report for every brand Street sent shoppers to on `date`, and send if auto-send is on. */
+/** Legacy daily job (no longer scheduled): build a report for every brand Street sent shoppers to on `date`, and send if auto-send is on. */
 export async function runDailyBrandReports(date = easternYesterday()): Promise<RunResult> {
   const { start, end } = easternDayRange(date);
   const brands = await brandsWithTraffic(start, end);
@@ -478,6 +537,54 @@ export async function runDailyBrandReports(date = easternYesterday()): Promise<R
   for (const brand of brands) {
     try {
       const row = await buildBrandReport(brand, date, "daily");
+      if (!row) continue;
+      if (row.status === "skipped") { result.skipped += 1; continue; }
+      if (row.status === "sent") { result.sent += 1; continue; }
+      if (config.autoSend) {
+        const sent = await sendBrandReport(row.id);
+        if (sent.ok) result.sent += 1; else result.errors.push(`${brand.slug}: ${sent.error}`);
+      } else result.drafts += 1;
+    } catch (error) {
+      result.errors.push(`${brand.slug}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return result;
+}
+
+/** Weekly job: a report for every brand Street sent shoppers to during the Monday-Sunday week ending `end`. */
+export async function runWeeklyBrandReports(end = lastWeekEnd()): Promise<RunResult> {
+  const periodStart = weekStartFor(end);
+  const { start, end: rangeEnd } = easternRange(periodStart, end);
+  const brands = await brandsWithTraffic(start, rangeEnd);
+  const config = reportsConfig();
+  const result: RunResult = { date: end, periodStart, brands: brands.length, drafts: 0, skipped: 0, sent: 0, errors: [] };
+  for (const brand of brands) {
+    try {
+      const row = await buildBrandReport(brand, end, "weekly", periodStart);
+      if (!row) continue;
+      if (row.status === "skipped") { result.skipped += 1; continue; }
+      if (row.status === "sent") { result.sent += 1; continue; }
+      if (config.autoSend) {
+        const sent = await sendBrandReport(row.id);
+        if (sent.ok) result.sent += 1; else result.errors.push(`${brand.slug}: ${sent.error}`);
+      } else result.drafts += 1;
+    } catch (error) {
+      result.errors.push(`${brand.slug}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return result;
+}
+
+/** Monthly job: one report for each brand Street sent shoppers to during the last full calendar month. */
+export async function runMonthlyBrandReports(end = lastMonthEnd()): Promise<RunResult> {
+  const periodStart = monthStartFor(end);
+  const { start, end: rangeEnd } = easternRange(periodStart, end);
+  const brands = await brandsWithTraffic(start, rangeEnd);
+  const config = reportsConfig();
+  const result: RunResult = { date: end, periodStart, brands: brands.length, drafts: 0, skipped: 0, sent: 0, errors: [] };
+  for (const brand of brands) {
+    try {
+      const row = await buildBrandReport(brand, end, "monthly", periodStart);
       if (!row) continue;
       if (row.status === "skipped") { result.skipped += 1; continue; }
       if (row.status === "sent") { result.sent += 1; continue; }

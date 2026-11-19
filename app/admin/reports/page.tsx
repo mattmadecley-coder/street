@@ -3,7 +3,7 @@ import { EmailTabs } from "@/components/admin/email-tabs";
 import { SubmitButton } from "@/components/admin/submit-button";
 import { ConfirmSubmitButton } from "@/components/admin/confirm-submit-button";
 import { supabaseRest } from "@/lib/supabase-rest";
-import { easternYesterday, reportsConfig, type ReportRow } from "@/lib/brand-report";
+import { BOUNCE_ERROR, easternYesterday, isBounced, lastMonthEnd, lastMonthEnd as lastWeekEnd, reportsConfig, weekStartFor, type ReportRow } from "@/lib/brand-report";
 import { findContactsAction, generateRecapAction, generateReportsAction, saveContactAction, sendAllDraftsAction, sendReportAction, sendTestAction, skipReportAction } from "./actions";
 import { requireUser } from "@/lib/admin-guard";
 import { can } from "@/lib/admin-permissions";
@@ -13,7 +13,10 @@ export const dynamic = "force-dynamic";
 type ReportWithBrand = ReportRow & { brands: { id: string; slug: string; name: string } | null };
 type BrandContact = {
   id: string; slug: string; name: string; store_url: string;
-  brand_contacts: { contact_email: string | null; contact_email_source: string | null; contact_email_checked_at: string | null; reports_opted_out_at: string | null } | null;
+  brand_contacts: {
+    contact_email: string | null; contact_email_source: string | null; contact_email_checked_at: string | null; reports_opted_out_at: string | null;
+    email_bounced_at: string | null; bounced_email: string | null; bounce_reason: string | null;
+  } | null;
 };
 
 /** Spelled-out confirmation for the irreversible "send real email to a brand" actions. */
@@ -42,17 +45,21 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
   const config = reportsConfig();
   const [reports, brands] = await Promise.all([
     supabaseRest<ReportWithBrand[]>("brand_report_emails?select=*,brands(id,slug,name)&order=report_date.desc,kind.asc,created_at.desc&limit=80", { noStore: true }),
-    supabaseRest<BrandContact[]>("brands?select=id,slug,name,store_url,brand_contacts(contact_email,contact_email_source,contact_email_checked_at,reports_opted_out_at)&is_active=eq.true&order=name.asc", { noStore: true }),
+    supabaseRest<BrandContact[]>("brands?select=id,slug,name,store_url,brand_contacts(contact_email,contact_email_source,contact_email_checked_at,reports_opted_out_at,email_bounced_at,bounced_email,bounce_reason)&is_active=eq.true&order=name.asc", { noStore: true }),
   ]);
 
-  // Group by kind + day: recaps first, then daily reports newest first.
-  const groups = new Map<string, { kind: "daily" | "recap"; date: string; periodStart: string | null; rows: ReportWithBrand[] }>();
-  for (const report of [...reports].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "recap" ? -1 : 1))) {
+  // Group by kind + day: scheduled reports first, then historical rows.
+  const KIND_ORDER = { monthly: 0, weekly: 1, recap: 2, daily: 3 } as const;
+  const groups = new Map<string, { kind: ReportRow["kind"]; date: string; periodStart: string | null; rows: ReportWithBrand[] }>();
+  for (const report of [...reports].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])) {
     const key = `${report.kind}|${report.report_date}|${report.period_start ?? ""}`;
     const group = groups.get(key) ?? { kind: report.kind, date: report.report_date, periodStart: report.period_start, rows: [] };
     group.rows.push(report);
     groups.set(key, group);
   }
+  const bounced = brands.filter((brand) => brand.brand_contacts && isBounced(brand.brand_contacts));
+  const unsubscribed = brands.filter((brand) => brand.brand_contacts?.reports_opted_out_at).length;
+  const waiting = reports.filter((report) => report.status === "draft").length;
   const withEmail = brands.filter((brand) => brand.brand_contacts?.contact_email).length;
   const checked = brands.filter((brand) => brand.brand_contacts?.contact_email_checked_at).length;
   const blockers = [
@@ -66,8 +73,8 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
       <EmailTabs active="/admin/reports" />
       <h2 style={{ margin: "0 0 8px" }}>Brand outreach</h2>
       <p className={styles.subtitle}>
-        Every morning (~9 AM ET) Street builds a report for each brand it sent shoppers to the day before.
-        {config.autoSend ? " Auto-send is ON — daily reports go out automatically." : " Auto-send is OFF — reports wait here for your approval."}
+        On the first of each month (~9 AM ET), Street builds one monthly recap for every brand it sent shoppers to during the prior calendar month. Reports show the products visitors engaged with and a clearly labeled estimate of sales value, not claimed revenue. Brands whose address bounced are skipped until you fix the address.
+        {config.autoSend ? " Auto-send is ON - monthly reports go out automatically." : " Auto-send is OFF - reports wait here for your approval."}
         {" "}From <strong>{config.from}</strong>, replies to <strong>{config.replyTo}</strong>. Test copies go to <strong>{config.testTo}</strong>.
       </p>
 
@@ -77,12 +84,54 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
       {params.generated ? <p className={styles.notice}>Built {params.generated}.</p> : null}
       {params.finding ? <p className={styles.notice}>Looking up contact emails for {params.finding} brand(s) in the background — refresh in a minute or two.</p> : null}
 
+      <div className={styles.cardGrid}>
+        <div className={styles.statCard}><strong>{waiting}</strong><span>Waiting for approval</span></div>
+        <div className={styles.statCard}><strong>{bounced.length}</strong><span>Bounced, on hold</span></div>
+        <div className={styles.statCard}><strong>{withEmail} / {brands.length}</strong><span>Brands with an email</span></div>
+        <div className={styles.statCard}><strong>{unsubscribed}</strong><span>Unsubscribed</span></div>
+      </div>
+
+      {bounced.length ? (
+        <section className={styles.section} id="bounced">
+          <div className={styles.sectionHead}>
+            <div><h2>Bounced — no more emails until the address is updated</h2><p className={styles.rowMeta}>These addresses were rejected, so Street has stopped emailing them. Save a new address and the brand goes back to normal (its held reports become drafts again).</p></div>
+          </div>
+          <table className={styles.table}>
+            <thead><tr><th>Brand</th><th>Bounced address</th><th>When</th><th>Why</th><th>New address</th></tr></thead>
+            <tbody>
+              {bounced.map((brand) => {
+                const contact = brand.brand_contacts!;
+                return (
+                  <tr key={brand.id}>
+                    <td><a href={brand.store_url} target="_blank" rel="noreferrer">{brand.name}</a></td>
+                    <td>{contact.contact_email}</td>
+                    <td className={styles.rowMeta}>{contact.email_bounced_at ? new Date(contact.email_bounced_at).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }) : ""}</td>
+                    <td className={styles.rowMeta}>{contact.bounce_reason ?? "Rejected by the brand's mail server"}</td>
+                    <td>
+                      <form action={saveContactAction} className={styles.inlineForm}>
+                        <input type="hidden" name="brand_id" value={brand.id} />
+                        <input name="email" type="email" placeholder="new address" className={styles.emailInput} required />
+                        <SubmitButton pendingText="…" className={styles.buttonSecondary}>Save</SubmitButton>
+                      </form>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
+
       <section className={styles.section}>
-        <div className={styles.sectionHead}><div><h2>Build reports</h2><p className={styles.rowMeta}>Re-building rebuilds drafts with fresh numbers. Already-sent reports are never touched. Recaps are never sent automatically.</p></div></div>
+        <div className={styles.sectionHead}><div><h2>Build reports</h2><p className={styles.rowMeta}>Monthly reports build themselves on the first of the month; use this to rebuild one or catch up. Re-building refreshes drafts with new numbers. Already-sent reports are never touched. Recaps are never sent automatically.</p></div></div>
         <div className="u-gap-32">
           <form action={generateReportsAction} className={`${styles.form} ${styles.formInline}`}>
-            <div className={styles.field}><label htmlFor="date">Daily report — day (Eastern)</label><input id="date" name="date" type="date" defaultValue={easternYesterday()} /></div>
-            <SubmitButton pendingText="Building…" className={styles.button}>Build daily reports</SubmitButton>
+            <div className={styles.field}><label htmlFor="monthly-date">Monthly report - month ending (Eastern)</label><input id="monthly-date" name="date" type="date" defaultValue={lastMonthEnd()} /></div>
+            <SubmitButton pendingText="Building." className={styles.button}>Build monthly reports</SubmitButton>
+          </form>
+          <form action={generateReportsAction} className={`${styles.form} ${styles.formInline}`} hidden>
+            <div className={styles.field}><label htmlFor="date">Weekly report — week ending Sunday (Eastern)</label><input id="date" name="date" type="date" defaultValue={lastWeekEnd()} /></div>
+            <SubmitButton pendingText="Building…" className={styles.button}>Build weekly reports</SubmitButton>
           </form>
           <form action={generateRecapAction} className={`${styles.form} ${styles.formInline}`}>
             <div className={styles.field}><label htmlFor="from">Recap — from</label><input id="from" name="from" type="date" defaultValue={TRACKING_START} min={TRACKING_START} /></div>
@@ -94,9 +143,12 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
 
       {[...groups.values()].map((group) => {
         const drafts = group.rows.filter((row) => row.status === "draft").length;
-        const title = group.kind === "recap" ? `Recap · ${group.periodStart} → ${group.date}` : `Daily · ${group.date}`;
+        const monthlyTitle = group.kind === "monthly" ? `Monthly report - ${group.periodStart ?? "start"} to ${group.date}` : null;
+        const title = group.kind === "recap" ? `Recap · ${group.periodStart} → ${group.date}`
+          : group.kind === "weekly" ? `Weekly · ${group.periodStart ?? weekStartFor(group.date)} → ${group.date}`
+          : `Daily (old) · ${group.date}`;
         return (
-          <section key={`${group.kind}-${group.date}-${group.periodStart}`} className={styles.section}>
+          <section key={`${group.kind}-${group.date}-${group.periodStart}`} className={styles.section} aria-label={monthlyTitle ?? title}>
             <div className={styles.sectionHead}>
               <div><h2>{title}</h2><p className={styles.rowMeta}>{group.rows.length} brand(s) · {drafts} waiting</p></div>
               {drafts ? (
@@ -116,6 +168,7 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
                   <summary className={styles.rowSummary}>
                     <strong>{row.brands?.name ?? "Unknown brand"}</strong>
                     <span className={styles.pill}>{STATUS_LABEL[row.status]}</span>
+                    {row.status === "skipped" && row.error === BOUNCE_ERROR ? <span className={styles.pillAlert}>Bounced</span> : null}
                     {row.status === "sent" ? (
                       row.complained_at ? <span className={styles.pillAlert}>Marked as spam</span>
                       : row.bounced_at ? <span className={styles.pillAlert}>Bounced</span>
@@ -187,7 +240,9 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
                   <td>
                     {contact?.reports_opted_out_at
                       ? <span className={styles.pillAlert} title="Opt-outs must be honored. Only re-enable in the database if the brand asks to resubscribe.">Unsubscribed</span>
-                      : <span className={styles.rowMeta}>On</span>}
+                      : contact && isBounced(contact)
+                        ? <span className={styles.pillAlert} title="This address bounced. Save a new one to resume.">Bounced</span>
+                        : <span className={styles.rowMeta}>On</span>}
                   </td>
                 </tr>
               );

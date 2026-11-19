@@ -6,7 +6,7 @@ on:
     - cron: "0 5 * * *"   # catalog sync
     - cron: "30 6 * * *"  # storefront health check
     - cron: "0 7 * * *"   # classify
-    - cron: "50 12 * * *" # brand report emails (~9 AM Eastern; GitHub often runs late)
+    - cron: "50 13 1 * *" # monthly brand report emails, first day (~9 AM Eastern; GitHub often runs late)
     - cron: "20 13 * * *" # alert digest (only sends when a destination is configured)
     - cron: "30 8 * * *" # daily housekeeping: smart collections
     - cron: "*/10 * * * *" # bot-burst filter, then customer email: start scheduled campaigns, keep sends moving
@@ -33,7 +33,7 @@ jobs:
               "0 5 * * *") echo "path=catalog" >> "$GITHUB_OUTPUT" ;;
               "30 6 * * *") echo "path=storefront-health" >> "$GITHUB_OUTPUT" ;;
               "0 7 * * *") echo "path=classify" >> "$GITHUB_OUTPUT" ;;
-              "50 12 * * *") echo "path=brand-reports" >> "$GITHUB_OUTPUT" ;;
+              "50 13 1 * *") echo "path=brand-reports" >> "$GITHUB_OUTPUT" ;;
               "20 13 * * *") echo "path=alerts" >> "$GITHUB_OUTPUT" ;;
               "30 8 * * *") echo "path=daily" >> "$GITHUB_OUTPUT" ;;
               "*/10 * * * *") echo "path=frequent" >> "$GITHUB_OUTPUT" ;;

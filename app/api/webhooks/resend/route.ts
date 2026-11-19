@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseRest } from "@/lib/supabase-rest";
+import { BOUNCE_ERROR } from "@/lib/brand-report";
 
 // Resend -> Street webhook: records delivered / opened / clicked / bounced /
 // complained events on brand_report_emails so /admin/reports can show them.
@@ -23,7 +24,7 @@ function verify(body: string, headers: Headers, secret: string) {
   });
 }
 
-type ResendEvent = { type?: string; created_at?: string; data?: { email_id?: string; to?: string[]; subject?: string; click?: { link?: string } } };
+type ResendEvent = { type?: string; created_at?: string; data?: { email_id?: string; to?: string[]; subject?: string; click?: { link?: string }; bounce?: { message?: string; type?: string } } };
 type ContactRow = { id: string; emails_sent: number; open_count: number; click_count: number; first_opened_at: string | null };
 
 // Emails that aren't brand reports go to Street's own customers: track the same
@@ -115,7 +116,22 @@ export async function POST(request: Request) {
     if (!row.first_opened_at) patch.first_opened_at = at;
   }
   if (type === "email.clicked" && !row.first_clicked_at) patch.first_clicked_at = at;
-  if (type === "email.bounced") patch.bounced_at = at;
+  if (type === "email.bounced") {
+    patch.bounced_at = at;
+    // Remember which address bounced so no more reports go to it. Saving a different address clears this.
+    const address = event.data?.to?.[0]?.trim().toLowerCase();
+    if (address) {
+      await supabaseRest(`brand_contacts?brand_id=eq.${row.brand_id}`, {
+        method: "PATCH",
+        body: { email_bounced_at: at, bounced_email: address, bounce_reason: event.data?.bounce?.message ?? event.data?.bounce?.type ?? null },
+        prefer: "return=minimal",
+      }).catch((error) => console.error("could not record brand bounce", error));
+      // Pending drafts for this brand would go to the same dead address: hold them.
+      await supabaseRest(`brand_report_emails?brand_id=eq.${row.brand_id}&status=eq.draft`, {
+        method: "PATCH", body: { status: "skipped", error: BOUNCE_ERROR }, prefer: "return=minimal",
+      }).catch(() => undefined);
+    }
+  }
   if (type === "email.complained") {
     patch.complained_at = at;
     // A spam complaint is an opt-out: stop emailing this brand.

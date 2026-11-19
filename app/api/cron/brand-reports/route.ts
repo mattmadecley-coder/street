@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { runDailyBrandReports } from "@/lib/brand-report";
+import { runMonthlyBrandReports } from "@/lib/brand-report";
 import { hasCronSecretAccess } from "@/lib/cron-auth";
 
 export const maxDuration = 60;
 
 /**
- * Daily (≈9 AM Eastern, via GitHub Actions): builds yesterday's brand report
- * emails. Drafts wait in /admin/reports unless BRAND_REPORTS_AUTO_SEND=1.
- * Optional ?date=YYYY-MM-DD to (re)build a specific day.
+ * Weekly (Mondays ≈9 AM Eastern, via GitHub Actions): builds last week's (Monday to Sunday) brand
+ * report emails. Drafts wait in /admin/reports unless BRAND_REPORTS_AUTO_SEND=1. Brands whose address
+ * bounced are skipped. Optional ?date=YYYY-MM-DD (the Sunday the week ends on) to (re)build a specific week.
  */
 export async function GET(request: NextRequest) {
   if (!hasCronSecretAccess(request.headers.get("authorization"))) {
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "date must be YYYY-MM-DD" }, { status: 400 });
   }
   try {
-    const result = await runDailyBrandReports(date);
+    const result = await runMonthlyBrandReports(date);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     console.error("Street brand reports failed", error);
