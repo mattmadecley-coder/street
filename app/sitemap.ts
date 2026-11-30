@@ -7,11 +7,37 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 // sitemap doesn't drift far from what's actually indexable.
 export const revalidate = 3600;
 
-// Google's per-sitemap limit is 50k URLs; cap well below that so this stays
-// a single file for now instead of needing generateSitemaps().
-const MAX_PRODUCT_URLS = 5000;
+// Google's per-sitemap limit is 50k URLs. This used to be a single file
+// hard-capped at 5,000 product URLs "for now instead of needing
+// generateSitemaps()" -- but the catalog is already ~10k products (see
+// lib/catalog-store.ts), so that cap was silently leaving roughly half the
+// catalog out of the sitemap entirely. A product Google never learns a URL
+// for from the sitemap, and that isn't linked from a crawled page either,
+// effectively can't be indexed. Paginating via generateSitemaps() below
+// removes the cap instead of just raising it, so this doesn't quietly
+// regress again as the catalog keeps growing.
+const PRODUCTS_PER_SITEMAP = 10000;
 
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+export async function generateSitemaps() {
+  const products = await getAllProductSitemapEntries();
+  const pageCount = Math.max(1, Math.ceil(products.length / PRODUCTS_PER_SITEMAP));
+  return Array.from({ length: pageCount }, (_, id) => ({ id }));
+}
+
+export default async function sitemap({ id = 0 }: { id?: number } = {}): Promise<MetadataRoute.Sitemap> {
+  const products = await getAllProductSitemapEntries();
+  const start = id * PRODUCTS_PER_SITEMAP;
+  const productRoutes: MetadataRoute.Sitemap = products.slice(start, start + PRODUCTS_PER_SITEMAP).map((product) => ({
+    url: `${siteUrl}/products/${product.slug}`,
+    lastModified: product.lastSyncedAt,
+    changeFrequency: "daily",
+    priority: 0.7,
+  }));
+
+  // Static and brand routes only need to appear once — keep them on the
+  // first sitemap file rather than repeating (or dropping) them per page.
+  if (id !== 0) return productRoutes;
+
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${siteUrl}/`, changeFrequency: "daily", priority: 1 },
     { url: `${siteUrl}/catalog`, changeFrequency: "hourly", priority: 0.9 },
@@ -32,22 +58,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "daily",
       priority: 0.5,
     }));
-
-  // Product detail pages are how shoppers land on Street from a Google search
-  // for a specific item, so they matter most for the discovery goal. This
-  // only needs each product's slug + last-synced timestamp, so it goes
-  // through the lightweight sitemap query instead of the full nested
-  // products+images+variants join getStoredCatalog() does — that join was
-  // getting re-run on every hourly sitemap regeneration (and every crawler
-  // hit after a cache miss) just to read two fields per product, which was
-  // a meaningful chunk of Supabase egress for a catalog this size.
-  const products = await getAllProductSitemapEntries();
-  const productRoutes: MetadataRoute.Sitemap = products.slice(0, MAX_PRODUCT_URLS).map((product) => ({
-    url: `${siteUrl}/products/${product.slug}`,
-    lastModified: product.lastSyncedAt,
-    changeFrequency: "daily",
-    priority: 0.7,
-  }));
 
   return [...staticRoutes, ...brandRoutes, ...productRoutes];
 }

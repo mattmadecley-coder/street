@@ -9,6 +9,8 @@ type RestOptions = {
   noStore?: boolean;
   /** Override the normal one-hour catalog cache for time-sensitive reads. */
   revalidateSeconds?: number;
+  /** Override the default cache tag (CATALOG_CACHE_TAG) — see ANALYTICS_CACHE_TAG for why. */
+  tags?: string[];
 };
 
 /**
@@ -18,6 +20,20 @@ type RestOptions = {
  */
 export const CATALOG_CACHE_TAG = "street-catalog";
 export const CATALOG_REVALIDATE_SECONDS = 3600;
+
+/**
+ * Separate tag for the admin analytics dashboard's site_events/outbound_clicks reads.
+ * These used to be cached under CATALOG_CACHE_TAG by default (supabaseRest's fallback),
+ * which meant every brand catalog sync (cron catalog/classify/storefront-health runs,
+ * the per-brand QStash sync fan-out, any admin brand edit) called
+ * revalidateTag(CATALOG_CACHE_TAG) and silently blew away the analytics cache too —
+ * with brands syncing continually, that happens far more often than the 5-minute
+ * cacheFriendlySinceMs window the analytics code relies on, so in practice almost
+ * every analytics page load was a full live 90-day pull across two tables instead of
+ * a cache hit. Analytics reads get their own tag so brand syncs don't touch them.
+ */
+export const ANALYTICS_CACHE_TAG = "street-analytics";
+export const ANALYTICS_REVALIDATE_SECONDS = 300;
 
 type ArrayItem<T> = T extends Array<infer Item> ? Item : T;
 
@@ -70,7 +86,7 @@ export async function supabaseRest<T>(path: string, options: RestOptions = {}): 
   // Only idempotent reads are safe to cache. Writes (and reads explicitly
   // marked noStore, e.g. read-before-upsert checks) always hit Supabase live.
   const cacheInit: Partial<RequestInit> = method === "GET" && !options.noStore
-    ? { next: { revalidate: revalidateSeconds, tags: [CATALOG_CACHE_TAG] } }
+    ? { next: { revalidate: revalidateSeconds, tags: options.tags ?? [CATALOG_CACHE_TAG] } }
     : { cache: "no-store" };
 
   const response = await fetch(`${config.url}/rest/v1/${path}`, {
@@ -86,7 +102,7 @@ export async function supabaseRest<T>(path: string, options: RestOptions = {}): 
   return data as T;
 }
 
-export async function supabaseRestPage<T>(path: string, range: { from: number; to: number }, restOptions: { noStore?: boolean; revalidateSeconds?: number } = {}): Promise<{ data: T[]; total: number }> {
+export async function supabaseRestPage<T>(path: string, range: { from: number; to: number }, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[] } = {}): Promise<{ data: T[]; total: number }> {
   const config = getConfig();
   if (!config) throw new Error("Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");
 
@@ -96,7 +112,7 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
     : CATALOG_REVALIDATE_SECONDS;
   const cacheInit: Partial<RequestInit> = restOptions.noStore
     ? { cache: "no-store" }
-    : { next: { revalidate: revalidateSeconds, tags: [CATALOG_CACHE_TAG] } };
+    : { next: { revalidate: revalidateSeconds, tags: restOptions.tags ?? [CATALOG_CACHE_TAG] } };
 
   const response = await fetch(`${config.url}/rest/v1/${path}`, {
     headers: headers(config, options, true),
@@ -118,13 +134,13 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
 // (~10 pages) fetch in one wave instead of one round trip at a time.
 const MAX_CONCURRENT_PAGES = 8;
 
-export async function supabaseRestAll<T>(path: string, pageSize = 500, maxItems?: number): Promise<ArrayItem<T>[]> {
+export async function supabaseRestAll<T>(path: string, pageSize = 500, maxItems?: number, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[] } = {}): Promise<ArrayItem<T>[]> {
   // First page also asks for an exact count via supabaseRestPage's
   // count=exact header, so we learn the total row count up front and can
   // fire every remaining page in parallel instead of paging sequentially.
   // Sequential paging was the dominant cause of slow cold-cache search and
   // Shop All loads (~10 serial round trips for the full candidate scan).
-  const first = await supabaseRestPage<ArrayItem<T>>(path, { from: 0, to: pageSize - 1 });
+  const first = await supabaseRestPage<ArrayItem<T>>(path, { from: 0, to: pageSize - 1 }, restOptions);
   let all: ArrayItem<T>[] = first.data;
 
   if (maxItems && all.length >= maxItems) return all.slice(0, maxItems);
@@ -142,7 +158,7 @@ export async function supabaseRestAll<T>(path: string, pageSize = 500, maxItems?
   const pages: ArrayItem<T>[][] = new Array(remainingRanges.length);
   for (let i = 0; i < remainingRanges.length; i += MAX_CONCURRENT_PAGES) {
     const batch = remainingRanges.slice(i, i + MAX_CONCURRENT_PAGES);
-    const batchResults = await Promise.all(batch.map((range) => supabaseRestPage<ArrayItem<T>>(path, range)));
+    const batchResults = await Promise.all(batch.map((range) => supabaseRestPage<ArrayItem<T>>(path, range, restOptions)));
     for (let j = 0; j < batchResults.length; j++) pages[i + j] = batchResults[j].data;
   }
   for (const page of pages) all = all.concat(page);
