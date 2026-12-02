@@ -1,0 +1,90 @@
+name: Street DB backup
+
+# Nightly pg_dump on the VPS, pulled off the box onto this workflow's own
+# storage (a GitHub Actions artifact). The VPS keeps its own rotated copies
+# too (scripts/db-backup.sh), so this is a second, independent location --
+# a dead VPS disk doesn't also mean no backups.
+#
+# Needs these repo secrets (Settings -> Secrets and variables -> Actions):
+#   VPS_SSH_KEY   -- the private key for root@VPS_HOST. See
+#                    PROJECT_BRIEFING.md for where the existing key lives;
+#                    paste its *contents* here (consider a separate,
+#                    narrower-scoped key for this if you'd rather not hand
+#                    CI the same key used for interactive SSH).
+#   VPS_HOST      -- e.g. 62.83.11.14
+#   VPS_SSH_USER  -- e.g. root
+# Optional repo *Variable* (Settings -> Secrets and variables -> Actions ->
+# Variables tab -- not a secret, this isn't sensitive):
+#   POSTGRES_CONTAINER -- only needed if scripts/db-backup.sh's
+#                         auto-detection picks the wrong container; see
+#                         that script for what it tries first.
+# Reuses the existing ALERT_SLACK_WEBHOOK_URL / RESEND_API_KEY /
+# ALERT_EMAIL_FROM / ALERT_EMAIL_TO secrets from uptime.yml for failure
+# alerts -- without them this still runs and still uploads the backup, it
+# just won't page anyone if a night's backup fails.
+#
+# Without VPS_SSH_KEY/VPS_HOST/VPS_SSH_USER set, every run of this workflow
+# fails at the SSH step -- that's expected until those secrets are added.
+
+on:
+  schedule:
+    - cron: "15 9 * * *" # ~4:15 AM Eastern, low-traffic
+  workflow_dispatch: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/vps_key
+          chmod 600 ~/.ssh/vps_key
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Run backup on the VPS
+        id: backup
+        env:
+          POSTGRES_CONTAINER: ${{ vars.POSTGRES_CONTAINER }}
+        run: |
+          REMOTE_PATH=$(ssh -i ~/.ssh/vps_key -o ConnectTimeout=15 "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_HOST }}" \
+            "POSTGRES_CONTAINER='$POSTGRES_CONTAINER' bash -s" < scripts/db-backup.sh)
+          echo "remote_path=$REMOTE_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Pull the dump off the VPS
+        run: |
+          scp -i ~/.ssh/vps_key -o ConnectTimeout=15 \
+            "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_HOST }}:${{ steps.backup.outputs.remote_path }}" \
+            ./street-backup.dump
+
+      - name: Upload as a workflow artifact (the offsite copy)
+        uses: actions/upload-artifact@v4
+        with:
+          name: street-db-backup-${{ github.run_id }}
+          path: street-backup.dump
+          retention-days: 35
+
+      - name: Clean up local key
+        if: always()
+        run: rm -f ~/.ssh/vps_key
+
+      - name: Alert on failure
+        if: failure()
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MSG="Street DB backup failed -- ${RUN_URL}"
+
+          if [ -n "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" ]; then
+            curl -sS -X POST -H "Content-Type: application/json" \
+              -d "$(jq -n --arg text "$MSG" '{text: $text}')" \
+              "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" || true
+          fi
+
+          if [ -n "${{ secrets.RESEND_API_KEY }}" ] && [ -n "${{ secrets.ALERT_EMAIL_FROM }}" ] && [ -n "${{ secrets.ALERT_EMAIL_TO }}" ]; then
+            curl -sS -X POST "https://api.resend.com/emails" \
+              -H "Authorization: Bearer ${{ secrets.RESEND_API_KEY }}" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg from "${{ secrets.ALERT_EMAIL_FROM }}" --arg to "${{ secrets.ALERT_EMAIL_TO }}" --arg subject "Street DB backup failed" --arg text "$MSG" '{from: $from, to: [$to], subject: $subject, text: $text}')" || true
+          fi

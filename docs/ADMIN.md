@@ -49,7 +49,7 @@ roll changes out safely, and what to do when something goes wrong.
 The admin degrades gracefully if a table is missing: each feature shows a "switches on after the migration" note.
 
 - **Staging database:** `street_staging`, a second database inside the same Postgres container on the VPS (no extra containers, so no extra memory). It holds a copy of production data from 2026-10-13. To test a future migration: restore a fresh `pg_dump` of `public` into it, apply the migration there, and check before touching production.
-- **Backups:** `/root/backups/` on the VPS holds `pg_dump -Fc` backups of the `public` schema taken just before the migrations (`street-public-*.dump`, `pre-prod-*.dump`). Restore with `pg_restore --clean --no-owner -d postgres <file>` from inside the Postgres container.
+- **Backups:** `/root/backups/` on the VPS holds `pg_dump -Fc` backups of the `public` schema. Manual, pre-migration dumps (`street-public-*.dump`, `pre-prod-*.dump`) still land here as before — restore one with `pg_restore --clean --no-owner -d postgres <file>` from inside the Postgres container. On top of that, `street-auto-*.dump` files are taken nightly and rotated automatically by `.github/workflows/db-backup.yml` (`scripts/db-backup.sh`), which also pulls a copy off the VPS onto a GitHub Actions artifact (35-day retention) — so a dead VPS disk doesn't also mean no backups. `.github/workflows/db-restore-drill.yml` (`scripts/db-restore-drill.sh`) runs weekly, restoring the latest dump into a disposable throwaway container and checking that `products`/`brands`/`site_events` came back with rows, so "the backup exists" and "the backup actually restores" are both checked continuously rather than assumed. Both workflows need `VPS_SSH_KEY`/`VPS_HOST`/`VPS_SSH_USER` added as repo secrets before they'll run — see the comments at the top of each workflow file.
 - **Lesson:** Supabase gives every new table broad default permissions (including to the service role), so migrations must `revoke all` from every role first and then grant back only what is needed. This is what keeps the audit log append-only.
 
 ### Switching to personal accounts
@@ -127,6 +127,6 @@ CI runs both on every pull request (`.github/workflows/ci.yml`). Tests use an in
 
 - Making range totals (unique visitors, bounce) independent of raw rows. Roll-ups today cover the daily chart only, because unique counts cannot be added across days.
 - A fully separate staging deployment of the app (the staging database exists; the app is still only run locally against it).
-- Uptime monitoring, database backups with a tested restore, a real job queue for scheduled work.
+- ~~Uptime monitoring~~ shipped (`.github/workflows/uptime.yml`). ~~Database backups with a tested restore~~ shipped (`.github/workflows/db-backup.yml`, `db-restore-drill.yml` — needs `VPS_SSH_KEY`/`VPS_HOST`/`VPS_SSH_USER` repo secrets added before they run). A real job queue for scheduled work is still open.
 - Brand bounce/unsubscribe stats.
 - Moving secrets out of local notes into a secrets manager, and rotating the ones that have lived in plaintext.
