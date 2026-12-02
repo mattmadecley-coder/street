@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runDailyBrandReports } from "@/lib/brand-report";
-import { hasCronSecretAccess } from "@/lib/cron-auth";
+import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 
 export const maxDuration = 60;
 
@@ -10,7 +10,7 @@ export const maxDuration = 60;
  * Optional ?date=YYYY-MM-DD to (re)build a specific day.
  */
 export async function GET(request: NextRequest) {
-  if (!hasCronSecretAccess(request.headers.get("authorization"))) {
+  if (!(await isAuthorizedCronRequest(request))) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   const date = request.nextUrl.searchParams.get("date") ?? undefined;

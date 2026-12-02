@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasCronSecretAccess } from "@/lib/cron-auth";
+import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { runEmailQueue } from "@/lib/email-send";
 import { runBotGuard } from "@/lib/bot-guard";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * email campaigns and keeps sends moving. Each part is independent, so one failing never blocks the other.
  */
 export async function GET(request: NextRequest) {
-  if (!hasCronSecretAccess(request.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!(await isAuthorizedCronRequest(request))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   const out: Record<string, unknown> = {};
   let ok = true;
   try {
