@@ -109,6 +109,13 @@ test("health: tracking, imports and queues", () => {
   assert.equal(worstLevel(evaluateHealth({ ...healthy, latestEventMs: null, failingImports: 1 })), "bad");
 });
 
+test("health: uptime is left out until checked, then reflects the last result", () => {
+  assert.equal(evaluateHealth(healthy).find((item) => item.key === "uptime"), undefined, "no uptime item before the first check");
+  assert.equal(level({ ...healthy, uptimeStatus: { ok: true, checkedAtMs: NOW - 5 * 60_000, incidentStartedAtMs: null } }, "uptime"), "ok");
+  assert.equal(level({ ...healthy, uptimeStatus: { ok: false, checkedAtMs: NOW, incidentStartedAtMs: NOW - 10 * 60_000 } }, "uptime"), "bad");
+  assert.equal(worstLevel(evaluateHealth({ ...healthy, uptimeStatus: { ok: false, checkedAtMs: NOW, incidentStartedAtMs: NOW } })), "bad");
+});
+
 test("health: relative times read naturally", () => {
   assert.equal(ago(NOW, NOW - 20_000), "just now");
   assert.equal(ago(NOW, NOW - 12 * 60_000), "12 min ago");

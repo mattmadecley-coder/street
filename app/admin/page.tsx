@@ -12,6 +12,9 @@ import { evaluateHealth, worstLevel } from "@/lib/system-health";
 import { countFallbackProducts } from "@/lib/classification-requeue";
 import { getRecentSiteEvents } from "@/lib/analytics";
 import { requireUser } from "@/lib/admin-guard";
+import { readAdminState } from "@/lib/admin-state";
+
+type UptimeStatus = { ok: boolean; checkedAtMs: number; incidentStartedAtMs: number | null };
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Home" };
@@ -38,7 +41,7 @@ function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current
 export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
   await requireUser();
   const range = await getAdminRange(await searchParams);
-  const [snapshot, needsReview, pending, products, brands, syncStatuses, alerts, latestEvents, aiFallbackCount] = await Promise.all([
+  const [snapshot, needsReview, pending, products, brands, syncStatuses, alerts, latestEvents, aiFallbackCount, uptimeState] = await Promise.all([
     loadRangeSnapshot(range),
     count("products?select=id&is_active=eq.true&classification_status=eq.needs_review"),
     count("products?select=id&is_active=eq.true&classification_status=eq.pending"),
@@ -48,6 +51,7 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
     loadAlertView().catch(() => null),
     getRecentSiteEvents(1),
     countFallbackProducts(),
+    readAdminState<UptimeStatus | null>("uptime_status", null).catch(() => ({ value: null, available: false })),
   ]);
 
   const { current, compare } = snapshot;
@@ -65,6 +69,7 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
     needsReview,
     aiFallbackCount,
     latestEventMs: latestEvents[0] ? new Date(latestEvents[0].created_at).getTime() : null,
+    uptimeStatus: uptimeState.value ?? undefined,
   });
   const healthLevel = worstLevel(health);
 
