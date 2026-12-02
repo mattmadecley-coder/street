@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasCronSecretAccess } from "@/lib/cron-auth";
+import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { runEmailQueue } from "@/lib/email-send";
 
 export const maxDuration = 60;
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * work that is due, and every recipient is sent to at most once per campaign.
  */
 export async function GET(request: NextRequest) {
-  if (!hasCronSecretAccess(request.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!(await isAuthorizedCronRequest(request))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   try {
     const run = await runEmailQueue(Date.now(), 45_000);
     return NextResponse.json({ ok: true, ...run });

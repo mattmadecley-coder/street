@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
-import { hasCronSecretAccess } from "@/lib/cron-auth";
+import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { syncAllSmartCollections } from "@/lib/smart-collections";
 import { getAdminTimeZone } from "@/lib/admin-timezone";
 import { getEarliestEventMs } from "@/lib/analytics";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  * `?days=N` lets an operator catch up faster (max 60).
  */
 export async function GET(request: NextRequest) {
-  if (!hasCronSecretAccess(request.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!(await isAuthorizedCronRequest(request))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   const requested = Number(request.nextUrl.searchParams.get("days"));
   const maxDays = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 60) : DAILY_BACKFILL_PER_RUN;
   const smart = await syncAllSmartCollections();

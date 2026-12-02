@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { loadAlertView } from "@/lib/admin-alerts";
 import { readAdminState, writeAdminState } from "@/lib/admin-state";
 import { formatDigest, newAlertsSince, nextMemory, type DigestMemory } from "@/lib/alert-digest";
+import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -11,11 +12,14 @@ export const dynamic = "force-dynamic";
  *   ALERT_SLACK_WEBHOOK_URL            Slack incoming webhook
  *   RESEND_API_KEY + ALERT_EMAIL_FROM + ALERT_EMAIL_TO   email through Resend
  * Only alerts that are new (or got more severe) since the last digest are sent.
- * Unlike the older cron routes this one refuses to run when CRON_SECRET is unset.
+ * Accepts a CRON_SECRET bearer token or a verified QStash signature; unlike
+ * the older cron routes, a missing/unset CRON_SECRET does not fall back to
+ * "allow in development" here -- this one refuses outright when neither auth
+ * path is configured.
  */
-function authorized(request: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  return Boolean(secret) && request.headers.get("authorization") === `Bearer ${secret}`;
+async function authorized(request: NextRequest) {
+  if (!process.env.CRON_SECRET) return false;
+  return isAuthorizedCronRequest(request);
 }
 
 async function sendSlack(webhookUrl: string, text: string) {
@@ -33,7 +37,7 @@ async function sendEmail(apiKey: string, from: string, to: string, subject: stri
 }
 
 export async function GET(request: NextRequest) {
-  if (!authorized(request)) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!(await authorized(request))) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const slackUrl = process.env.ALERT_SLACK_WEBHOOK_URL?.trim();
   const resendKey = process.env.RESEND_API_KEY?.trim();
