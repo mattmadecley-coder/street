@@ -33,8 +33,19 @@ if [ -z "$DUMP_FILE" ]; then
 fi
 echo "Drilling against: $DUMP_FILE"
 
-PG_IMAGE=$(docker inspect "$LIVE_CONTAINER" --format '{{.Config.Image}}')
-echo "Restoring into a throwaway container using the same image as prod: $PG_IMAGE"
+# The live container runs the full supabase/postgres image, which needs a
+# lot more than POSTGRES_PASSWORD to bootstrap on its own (it expects
+# JWT_SECRET, pre-existing supabase_admin/anon/authenticated roles, etc.) --
+# confirmed by hand: it exits during its own init scripts without them.
+# Our dump only covers the `public` schema anyway, so a plain postgres
+# image of the same major version is both sufficient and far simpler; any
+# GRANT/ALTER statements in the dump that reference Supabase-only roles
+# (anon, authenticated, supabase_admin) fail individually and are expected
+# -- pg_restore continues past them, and they carry no table data.
+LIVE_IMAGE=$(docker inspect "$LIVE_CONTAINER" --format '{{.Config.Image}}')
+PG_MAJOR=$(echo "$LIVE_IMAGE" | sed -E 's#.*:##' | grep -oE '^[0-9]+' || true)
+PG_IMAGE="${DRILL_PG_IMAGE:-postgres:${PG_MAJOR:-15}}"
+echo "Live container image: $LIVE_IMAGE -- drilling with plain $PG_IMAGE instead"
 
 cleanup # in case a previous run left one behind
 docker run -d --name "$DRILL_CONTAINER" \
