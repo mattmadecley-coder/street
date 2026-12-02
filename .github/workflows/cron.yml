@@ -3,8 +3,11 @@ name: Street scheduled jobs
 on:
   schedule:
     # Times are UTC.
+    # storefront-health moved to a QStash Schedule (street-cron-storefront-health,
+    # see scripts/qstash-schedules.mjs) as the first step of the cutover away from
+    # GitHub-Actions-only cron (docs/ADMIN.md's "Later work" list, item 4). The
+    # `workflow_dispatch` entry below still lists storefront-health for manual testing.
     - cron: "0 5 * * *"   # catalog sync
-    - cron: "30 6 * * *"  # storefront health check
     - cron: "0 7 * * *"   # classify
     - cron: "50 12 * * *" # brand report emails (~9 AM Eastern; GitHub often runs late)
     - cron: "20 13 * * *" # alert digest (only sends when a destination is configured)
@@ -31,7 +34,6 @@ jobs:
           else
             case "${{ github.event.schedule }}" in
               "0 5 * * *") echo "path=catalog" >> "$GITHUB_OUTPUT" ;;
-              "30 6 * * *") echo "path=storefront-health" >> "$GITHUB_OUTPUT" ;;
               "0 7 * * *") echo "path=classify" >> "$GITHUB_OUTPUT" ;;
               "50 12 * * *") echo "path=brand-reports" >> "$GITHUB_OUTPUT" ;;
               "20 13 * * *") echo "path=alerts" >> "$GITHUB_OUTPUT" ;;
