@@ -31,6 +31,25 @@ if [ -z "$DUMP_FILE" ]; then
   echo "No .dump file found in $BACKUP_DIR -- nothing to drill against." >&2
   exit 1
 fi
+
+# Confirmed by hand: a dump still being written by db-backup.sh at the same
+# moment can be picked up here mid-write, producing a truncated file that
+# restores as silently empty/garbled instead of failing loudly. Wait for
+# the file's size to stop changing before trusting it -- cheap, and this
+# only runs once a week.
+SIZE_A=$(stat -c%s "$DUMP_FILE" 2>/dev/null || stat -f%z "$DUMP_FILE")
+sleep 5
+SIZE_B=$(stat -c%s "$DUMP_FILE" 2>/dev/null || stat -f%z "$DUMP_FILE")
+if [ "$SIZE_A" != "$SIZE_B" ]; then
+  echo "$DUMP_FILE is still being written (size changed from $SIZE_A to $SIZE_B bytes) -- waiting for it to settle." >&2
+  sleep 30
+  SIZE_C=$(stat -c%s "$DUMP_FILE" 2>/dev/null || stat -f%z "$DUMP_FILE")
+  if [ "$SIZE_B" != "$SIZE_C" ]; then
+    echo "$DUMP_FILE is still growing after 35s -- something else is writing it concurrently. Not drilling against a moving target." >&2
+    exit 1
+  fi
+fi
+
 echo "Drilling against: $DUMP_FILE"
 
 # The live container runs the full supabase/postgres image, which needs a
