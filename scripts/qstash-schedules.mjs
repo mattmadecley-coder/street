@@ -17,14 +17,18 @@
  * Usage:
  *   QSTASH_TOKEN=... SITE_URL=https://streetdotcom.com node scripts/qstash-schedules.mjs --dry-run
  *   QSTASH_TOKEN=... SITE_URL=https://streetdotcom.com node scripts/qstash-schedules.mjs --apply
+ *   QSTASH_TOKEN=... SITE_URL=https://streetdotcom.com node scripts/qstash-schedules.mjs --apply --only=storefront-health
  *   QSTASH_TOKEN=... node scripts/qstash-schedules.mjs --delete
  *   QSTASH_TOKEN=... node scripts/qstash-schedules.mjs --list
  *
  * --dry-run (default if no flag given): prints what would be created, calls no API.
- * --apply: creates/replaces all 7 schedules (safely re-runnable).
- * --delete: removes all 7 schedules by their fixed scheduleId, if present.
+ * --apply: creates/replaces the targeted schedules (safely re-runnable).
+ * --delete: removes the targeted schedules by their fixed scheduleId, if present.
  * --list: prints QStash's current full schedule list (any schedule, not just
  *         ours), so you can see exactly what's live before/after a change.
+ * --only=<path>[,<path>...]: restricts --apply/--delete/--dry-run to the named
+ *         job path(s) (e.g. "storefront-health" or "catalog,classify"), for a
+ *         staged cutover instead of all 7 jobs at once. Omit for all jobs.
  */
 import { Client } from "@upstash/qstash";
 
@@ -42,9 +46,21 @@ const JOBS = [
 ];
 
 function parseArgs() {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
   const mode = args.has("--apply") ? "apply" : args.has("--delete") ? "delete" : args.has("--list") ? "list" : "dry-run";
-  return { mode };
+  const onlyArg = argv.find((a) => a.startsWith("--only="));
+  const only = onlyArg ? new Set(onlyArg.slice("--only=".length).split(",").map((s) => s.trim())) : null;
+  if (only) {
+    const validPaths = new Set(JOBS.map((j) => j.path));
+    for (const path of only) {
+      if (!validPaths.has(path)) {
+        console.error(`--only names an unknown job path: "${path}". Valid: ${[...validPaths].join(", ")}`);
+        process.exit(1);
+      }
+    }
+  }
+  return { mode, only };
 }
 
 function requireEnv(name) {
@@ -57,7 +73,8 @@ function requireEnv(name) {
 }
 
 async function main() {
-  const { mode } = parseArgs();
+  const { mode, only } = parseArgs();
+  const jobs = only ? JOBS.filter((j) => only.has(j.path)) : JOBS;
   const token = requireEnv("QSTASH_TOKEN");
   const client = new Client({ token });
 
@@ -68,7 +85,7 @@ async function main() {
   }
 
   if (mode === "delete") {
-    for (const job of JOBS) {
+    for (const job of jobs) {
       try {
         await client.schedules.delete(job.id);
         console.log(`deleted ${job.id}`);
@@ -83,7 +100,7 @@ async function main() {
 
   if (mode === "dry-run") {
     console.log("Dry run -- no QStash API calls made. Would create/replace:");
-    for (const job of JOBS) {
+    for (const job of jobs) {
       console.log(`  ${job.id}: cron "${job.cron}" -> GET ${siteUrl}/api/cron/${job.path}  (${job.note})`);
     }
     console.log("\nRun with --apply to actually create these on QStash.");
@@ -92,7 +109,7 @@ async function main() {
 
   // --apply: delete-then-create per job so this is safely re-runnable (QStash's
   // create doesn't document upsert-by-scheduleId semantics, so don't rely on it).
-  for (const job of JOBS) {
+  for (const job of jobs) {
     try {
       await client.schedules.delete(job.id);
     } catch {
@@ -108,7 +125,7 @@ async function main() {
     });
     console.log(`created ${job.id}: cron "${job.cron}" -> GET ${destination}`);
   }
-  console.log(`\n${JOBS.length} schedules created. Next: disable cron.yml's \`schedule:\` triggers (keep workflow_dispatch) so these don't double-fire.`);
+  console.log(`\n${jobs.length} schedule(s) created. Next: disable the matching line(s) in cron.yml's \`schedule:\` list (keep workflow_dispatch) so these don't double-fire.`);
 }
 
 main().catch((error) => {
