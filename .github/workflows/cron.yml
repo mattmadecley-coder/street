@@ -1,16 +1,13 @@
 name: Street scheduled jobs
 
+# All 7 jobs that used to be scheduled here now run as QStash Schedules
+# (street-cron-*, created via scripts/qstash-schedules.mjs -- see
+# claude/ADMIN-REWORK-PLAN.md for the cutover history). QStash's own
+# retry/backoff replaces the `curl --retry` band-aid this workflow used to
+# need for the VPS's occasional Traefik 503s (docs/ADMIN.md's "Later work"
+# list, item 4 -- now done). This workflow is kept only for manual testing
+# of any of the 8 jobs via workflow_dispatch.
 on:
-  schedule:
-    # Times are UTC.
-    # storefront-health, catalog, classify, daily, and alerts have all moved to
-    # QStash Schedules (street-cron-*, see scripts/qstash-schedules.mjs) as part
-    # of the cutover away from GitHub-Actions-only cron (docs/ADMIN.md's "Later
-    # work" list, item 4). The `workflow_dispatch` entries below still list all
-    # 8 jobs for manual testing. Still here, pending their own cutover together
-    # (both send real customer/brand email, so they move as one atomic change):
-    - cron: "50 12 * * *" # brand report emails (~9 AM Eastern; GitHub often runs late)
-    - cron: "*/10 * * * *" # bot-burst filter, then customer email: start scheduled campaigns, keep sends moving
   workflow_dispatch:
     inputs:
       job:
@@ -24,25 +21,8 @@ jobs:
   run-cron:
     runs-on: ubuntu-latest
     steps:
-      - name: Determine which job this run is for
-        id: pick
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "path=${{ github.event.inputs.job }}" >> "$GITHUB_OUTPUT"
-          else
-            case "${{ github.event.schedule }}" in
-              "50 12 * * *") echo "path=brand-reports" >> "$GITHUB_OUTPUT" ;;
-              "*/10 * * * *") echo "path=frequent" >> "$GITHUB_OUTPUT" ;;
-            esac
-          fi
-
       - name: Call the cron endpoint
         run: |
-          # The VPS this hits is resource-constrained and occasionally returns a
-          # brief 503 from Traefik under load (confirmed: not an app crash --
-          # the container never restarts and never even sees these requests,
-          # so it's a momentary routing-layer hiccup, not a real outage).
-          # Retry on transient 5xx/timeouts instead of failing the whole job.
           curl -sS -f --max-time 90 --retry 10 --retry-delay 12 --retry-max-time 300 \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${{ secrets.SITE_URL }}/api/cron/${{ steps.pick.outputs.path }}"
+            "${{ secrets.SITE_URL }}/api/cron/${{ github.event.inputs.job }}"
