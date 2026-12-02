@@ -1,0 +1,55 @@
+name: Street uptime check
+
+# Pings /api/health every 10 minutes. This is intentionally a separate
+# workflow from cron.yml: if Street itself is down, alerting can't depend on
+# Street's own /api/cron/alerts endpoint to send the message, so this
+# workflow sends Slack/email directly from the runner instead of asking the
+# app to do it.
+#
+# Needs no new secrets to run the check itself (reuses the existing
+# CRON_SECRET and SITE_URL repo secrets). To get a Slack/email alert on
+# failure, add these repo secrets (Settings -> Secrets and variables ->
+# Actions) with the same values already set in Coolify -- without them the
+# check still runs and still updates the "Site uptime" line on the admin
+# Home page, it just won't page anyone:
+#   ALERT_SLACK_WEBHOOK_URL
+#   RESEND_API_KEY, ALERT_EMAIL_FROM, ALERT_EMAIL_TO
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /api/health
+        id: check
+        run: |
+          STATUS=$(curl -s -o response.json -w "%{http_code}" --max-time 15 \
+            --retry 5 --retry-delay 8 --retry-all-errors \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.SITE_URL }}/api/health" 2>/dev/null || echo "000")
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+          cat response.json 2>/dev/null || true
+
+      - name: Alert directly (the app being down is exactly the case this can't route through the app)
+        if: steps.check.outputs.status != '200'
+        run: |
+          BODY=$(head -c 300 response.json 2>/dev/null || true)
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MSG="Street health check failed (HTTP ${{ steps.check.outputs.status }}). ${BODY} -- ${RUN_URL}"
+
+          if [ -n "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" ]; then
+            curl -sS -X POST -H "Content-Type: application/json" \
+              -d "$(jq -n --arg text "$MSG" '{text: $text}')" \
+              "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" || true
+          fi
+
+          if [ -n "${{ secrets.RESEND_API_KEY }}" ] && [ -n "${{ secrets.ALERT_EMAIL_FROM }}" ] && [ -n "${{ secrets.ALERT_EMAIL_TO }}" ]; then
+            curl -sS -X POST "https://api.resend.com/emails" \
+              -H "Authorization: Bearer ${{ secrets.RESEND_API_KEY }}" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg from "${{ secrets.ALERT_EMAIL_FROM }}" --arg to "${{ secrets.ALERT_EMAIL_TO }}" --arg subject "Street is down" --arg text "$MSG" '{from: $from, to: [$to], subject: $subject, text: $text}')" || true
+          fi

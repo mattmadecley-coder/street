@@ -342,7 +342,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const searchGaps = searchOpportunities(events);
   const weakDiscovery = products.filter((row) => row.impressions >= 10 && row.clicks / row.impressions < 0.05).slice(0, 15);
   const weakConversion = products.filter((row) => row.views >= 3 && row.outbound === 0).sort((a, b) => b.views - a.views).slice(0, 15);
-  const technicalEvents = events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image"].includes(event.event_type));
+  const technicalEvents = events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error"].includes(event.event_type));
   const performanceEvents = events.filter((event) => event.event_type === "page_performance");
   const averageLoad = performanceEvents.length ? Math.round(performanceEvents.reduce((sum, event) => sum + (metadataNumber(event, "loadMs") ?? 0), 0) / performanceEvents.length) : 0;
   const slowPages = performanceEvents.filter((event) => (metadataNumber(event, "loadMs") ?? 0) >= 3000).length;

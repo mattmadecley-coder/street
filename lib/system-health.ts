@@ -14,6 +14,8 @@ export type HealthInput = {
   aiFallbackCount?: number;
   /** Newest tracked analytics event, or null if none. */
   latestEventMs: number | null;
+  /** Result of the last /api/health check, or undefined if uptime monitoring has never run (item is left out rather than shown as unknown). */
+  uptimeStatus?: { ok: boolean; checkedAtMs: number; incidentStartedAtMs: number | null };
 };
 
 const HOUR = 3_600_000;
@@ -29,9 +31,21 @@ export function ago(nowMs: number, thenMs: number): string {
 
 /** Plain-language health of the pipelines that keep the catalog and analytics alive. Pure, so it is easy to test. */
 export function evaluateHealth(input: HealthInput): HealthItem[] {
-  const { nowMs, lastCatalogSyncMs, failingImports, pendingClassification, needsReview, latestEventMs } = input;
+  const { nowMs, lastCatalogSyncMs, failingImports, pendingClassification, needsReview, latestEventMs, uptimeStatus } = input;
   const items: HealthItem[] = [];
   const aiFallbackCount = input.aiFallbackCount ?? 0;
+
+  // Uptime is checked externally (GitHub Actions hitting /api/health every few
+  // minutes) rather than derived from anything in this request, since a fully
+  // down app can't evaluate its own health. Left out entirely (not shown as
+  // "unknown") until that check has run at least once.
+  if (uptimeStatus) {
+    items.push(
+      uptimeStatus.ok
+        ? { key: "uptime", label: "Site uptime", level: "ok", detail: `Reachable as of the last check, ${ago(nowMs, uptimeStatus.checkedAtMs)}.` }
+        : { key: "uptime", label: "Site uptime", level: "bad", detail: `Unreachable since ${uptimeStatus.incidentStartedAtMs ? ago(nowMs, uptimeStatus.incidentStartedAtMs) : "the last check"}.` },
+    );
+  }
 
   if (lastCatalogSyncMs === null) {
     items.push({ key: "catalog-sync", label: "Catalog sync", level: "bad", detail: "No successful sync recorded yet.", href: "/admin/brands" });

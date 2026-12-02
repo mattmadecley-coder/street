@@ -40,7 +40,7 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
   if (!compare) return [];
 
   const sinceIso = new Date(compare.startMs).toISOString();
-  const errorTypes = "event_type=in.(javascript_error,unhandled_rejection,broken_image)";
+  const errorTypes = "event_type=in.(javascript_error,unhandled_rejection,broken_image,admin_render_error)";
   const [{ events, clicks }, latestEvents, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
     getAnalyticsRows(sinceIso),
     getRecentSiteEvents(1),
