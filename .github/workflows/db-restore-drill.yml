@@ -1,0 +1,71 @@
+name: Street DB restore drill
+
+# Proves the most recent backup is actually restorable, not just that a
+# file exists. Weekly: SSHs into the VPS, restores the latest dump into a
+# disposable, throwaway Postgres container (never the live database),
+# checks a few core tables came back with rows, and tears the container
+# down either way. See scripts/db-restore-drill.sh for the actual drill.
+#
+# Needs the same repo secrets as db-backup.yml: VPS_SSH_KEY, VPS_HOST,
+# VPS_SSH_USER, and the same optional POSTGRES_CONTAINER repo Variable.
+# Reuses ALERT_SLACK_WEBHOOK_URL / RESEND_API_KEY / ALERT_EMAIL_FROM /
+# ALERT_EMAIL_TO for failure alerts, same as uptime.yml and db-backup.yml.
+#
+# A failure here means "the backup we have right now would not actually
+# save us" -- treat it with real urgency, not like a routine CI failure.
+
+on:
+  schedule:
+    - cron: "0 10 * * 0" # Sunday, ~5 AM Eastern
+  workflow_dispatch: {}
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/vps_key
+          chmod 600 ~/.ssh/vps_key
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Run the restore drill on the VPS
+        env:
+          POSTGRES_CONTAINER: ${{ vars.POSTGRES_CONTAINER }}
+        run: |
+          ssh -i ~/.ssh/vps_key -o ConnectTimeout=15 "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_HOST }}" \
+            "POSTGRES_CONTAINER='$POSTGRES_CONTAINER' bash -s" < scripts/db-restore-drill.sh | tee drill-output.log
+
+      - name: Upload drill log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: street-restore-drill-${{ github.run_id }}
+          path: drill-output.log
+          retention-days: 90
+
+      - name: Clean up local key
+        if: always()
+        run: rm -f ~/.ssh/vps_key
+
+      - name: Alert on failure
+        if: failure()
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MSG="Street DB restore drill FAILED -- the most recent backup may not be restorable. ${RUN_URL}"
+
+          if [ -n "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" ]; then
+            curl -sS -X POST -H "Content-Type: application/json" \
+              -d "$(jq -n --arg text "$MSG" '{text: $text}')" \
+              "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" || true
+          fi
+
+          if [ -n "${{ secrets.RESEND_API_KEY }}" ] && [ -n "${{ secrets.ALERT_EMAIL_FROM }}" ] && [ -n "${{ secrets.ALERT_EMAIL_TO }}" ]; then
+            curl -sS -X POST "https://api.resend.com/emails" \
+              -H "Authorization: Bearer ${{ secrets.RESEND_API_KEY }}" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg from "${{ secrets.ALERT_EMAIL_FROM }}" --arg to "${{ secrets.ALERT_EMAIL_TO }}" --arg subject "Street DB restore drill failed" --arg text "$MSG" '{from: $from, to: [$to], subject: $subject, text: $text}')" || true
+          fi
