@@ -1,4 +1,4 @@
-type SupabaseConfig = { url: string; serviceKey: string };
+type SupabaseConfig = { url: string; serviceKey: string; restPath: string };
 
 type RestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
@@ -42,13 +42,16 @@ function getConfig(): SupabaseConfig | null {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!rawUrl || !serviceKey) return null;
 
-  // Accept either the project root URL or a copied Data API URL ending in /rest/v1.
+  // Production goes through Kong at /rest/v1. The lean staging PostgREST
+  // container is mounted directly at the root, so its path is configurable.
   const url = rawUrl
     .trim()
-    .replace(/\/$/, "")
-    .replace(/\/rest\/v1$/i, "");
+    .replace(/\/$/, "");
+  const restPath = (process.env.POSTGREST_BASE_PATH ?? "/rest/v1")
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
 
-  return { url, serviceKey };
+  return { url, serviceKey, restPath };
 }
 
 export function hasSupabaseCatalog() {
@@ -89,7 +92,7 @@ export async function supabaseRest<T>(path: string, options: RestOptions = {}): 
     ? { next: { revalidate: revalidateSeconds, tags: options.tags ?? [CATALOG_CACHE_TAG] } }
     : { cache: "no-store" };
 
-  const response = await fetch(`${config.url}/rest/v1/${path}`, {
+  const response = await fetch(`${config.url}/${config.restPath}/${path}`, {
     method,
     headers: headers(config, options),
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -114,7 +117,7 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
     ? { cache: "no-store" }
     : { next: { revalidate: revalidateSeconds, tags: restOptions.tags ?? [CATALOG_CACHE_TAG] } };
 
-  const response = await fetch(`${config.url}/rest/v1/${path}`, {
+  const response = await fetch(`${config.url}/${config.restPath}/${path}`, {
     headers: headers(config, options, true),
     ...cacheInit,
   });
