@@ -6,6 +6,7 @@ import { importBrandCatalog, type ImportedProduct } from "@/lib/source-import";
 import { isJunkProduct } from "@/lib/junk-products";
 import { inspectStorefront, type StorefrontHealth } from "@/lib/storefront-health";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } from "@/lib/supabase-rest";
+import { cache } from "react";
 import type { StreetProduct } from "@/lib/catalog";
 
 type BrandRow = { id: string; slug: string; name: string; store_url: string; logo_url: string | null; logo_invert?: boolean; instagram_url: string | null; metadata_synced_at: string | null; is_active: boolean; is_featured: boolean; catalog_enabled?: boolean; product_count?: number | string; storefront_status?: "unknown" | "open" | "closed"; storefront_status_reason?: string | null; storefront_checked_at?: string | null };
@@ -264,7 +265,7 @@ export async function getHomepageCategoryShowcase(limit = 8): Promise<CategorySh
 }
 
 /** Most recent catalog_sync_runs row per brand, keyed by brand slug — powers the "last updated" column in /admin/brands. */
-export async function getBrandSyncStatuses(): Promise<Map<string, BrandSyncStatus>> {
+export const getBrandSyncStatuses = cache(async (): Promise<Map<string, BrandSyncStatus>> => {
   if (!hasSupabaseCatalog()) return new Map();
   try {
     const rows = await supabaseRest<SyncRunHistoryRow[]>("catalog_sync_runs?select=brand_id,started_at,completed_at,status,product_count,error_message,brands(slug)&order=started_at.desc&limit=300");
@@ -299,7 +300,7 @@ export async function getBrandSyncStatuses(): Promise<Map<string, BrandSyncStatu
     console.error("Street brand sync status read failed", error);
     return new Map();
   }
-}
+});
 
 async function getExistingBrand(slug: string) {
   // noStore: this feeds an upsert decision, so it must never read a stale cached row.

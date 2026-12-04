@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import styles from "./admin.module.css";
 import { Banner, Badge, EmptyState, PageHeader, StatTile } from "@/components/admin/ui";
 import { hasSupabaseCatalog, supabaseRestPage } from "@/lib/supabase-rest";
@@ -38,17 +39,55 @@ function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current
   return describeChange(pick(snapshot.current), pick(snapshot.compare));
 }
 
+async function AttentionPanel({ needsReview, pending, interruptedSyncs }: { needsReview: number; pending: number; interruptedSyncs: number }) {
+  const alerts = await loadAlertView().catch(() => null);
+  const actionableAlerts = alerts?.active ?? [];
+  const attention: Array<{ key: string; tone: "danger" | "warn" | "info"; title: string; detail?: string; href: string; action: string }> = [
+    ...actionableAlerts.slice(0, 4).map((alert, index) => ({ key: `alert-${index}`, tone: alert.severity === "critical" ? ("danger" as const) : ("warn" as const), title: alert.title, detail: alert.detail, href: alert.href ?? "/admin/analytics/alerts", action: alert.action ?? "View" })),
+    ...(needsReview > 0 ? [{ key: "review", tone: "info" as const, title: `${needsReview.toLocaleString()} products need review`, detail: "The AI classifier was not confident about these.", href: "/admin/products?status=needs_review", action: "Review products" }] : []),
+    ...(pending > 0 ? [{ key: "pending", tone: "info" as const, title: `${pending.toLocaleString()} products waiting for classification`, href: "/admin/products?status=pending", action: "See queue" }] : []),
+    ...(interruptedSyncs > 0 ? [{ key: "sync", tone: "warn" as const, title: `${interruptedSyncs} brand import${interruptedSyncs === 1 ? "" : "s"} interrupted`, href: "/admin/brands", action: "Open Brands" }] : []),
+  ];
+
+  return (
+    <section className="adm-card" aria-labelledby="attention-title">
+      <div className="adm-card-head">
+        <h2 id="attention-title">Needs attention</h2>
+        {attention.length ? <Badge tone="danger">{attention.length}</Badge> : <Badge tone="success">All clear</Badge>}
+      </div>
+      {attention.length === 0 ? (
+        <EmptyState title="Nothing needs attention">Traffic, catalog syncs and classification are all healthy.</EmptyState>
+      ) : (
+        <ul className="adm-attention">
+          {attention.map((item) => (
+            <li key={item.key} data-tone={item.tone}>
+              <div>
+                <strong>{item.title}</strong>
+                {item.detail ? <p>{item.detail}</p> : null}
+              </div>
+              <Link href={item.href} className="adm-btn" data-variant="secondary" data-size="sm">{item.action}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AttentionFallback() {
+  return <section className="adm-card" aria-labelledby="attention-title"><div className="adm-card-head"><h2 id="attention-title">Needs attention</h2></div><p className={styles.rowMeta}>Checking alerts…</p></section>;
+}
+
 export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
   await requireUser();
   const range = await getAdminRange(await searchParams);
-  const [snapshot, needsReview, pending, products, brands, syncStatuses, alerts, latestEvents, aiFallbackCount, uptimeState] = await Promise.all([
+  const [snapshot, needsReview, pending, products, brands, syncStatuses, latestEvents, aiFallbackCount, uptimeState] = await Promise.all([
     loadRangeSnapshot(range),
     count("products?select=id&is_active=eq.true&classification_status=eq.needs_review"),
     count("products?select=id&is_active=eq.true&classification_status=eq.pending"),
     count("products?select=id&is_active=eq.true"),
     count("brands?select=id&is_active=eq.true"),
     getBrandSyncStatuses(),
-    loadAlertView().catch(() => null),
     getRecentSiteEvents(1),
     countFallbackProducts(),
     readAdminState<UptimeStatus | null>("uptime_status", null).catch(() => ({ value: null, available: false })),
@@ -58,7 +97,6 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
   const noHistory = compareHasNoHistory(snapshot);
   const trendOf = (pick: (point: RangeSnapshot["trend"][number]) => number) => snapshot.trend.map(pick);
   const interruptedSyncs = [...syncStatuses.values()].filter((status) => status.lastStatus === "failed" && status.lastFailureKind !== "protected_storefront").length;
-  const actionableAlerts = alerts?.active ?? [];
   const nowMs = Date.now();
   const lastSyncTimes = [...syncStatuses.values()].map((status) => (status.lastSuccessAt ? new Date(status.lastSuccessAt).getTime() : 0)).filter((time) => time > 0);
   const health = evaluateHealth({
@@ -73,12 +111,6 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
   });
   const healthLevel = worstLevel(health);
 
-  const attention: Array<{ key: string; tone: "danger" | "warn" | "info"; title: string; detail?: string; href: string; action: string }> = [
-    ...actionableAlerts.slice(0, 4).map((alert, index) => ({ key: `alert-${index}`, tone: alert.severity === "critical" ? ("danger" as const) : ("warn" as const), title: alert.title, detail: alert.detail, href: alert.href ?? "/admin/analytics/alerts", action: alert.action ?? "View" })),
-    ...(needsReview > 0 ? [{ key: "review", tone: "info" as const, title: `${needsReview.toLocaleString()} products need review`, detail: "The AI classifier was not confident about these.", href: "/admin/products?status=needs_review", action: "Review products" }] : []),
-    ...(pending > 0 ? [{ key: "pending", tone: "info" as const, title: `${pending.toLocaleString()} products waiting for classification`, href: "/admin/products?status=pending", action: "See queue" }] : []),
-    ...(interruptedSyncs > 0 ? [{ key: "sync", tone: "warn" as const, title: `${interruptedSyncs} brand import${interruptedSyncs === 1 ? "" : "s"} interrupted`, href: "/admin/brands", action: "Open Brands" }] : []),
-  ];
 
   const rangeNote = range.inProgress
     ? range.key === "today"
@@ -120,27 +152,9 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
       </section>
 
       <div className={`${styles.section} u-cards-320`}>
-        <section className="adm-card" aria-labelledby="attention-title">
-          <div className="adm-card-head">
-            <h2 id="attention-title">Needs attention</h2>
-            {attention.length ? <Badge tone="danger">{attention.length}</Badge> : <Badge tone="success">All clear</Badge>}
-          </div>
-          {attention.length === 0 ? (
-            <EmptyState title="Nothing needs attention">Traffic, catalog syncs and classification are all healthy.</EmptyState>
-          ) : (
-            <ul className="adm-attention">
-              {attention.map((item) => (
-                <li key={item.key} data-tone={item.tone}>
-                  <div>
-                    <strong>{item.title}</strong>
-                    {item.detail ? <p>{item.detail}</p> : null}
-                  </div>
-                  <Link href={item.href} className="adm-btn" data-variant="secondary" data-size="sm">{item.action}</Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <Suspense fallback={<AttentionFallback />}>
+          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} />
+        </Suspense>
 
         <section className="adm-card" aria-labelledby="brands-title">
           <div className="adm-card-head"><h2 id="brands-title">Top brands by clicks</h2><Link href="/admin/analytics" className={styles.rowMeta}>Analytics →</Link></div>

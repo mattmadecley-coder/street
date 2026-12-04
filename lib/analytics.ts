@@ -1,4 +1,5 @@
 import { ANALYTICS_CACHE_TAG, ANALYTICS_REVALIDATE_SECONDS, hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
+import { cache } from "react";
 
 export type SiteEventType = string;
 
@@ -156,7 +157,7 @@ function safeAnalyticsLimit(limit: number) {
   return Math.min(Math.max(Math.trunc(limit), 1), MAX_RAW_ANALYTICS_ROWS);
 }
 
-export async function getRecentSiteEvents(limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> {
+export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> => {
   if (!hasSupabaseCatalog()) return [];
   try {
     const safeLimit = safeAnalyticsLimit(limit);
@@ -192,9 +193,9 @@ export async function getRecentSiteEvents(limit = 5000, since?: string, brandSlu
     console.error("Street analytics read failed", error);
     return [];
   }
-}
+});
 
-export async function getRecentOutboundClicks(limit = 5000, since?: string, brandSlug?: string): Promise<OutboundClickRow[]> {
+export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<OutboundClickRow[]> => {
   if (!hasSupabaseCatalog()) return [];
   try {
     const safeLimit = safeAnalyticsLimit(limit);
@@ -208,16 +209,20 @@ export async function getRecentOutboundClicks(limit = 5000, since?: string, bran
     console.error("Street outbound click read failed", error);
     return [];
   }
-}
+});
 
 /** Events and outbound clicks since a cutoff, plus whether the row cap clipped the oldest rows. */
-export async function getAnalyticsRows(sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> {
+export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
+  const startedAt = Date.now();
   const [events, clicks] = await Promise.all([
     getRecentSiteEvents(ANALYTICS_ROW_CAP, sinceIso),
     getRecentOutboundClicks(ANALYTICS_ROW_CAP, sinceIso),
   ]);
-  return { events, clicks, truncated: events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP };
-}
+  const truncated = events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP;
+  const durationMs = Date.now() - startedAt;
+  if (durationMs >= 1000 || truncated) console.info("Street analytics loader", { durationMs, sinceIso, eventRows: events.length, clickRows: clicks.length, truncated });
+  return { events, clicks, truncated };
+});
 
 let earliestCache: { at: number; value: number | null } | null = null;
 

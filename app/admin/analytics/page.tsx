@@ -245,6 +245,12 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // The date range comes from the global picker in the top bar (URL params, then the saved cookie).
   const rangeInfo = await getAdminRange(params);
   const tab: AnalyticsTab = ANALYTICS_TABS.some((item) => item.key === params.tab) ? (params.tab as AnalyticsTab) : "overview";
+  const needsOverview = tab === "overview";
+  const needsAudience = needsOverview || tab === "audience";
+  const needsDiscovery = tab === "discovery";
+  const needsCommerce = tab === "commerce";
+  const needsCatalog = tab === "catalog";
+  const needsHealth = tab === "health";
   const tabHref = (key: AnalyticsTab) => {
     const query = new URLSearchParams();
     for (const name of ["range", "start", "end", "compare"] as const) if (params[name]) query.set(name, params[name] as string);
@@ -275,10 +281,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     ? buildWindowStats(inWindow(allEvents, rangeInfo.compare.startMs, rangeInfo.compare.endMs), inWindow(allOutboundClicks, rangeInfo.compare.startMs, rangeInfo.compare.endMs))
     : null;
   const audience = analyzeAudience(rawEvents, rawOutboundClicks);
-  const allAudience = analyzeAudience(allEvents, allOutboundClicks);
+  const allAudience = needsAudience ? analyzeAudience(allEvents, allOutboundClicks) : null;
   const events = rawEvents.filter((event) => Boolean(event.anonymous_user_id && audience.likelyHumanIds.has(event.anonymous_user_id)));
   const outboundClicks = rawOutboundClicks.filter((click) => Boolean(click.anonymous_user_id && audience.likelyHumanIds.has(click.anonymous_user_id)));
-  const allQualifiedEvents = allEvents.filter((event) => Boolean(event.anonymous_user_id && allAudience.likelyHumanIds.has(event.anonymous_user_id)));
+  const allQualifiedEvents = allAudience ? allEvents.filter((event) => Boolean(event.anonymous_user_id && allAudience.likelyHumanIds.has(event.anonymous_user_id))) : [];
 
   const sessions = unique(events.map((event) => event.session_id));
   const visitors = audience.likelyHumanVisitors;
@@ -297,11 +303,11 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const intent = summarizePurchaseIntent(outboundClicks);
   const estimatedValue = estimateWeightedValue(events, outboundClicks);
   const weightsNote = `Weighted: click ${ESTIMATE_WEIGHTS.click * 100}% · bag ${ESTIMATE_WEIGHTS.bag * 100}% · checkout ${ESTIMATE_WEIGHTS.checkout * 100}%`;
-  const addToCartEvents = events.filter((event) => event.event_type === "add_to_cart");
-  const addToCartBlockedEvents = events.filter((event) => event.event_type === "add_to_cart_blocked");
-  const checkoutClickEvents = events.filter((event) => event.event_type === "cart_checkout_click");
-  const addToCartSessions = sessionsWith(events, (event) => event.event_type === "add_to_cart");
-  const checkoutClickSessions = sessionsWith(events, (event) => event.event_type === "cart_checkout_click");
+  const addToCartEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart") : [];
+  const addToCartBlockedEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart_blocked") : [];
+  const checkoutClickEvents = needsCommerce ? events.filter((event) => event.event_type === "cart_checkout_click") : [];
+  const addToCartSessions = needsCommerce ? sessionsWith(events, (event) => event.event_type === "add_to_cart") : 0;
+  const checkoutClickSessions = needsCommerce ? sessionsWith(events, (event) => event.event_type === "cart_checkout_click") : 0;
   const checkoutClickShoppers = unique(checkoutClickEvents.map((event) => event.anonymous_user_id));
   const checkoutValuedIntent = new Set<string>();
   let checkoutIntentValue = 0;
@@ -313,8 +319,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
       checkoutIntentValue += subtotal;
     }
   }
-  const checkoutByBrand = topCounts(checkoutClickEvents.map((event) => event.brand_slug), 12);
-  const addToCartByBrand = topCounts(addToCartEvents.map((event) => event.brand_slug), 12);
+  const checkoutByBrand = needsCommerce ? topCounts(checkoutClickEvents.map((event) => event.brand_slug), 12) : [];
+  const addToCartByBrand = needsCommerce ? topCounts(addToCartEvents.map((event) => event.brand_slug), 12) : [];
   let trend = buildAnalyticsTrend(rawEvents, rawOutboundClicks, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone);
   let trendFromRollups = 0;
   if (truncated && !rangeInfo.hourly && allEvents.length) {
@@ -326,40 +332,42 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     trendFromRollups = filled.filled;
   }
   const compareChange = (pick: (value: typeof stats) => number) => (compareStats ? describeChange(pick(stats), pick(compareStats)) : undefined);
-  const topSources = topCounts(events.filter((event) => event.event_type === "page_view").map(sourceLabel), 12);
-  const topSearches = topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12);
-  const zeroSearches = topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12);
-  const topCategories = topCounts(events.filter((event) => event.event_type === "category_view" || event.event_type === "product_view").map((event) => event.street_category ?? event.street_group), 12);
-  const topBrands = topCounts(outboundClicks.map((click) => click.brand_slug), 12);
-  const topComponents = topCounts([...events.map((event) => event.source_component), ...outboundClicks.map((click) => click.source_component)], 12);
-  const devices = topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5);
-  const sorts = topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10);
-  const filters = filterDemand(events);
-  const products = productPerformance(events, outboundClicks);
-  const brands = brandPerformance(events, outboundClicks);
+  const topSources = needsOverview ? topCounts(events.filter((event) => event.event_type === "page_view").map(sourceLabel), 12) : [];
+  const topSearches = needsDiscovery ? topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12) : [];
+  const zeroSearches = needsDiscovery ? topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12) : [];
+  const topCategories = needsDiscovery ? topCounts(events.filter((event) => event.event_type === "category_view" || event.event_type === "product_view").map((event) => event.street_category ?? event.street_group), 12) : [];
+  const topBrands = needsCommerce ? topCounts(outboundClicks.map((click) => click.brand_slug), 12) : [];
+  const topComponents = needsDiscovery ? topCounts([...events.map((event) => event.source_component), ...outboundClicks.map((click) => click.source_component)], 12) : [];
+  const devices = needsOverview ? topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5) : [];
+  const sorts = needsDiscovery ? topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10) : [];
+  const filters = needsDiscovery ? filterDemand(events) : [];
+  const products = needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
+  const brands = needsCatalog ? brandPerformance(events, outboundClicks) : [];
   const retention = retentionSummary(allQualifiedEvents);
-  const returningRange = buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone);
-  const searchGaps = searchOpportunities(events);
+  const returningRange = needsAudience ? buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone) : buildReturningTrend([], { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, new Set(), rangeInfo.timeZone);
+  const searchGaps = needsDiscovery ? searchOpportunities(events) : [];
   const weakDiscovery = products.filter((row) => row.impressions >= 10 && row.clicks / row.impressions < 0.05).slice(0, 15);
   const weakConversion = products.filter((row) => row.views >= 3 && row.outbound === 0).sort((a, b) => b.views - a.views).slice(0, 15);
-  const technicalEvents = events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error"].includes(event.event_type));
-  const performanceEvents = events.filter((event) => event.event_type === "page_performance");
+  const technicalEvents = needsHealth ? events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error"].includes(event.event_type)) : [];
+  const performanceEvents = needsHealth ? events.filter((event) => event.event_type === "page_performance") : [];
   const averageLoad = performanceEvents.length ? Math.round(performanceEvents.reduce((sum, event) => sum + (metadataNumber(event, "loadMs") ?? 0), 0) / performanceEvents.length) : 0;
   const slowPages = performanceEvents.filter((event) => (metadataNumber(event, "loadMs") ?? 0) >= 3000).length;
   // Shopper funnel: distinct people who reached each step in the selected range.
-  const peopleWho = (type: string) => unique(events.filter((event) => event.event_type === type).map((event) => event.anonymous_user_id));
-  const peopleOut = (sources: string[]) => unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
-  const otherOutbound = unique(outboundClicks.filter((click) => !["product_page", "product_mobile_bar", "cart", "brand_page"].includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
-  const funnel = [
-    { label: "Visited Street", people: visitors, note: "Likely-human visitors" },
-    { label: "Looked at a product", people: peopleWho("product_view"), note: "Opened a product page" },
-    { label: "Added to StreetBag", people: peopleWho("add_to_cart"), note: "Put an item in the bag" },
-    { label: "Clicked Buy now", people: peopleOut(["product_page", "product_mobile_bar"]), note: "Buy now on a product page (desktop or phone)" },
-    { label: "Checked out from StreetBag", people: peopleOut(["cart"]), note: "Checkout in the bag" },
-    { label: "Clicked Visit website", people: peopleOut(["brand_page"]), note: "Visit website on a brand's Street page" },
-    ...(otherOutbound > 0 ? [{ label: "Other / older links", people: otherOutbound, note: "Clicks logged before sources were tracked, or from other links" }] : []),
-    { label: "Sent to a brand (total)", people: intent.uniqueShoppers, note: "Anyone who clicked out by any of the ways above, counted once" },
-  ];
+  const funnel = needsOverview ? (() => {
+    const peopleWho = (type: string) => unique(events.filter((event) => event.event_type === type).map((event) => event.anonymous_user_id));
+    const peopleOut = (sources: string[]) => unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
+    const otherOutbound = unique(outboundClicks.filter((click) => !["product_page", "product_mobile_bar", "cart", "brand_page"].includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
+    return [
+      { label: "Visited Street", people: visitors, note: "Likely-human visitors" },
+      { label: "Looked at a product", people: peopleWho("product_view"), note: "Opened a product page" },
+      { label: "Added to StreetBag", people: peopleWho("add_to_cart"), note: "Put an item in the bag" },
+      { label: "Clicked Buy now", people: peopleOut(["product_page", "product_mobile_bar"]), note: "Buy now on a product page (desktop or phone)" },
+      { label: "Checked out from StreetBag", people: peopleOut(["cart"]), note: "Checkout in the bag" },
+      { label: "Clicked Visit website", people: peopleOut(["brand_page"]), note: "Visit website on a brand's Street page" },
+      ...(otherOutbound > 0 ? [{ label: "Other / older links", people: otherOutbound, note: "Clicks logged before sources were tracked, or from other links" }] : []),
+      { label: "Sent to a brand (total)", people: intent.uniqueShoppers, note: "Anyone who clicked out by any of the ways above, counted once" },
+    ];
+  })() : [];
 
   return (
     <div>
