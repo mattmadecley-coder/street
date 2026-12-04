@@ -92,7 +92,7 @@ export async function supabaseRest<T>(path: string, options: RestOptions = {}): 
     ? { next: { revalidate: revalidateSeconds, tags: options.tags ?? [CATALOG_CACHE_TAG] } }
     : { cache: "no-store" };
 
-  const response = await fetch(`${config.url}/${config.restPath}/${path}`, {
+  const response = await fetch(`${config.url}${config.restPath ? `/${config.restPath}` : ""}/${path}`, {
     method,
     headers: headers(config, options),
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -117,7 +117,7 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
     ? { cache: "no-store" }
     : { next: { revalidate: revalidateSeconds, tags: restOptions.tags ?? [CATALOG_CACHE_TAG] } };
 
-  const response = await fetch(`${config.url}/${config.restPath}/${path}`, {
+  const response = await fetch(`${config.url}${config.restPath ? `/${config.restPath}` : ""}/${path}`, {
     headers: headers(config, options, true),
     ...cacheInit,
   });
