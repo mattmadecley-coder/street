@@ -12,9 +12,19 @@ export default async function AdminCollectionsPage({ searchParams }: { searchPar
   const collections = await listCollections();
 
   return (
-    <div>
-      <h1 className={styles.title}>Collections</h1>
-      <p className={styles.subtitle}>Hand-picked capsule or seasonal groupings of specific products. Active collections with at least one product show up as homepage shelves.</p>
+    <div className={styles.dashboard}>
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Catalog workspace</p>
+          <h2>Shape the shelves shoppers remember.</h2>
+          <p>Group products into focused stories now, with a clean path toward future merchandising, pricing, and storefront campaigns.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Merchandising ready</span>
+      </div>
+      <div className="u-mt-24">
+        <h1 className={styles.title}>Collections</h1>
+        <p className={styles.subtitle}>Hand-picked capsule or seasonal groupings of specific products. Active collections with at least one product show up as homepage shelves.</p>
+      </div>
 
       <div className={`${styles.section} u-mt-0`}>
         <div className={styles.sectionHead}><h2>New collection</h2></div>
