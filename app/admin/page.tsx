@@ -78,11 +78,18 @@ function AttentionFallback() {
   return <section className="adm-card" aria-labelledby="attention-title"><div className="adm-card-head"><h2 id="attention-title">Needs attention</h2></div><p className={styles.rowMeta}>Checking alerts…</p></section>;
 }
 
-export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
-  await requireUser();
-  const range = await getAdminRange(await searchParams);
-  const [snapshot, needsReview, pending, products, brands, syncStatuses, latestEvents, aiFallbackCount, uptimeState] = await Promise.all([
-    loadRangeSnapshot(range),
+function SupportingSectionsFallback() {
+  return (
+    <>
+      <AttentionFallback />
+      <section className={styles.section} aria-label="System health"><div className={styles.sectionHead}><h2>System health</h2></div><p className={styles.rowMeta}>Checking system health…</p></section>
+      <section className={styles.section} aria-label="Catalog"><div className={styles.sectionHead}><h2>Catalog</h2></div><p className={styles.rowMeta}>Loading catalog totals…</p></section>
+    </>
+  );
+}
+
+async function SupportingSections() {
+  const [needsReview, pending, products, brands, syncStatuses, latestEvents, aiFallbackCount, uptimeState] = await Promise.all([
     count("products?select=id&is_active=eq.true&classification_status=eq.needs_review"),
     count("products?select=id&is_active=eq.true&classification_status=eq.pending"),
     count("products?select=id&is_active=eq.true"),
@@ -92,15 +99,10 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
     countFallbackProducts(),
     readAdminState<UptimeStatus | null>("uptime_status", null).catch(() => ({ value: null, available: false })),
   ]);
-
-  const { current, compare } = snapshot;
-  const noHistory = compareHasNoHistory(snapshot);
-  const trendOf = (pick: (point: RangeSnapshot["trend"][number]) => number) => snapshot.trend.map(pick);
   const interruptedSyncs = [...syncStatuses.values()].filter((status) => status.lastStatus === "failed" && status.lastFailureKind !== "protected_storefront").length;
-  const nowMs = Date.now();
   const lastSyncTimes = [...syncStatuses.values()].map((status) => (status.lastSuccessAt ? new Date(status.lastSuccessAt).getTime() : 0)).filter((time) => time > 0);
   const health = evaluateHealth({
-    nowMs,
+    nowMs: Date.now(),
     lastCatalogSyncMs: lastSyncTimes.length ? Math.max(...lastSyncTimes) : null,
     failingImports: interruptedSyncs,
     pendingClassification: pending,
@@ -111,7 +113,54 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
   });
   const healthLevel = worstLevel(health);
 
+  return (
+    <>
+      <div className={`${styles.section} u-cards-320`}>
+        <Suspense fallback={<AttentionFallback />}>
+          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} />
+        </Suspense>
+      </div>
 
+      <section className={styles.section} aria-label="System health">
+        <div className={styles.sectionHead}>
+          <h2>System health</h2>
+          <Badge tone={healthLevel === "ok" ? "success" : healthLevel === "warn" ? "warn" : "danger"}>{healthLevel === "ok" ? "All systems normal" : healthLevel === "warn" ? "Needs a look" : "Action needed"}</Badge>
+        </div>
+        <ul className="adm-health">
+          {health.map((item) => (
+            <li key={item.key} data-level={item.level}>
+              <span className="adm-health-dot" aria-hidden="true" />
+              <div>
+                <strong>{item.label}</strong>
+                <p>{item.detail}</p>
+              </div>
+              {item.href ? <Link href={item.href} className={styles.rowMeta}>Open →</Link> : null}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-label="Catalog">
+        <div className={styles.sectionHead}><h2>Catalog</h2></div>
+        <div className="adm-tiles">
+          <StatTile label="Active products" value={products.toLocaleString()} href="/admin/products?status=all" />
+          <StatTile label="Brands" value={brands.toLocaleString()} href="/admin/brands" />
+          <StatTile label="Need review" value={needsReview.toLocaleString()} href="/admin/products?status=needs_review" />
+          <StatTile label="Pending classification" value={pending.toLocaleString()} href="/admin/products?status=pending" />
+        </div>
+      </section>
+    </>
+  );
+}
+
+export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
+  await requireUser();
+  const range = await getAdminRange(await searchParams);
+  const snapshot = await loadRangeSnapshot(range);
+
+  const { current, compare } = snapshot;
+  const noHistory = compareHasNoHistory(snapshot);
+  const trendOf = (pick: (point: RangeSnapshot["trend"][number]) => number) => snapshot.trend.map(pick);
   const rangeNote = range.inProgress
     ? range.key === "today"
       ? "Today is still in progress, so it is compared with yesterday up to the same time."
@@ -152,10 +201,6 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
       </section>
 
       <div className={`${styles.section} u-cards-320`}>
-        <Suspense fallback={<AttentionFallback />}>
-          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} />
-        </Suspense>
-
         <section className="adm-card" aria-labelledby="brands-title">
           <div className="adm-card-head"><h2 id="brands-title">Top brands by clicks</h2><Link href="/admin/analytics" className={styles.rowMeta}>Analytics →</Link></div>
           <RankedList rows={snapshot.topBrands} empty="No outbound clicks in this range yet." />
@@ -176,34 +221,9 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
         </section>
       </div>
 
-      <section className={styles.section} aria-label="System health">
-        <div className={styles.sectionHead}>
-          <h2>System health</h2>
-          <Badge tone={healthLevel === "ok" ? "success" : healthLevel === "warn" ? "warn" : "danger"}>{healthLevel === "ok" ? "All systems normal" : healthLevel === "warn" ? "Needs a look" : "Action needed"}</Badge>
-        </div>
-        <ul className="adm-health">
-          {health.map((item) => (
-            <li key={item.key} data-level={item.level}>
-              <span className="adm-health-dot" aria-hidden="true" />
-              <div>
-                <strong>{item.label}</strong>
-                <p>{item.detail}</p>
-              </div>
-              {item.href ? <Link href={item.href} className={styles.rowMeta}>Open →</Link> : null}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className={styles.section} aria-label="Catalog">
-        <div className={styles.sectionHead}><h2>Catalog</h2></div>
-        <div className="adm-tiles">
-          <StatTile label="Active products" value={products.toLocaleString()} href="/admin/products?status=all" />
-          <StatTile label="Brands" value={brands.toLocaleString()} href="/admin/brands" />
-          <StatTile label="Need review" value={needsReview.toLocaleString()} href="/admin/products?status=needs_review" />
-          <StatTile label="Pending classification" value={pending.toLocaleString()} href="/admin/products?status=pending" />
-        </div>
-      </section>
+      <Suspense fallback={<SupportingSectionsFallback />}>
+        <SupportingSections />
+      </Suspense>
     </div>
   );
 }
