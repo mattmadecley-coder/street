@@ -41,8 +41,8 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
   const params = await searchParams;
   const config = reportsConfig();
   const [reports, brands] = await Promise.all([
-    supabaseRest<ReportWithBrand[]>("brand_report_emails?select=*,brands(id,slug,name)&order=report_date.desc,kind.asc,created_at.desc&limit=80", { noStore: true }),
-    supabaseRest<BrandContact[]>("brands?select=id,slug,name,store_url,brand_contacts(contact_email,contact_email_source,contact_email_checked_at,reports_opted_out_at)&is_active=eq.true&order=name.asc", { noStore: true }),
+    supabaseRest<ReportWithBrand[]>("brand_report_emails?select=*,brands(id,slug,name)&order=report_date.desc,kind.asc,created_at.desc&limit=80", { revalidateSeconds: 60 }),
+    supabaseRest<BrandContact[]>("brands?select=id,slug,name,store_url,brand_contacts(contact_email,contact_email_source,contact_email_checked_at,reports_opted_out_at)&is_active=eq.true&order=name.asc", { revalidateSeconds: 60 }),
   ]);
 
   // Group by kind + day: recaps first, then daily reports newest first.
