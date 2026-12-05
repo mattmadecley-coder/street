@@ -67,6 +67,14 @@ export default async function AdminEmailOverviewPage() {
       <p className={styles.subtitle}>
         Two audiences: <strong>customers</strong> who sign up on the site, and <strong>brands</strong> we email their daily reports. Sending from <strong>{config.from}</strong>.
       </p>
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Marketing workspace</p>
+          <h2>Turn attention into relationships.</h2>
+          <p>Understand the customer audience, keep signup capture healthy, and separate brand outreach from future commerce lifecycle messaging.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Audience tracking ready</span>
+      </div>
 
       <section className={styles.section}>
         <div className={styles.sectionHead}><div><h2>Customers</h2><p className={styles.rowMeta}>People who gave us their email on the site.</p></div></div>
