@@ -168,11 +168,24 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
     : null;
 
   return (
-    <div>
+    <div className={styles.dashboard}>
       <PageHeader
         title="Home"
         subtitle={<>{range.label} · {range.startDateInput === range.endDateInput ? range.startDateInput : `${range.startDateInput} to ${range.endDateInput}`} · {timeZoneLabel(range.timeZone)}{range.compare ? <> · vs {range.compare.label}</> : null}</>}
+        actions={<>
+          <Link href="/admin/analytics" className="adm-btn" data-variant="secondary">View analytics</Link>
+          <Link href="/admin/activity" className="adm-btn" data-variant="ghost">Activity</Link>
+        </>}
       />
+
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className={styles.eyebrow}>Command center</p>
+          <h2>Know what needs your attention.</h2>
+          <p>Live traffic, catalog health, and high-intent activity in one quick read.</p>
+        </div>
+        <span className={styles.liveStatus}><span aria-hidden="true" />Live dashboard</span>
+      </div>
 
       {snapshot.truncated ? (
         <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events in this range are left out and totals may be low. Pick a shorter range for exact numbers.</Banner>
@@ -180,7 +193,11 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
       {noHistory ? <Banner tone="info">Tracking started on {new Date(snapshot.earliestEventMs ?? 0).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: range.timeZone })}, so the comparison period has no data yet.</Banner> : null}
       {rangeNote && !noHistory ? <p className={styles.rowMeta}>{rangeNote}</p> : null}
 
-      <section className="u-mt-14" aria-label="Traffic and hand-offs">
+      <section className={`${styles.heroMetrics} u-mt-14`} aria-label="Traffic and hand-offs">
+        <div className={styles.overviewHead}>
+          <div><p className={styles.eyebrow}>Overview</p><h2>Performance at a glance</h2></div>
+          <span className={styles.sectionHint}>Compared with the previous period</span>
+        </div>
         <div className="adm-tiles">
           <StatTile label="Visitors" metric="visitors" value={current.visitors.toLocaleString()} change={changeFor(snapshot, (s) => s.visitors)} spark={trendOf((p) => p.visitors)} note={`${current.engagedVisitors.toLocaleString()} engaged`} />
           <StatTile label="Sessions" metric="sessions" value={current.sessions.toLocaleString()} change={changeFor(snapshot, (s) => s.sessions)} spark={trendOf((p) => p.sessions)} />
@@ -192,7 +209,7 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
             change={compare ? (noHistory ? { text: "No prior data", tone: "none" as const } : lowerIsBetter(describeFractionChange(current.bounceRate, compare.bounceRate))) : undefined}
           />
         </div>
-        <div className="adm-tiles u-mt-14">
+        <div className={`${styles.detailMetrics} adm-tiles u-mt-14`}>
           <StatTile label="Product views" value={current.productViews.toLocaleString()} change={changeFor(snapshot, (s) => s.productViews)} />
           <StatTile label="Searches" value={current.searches.toLocaleString()} change={changeFor(snapshot, (s) => s.searches)} note={`${current.zeroResultSearches.toLocaleString()} found nothing`} />
           <StatTile label="Bag adds" metric="bagAdds" value={current.bagAdds.toLocaleString()} change={changeFor(snapshot, (s) => s.bagAdds)} />

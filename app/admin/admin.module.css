@@ -5,6 +5,26 @@
 .title { margin: 0 0 6px; font-size: 26px; letter-spacing: -.025em; }
 .subtitle { margin: 0 0 24px; font-size: 14px; color: var(--adm-text-2); max-width: 760px; }
 
+/* Home dashboard: a more intentional visual hierarchy for the first screen. */
+.dashboard { max-width: 1400px; }
+.dashboardIntro { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px 24px; border: 1px solid var(--adm-border); border-radius: 16px; background: linear-gradient(120deg, var(--adm-surface-2), var(--adm-surface)); box-shadow: var(--adm-shadow); }
+.dashboardIntro h2 { margin: 0; font-size: clamp(20px, 2.5vw, 28px); letter-spacing: -.035em; }
+.dashboardIntro p:not(.eyebrow) { margin: 6px 0 0; color: var(--adm-text-2); font-size: 14px; }
+.liveStatus { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 7px 11px; border: 1px solid var(--adm-success-border); border-radius: 999px; background: var(--adm-success-bg); color: var(--adm-success); font-size: 12px; font-weight: 800; }
+.liveStatus span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 16%, transparent); }
+.heroMetrics { padding: 20px; border: 1px solid var(--adm-border); border-radius: 16px; background: var(--adm-surface-2); }
+.overviewHead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.overviewHead h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
+.overviewHead .eyebrow { margin-bottom: 5px; }
+.sectionHint { color: var(--adm-text-3); font-size: 12px; }
+.detailMetrics { padding-top: 2px; }
+
+@media (max-width: 620px) {
+  .dashboardIntro { align-items: flex-start; flex-direction: column; padding: 18px; }
+  .overviewHead { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .heroMetrics { padding: 14px; }
+}
+
 .cardGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
 .statCard { padding: 16px; border: 1px solid var(--adm-border); border-radius: var(--adm-radius); background: var(--adm-surface); }
 .statCard strong { display: block; font-size: 28px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
