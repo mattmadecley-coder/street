@@ -5,11 +5,11 @@
 
 import { hasSupabaseCatalog, supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
 
-/** Live (uncached) paged read - dashboards must show what the bots just wrote, not a 1-hour-old copy. */
-async function restAll<T>(path: string, pageSize = 1000, maxItems = 20000): Promise<T[]> {
+/** Paged read; operational dashboard data defaults live, while large observational scans may use a short cache. */
+async function restAll<T>(path: string, pageSize = 1000, maxItems = 20000, options: { noStore?: boolean; revalidateSeconds?: number } = { noStore: true }): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; from < maxItems; from += pageSize) {
-    const page = await supabaseRestPage<T>(path, { from, to: from + pageSize - 1 }, { noStore: true });
+    const page = await supabaseRestPage<T>(path, { from, to: from + pageSize - 1 }, options);
     out.push(...page.data);
     if (page.data.length < pageSize) break;
   }
@@ -180,7 +180,7 @@ export async function getTraffic(): Promise<Traffic> {
   const events = await restAll<Ev>(
     `site_events?select=created_at,session_id,anonymous_user_id,referrer,utm_source,utm_campaign&excluded=is.false&created_at=gte.${since}` +
     `&or=(utm_source.in.(${SRC_IN}),referrer.ilike.*tiktok*,referrer.ilike.*instagram*,referrer.ilike.*pinterest*,referrer.ilike.*pin.it*)&order=created_at.asc`,
-    1000, 30000,
+    1000, 30000, { revalidateSeconds: 60 },
   ).catch(() => [] as Ev[]);
   const bySession = new Map<string, Platform>();
   const users = new Map<string, Set<string>>();
@@ -199,7 +199,7 @@ export async function getTraffic(): Promise<Traffic> {
     users.set(key, set);
   }
   type Oc = { created_at: string; session_id: string | null; referrer: string | null; utm_source: string | null; utm_campaign: string | null; brand_slug: string | null; product_title: string | null };
-  const clicks = await restAll<Oc>(`outbound_clicks?select=created_at,session_id,referrer,utm_source,utm_campaign,brand_slug,product_title&excluded=is.false&created_at=gte.${since}`, 1000, 20000).catch(() => [] as Oc[]);
+  const clicks = await restAll<Oc>(`outbound_clicks?select=created_at,session_id,referrer,utm_source,utm_campaign,brand_slug,product_title&excluded=is.false&created_at=gte.${since}`, 1000, 20000, { revalidateSeconds: 60 }).catch(() => [] as Oc[]);
   for (const c of clicks) {
     const ch = (c.session_id ? bySession.get(c.session_id) : undefined) ?? channelOfSource(c.utm_source ?? "") ?? channelOfReferrer(c.referrer);
     if (!ch) continue;
