@@ -81,6 +81,14 @@ export default async function SocialOverviewPage() {
         <div className={s.stamp}>Eastern time · as of {stamp}</div>
       </div>
       <SocialTabs active="/admin/social" />
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Marketing workspace</p>
+          <h2>Turn social activity into useful traffic.</h2>
+          <p>See what each channel is publishing, what it sends to Street, and which operational issues need attention before they become gaps.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Channel tracking ready</span>
+      </div>
 
       <div className={s.todayGrid}>
         <TodayHero
