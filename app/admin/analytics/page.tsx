@@ -383,12 +383,20 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   })() : [];
 
   return (
-    <div>
+    <div className={styles.analyticsDashboard}>
       <div className={styles.analyticsPageHead}>
         <div>
           <h1 className={styles.title}>Analytics overview</h1>
           <p className={styles.subtitle}>Qualified audience growth, storefront discovery, and purchase intent sent to brands. <a href="/admin/analytics/flagged">Flagged visitors</a> are left out.</p>
         </div>
+      </div>
+      <div className={styles.analyticsIntro}>
+        <div>
+          <p className={styles.analyticsEyebrow}>Decision workspace</p>
+          <h2>Understand what shoppers are doing.</h2>
+          <p>Start with the headline signal, then drill into audience quality, discovery, commerce intent, catalog performance, or tracking health.</p>
+        </div>
+        <span className={styles.analyticsLive}><span aria-hidden="true" />Live tracking</span>
       </div>
       <p className={styles.rowMeta}>
         {rangeInfo.label} · {rangeInfo.startDateInput === rangeInfo.endDateInput ? rangeInfo.startDateInput : `${rangeInfo.startDateInput} to ${rangeInfo.endDateInput}`} · {timeZoneLabel(rangeInfo.timeZone)}
@@ -398,6 +406,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
       <div className="u-mt-14"><AnalyticsControls range={rangeInfo.key} start={rangeInfo.startDateInput} end={rangeInfo.endDateInput} /></div>
 
+      <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Summary</p><h2>Performance at a glance</h2></div><span className={styles.sectionHint}>Qualified traffic only</span></div>
       <div className="adm-tiles u-my-18">
         <StatTile label="Visitors" metric="visitors" value={stats.visitors.toLocaleString()} change={compareChange((v) => v.visitors)} note={`${stats.recordedVisitors.toLocaleString()} raw browser IDs`} />
         <StatTile label="Sessions" metric="sessions" value={stats.sessions.toLocaleString()} change={compareChange((v) => v.sessions)} note={`${percent(stats.engagedSessions, stats.sessions)} engaged`} />
