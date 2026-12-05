@@ -65,6 +65,14 @@ export default async function AdminHomepagePage({ searchParams }: { searchParams
     <div>
       <PageHeader title="Homepage" subtitle="Change the homepage now or schedule future featured brands and hero media. Scheduled times use Eastern Time and become visible within about one minute." />
       {scheduleError ? <p className={styles.noticeError} role="alert">{scheduleError}</p> : null}
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Marketing workspace</p>
+          <h2>Merchandise the first impression.</h2>
+          <p>Keep the live homepage, scheduled features, and campaign moments aligned with the catalog shoppers can actually discover.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Live homepage controls</span>
+      </div>
 
       <section aria-label="Live now">
         <HomepagePreview title={activeSchedule ? "Live now: scheduled feature" : "Live now: fallback homepage"} initial={live} />
