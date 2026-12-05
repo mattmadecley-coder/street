@@ -21,7 +21,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   const canWrite = can(principal.role, "email.write");
   const { deleted, error } = await searchParams;
   const { campaigns, available } = await listCampaigns();
-  const sends = available && campaigns.length ? await supabaseRestAll<SendLite[]>("email_campaign_sends?select=campaign_id,status,delivered_at,first_opened_at,open_count,click_count&status=eq.sent", 1000, 200000).catch(() => []) : [];
+  const sends = available && campaigns.length ? await supabaseRestAll<SendLite[]>("email_campaign_sends?select=campaign_id,status,delivered_at,first_opened_at,open_count,click_count&status=eq.sent", 1000, 200000, { revalidateSeconds: 60 }).catch(() => []) : [];
   const byCampaign = new Map<string, { sent: number; opened: number; clicked: number }>();
   for (const send of sends) {
     const entry = byCampaign.get(send.campaign_id) ?? { sent: 0, opened: 0, clicked: 0 };
