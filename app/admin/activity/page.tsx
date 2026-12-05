@@ -85,7 +85,15 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const stamp = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
   return (
-    <div>
+    <div className={styles.dashboard}>
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Operations workspace</p>
+          <h2>Keep every important change accountable.</h2>
+          <p>Trace admin actions quickly, understand what changed, and give future commerce operations a dependable audit trail.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Audit trail ready</span>
+      </div>
       <PageHeader title="Activity" subtitle="Who did what, and when. Entries cannot be edited or deleted." />
       {unavailable ? <Banner tone="info">The activity log switches on after the <code>20261015_admin_accounts</code> database migration is applied. Nothing is recorded until then.</Banner> : null}
 
