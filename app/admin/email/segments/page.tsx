@@ -12,7 +12,7 @@ export default async function SegmentsPage({ searchParams }: { searchParams: Pro
   const principal = await requireUser();
   const canWrite = can(principal.role, "email.write");
   const { deleted, error } = await searchParams;
-  const [{ segments, available }, { contacts, truncated }] = await Promise.all([listSegments(), loadContactsForSegments()]);
+  const [{ segments, available }, { contacts, truncated }] = await Promise.all([listSegments(), loadContactsForSegments(50000, { revalidateSeconds: 60 })]);
   const now = Date.now();
 
   return (
