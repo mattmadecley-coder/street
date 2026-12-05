@@ -332,14 +332,22 @@ export default async function AdminBrandsPage({ searchParams }: { searchParams: 
   const withoutPermission = brands.filter((brand) => (brandMeta.map[brand.slug]?.permission ?? "none") === "none").length;
 
   return (
-    <div>
+    <div className={styles.dashboard}>
       {inProgress.length ? <AutoRefresh /> : null}
-      <div className="u-between">
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Catalog workspace</p>
+          <h2>Keep the catalog trustworthy.</h2>
+          <p>Monitor imports, resolve brand details, and keep every storefront signal ready for shoppers and future checkout.</p>
+        </div>
+        <Link href="/admin/brands/new" className={styles.button}>+ Add new brand</Link>
+      </div>
+      <div className="u-between u-mt-24">
         <div>
           <h1 className={styles.title}>Brands</h1>
           <p className={styles.subtitle}>Fix a logo, correct a store link, feature a brand, or inspect exactly what changed during its latest catalog refresh. {brands.length} brands total.</p>
         </div>
-        <Link href="/admin/brands/new" className={styles.button}>+ Add new brand</Link>
+        <span className={styles.liveStatus}><span />Catalog source connected</span>
       </div>
       {synced ? <p className={syncError ? styles.noticeError : styles.notice}>{syncError ? `Sync failed for ${synced}: ${syncError}` : `Synced ${synced}. Classification will continue in the background.`}</p> : null}
 

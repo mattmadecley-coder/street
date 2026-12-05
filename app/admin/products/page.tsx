@@ -119,9 +119,19 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const returnTo = productsHref(q, status, brandParam, currentPage, extra);
 
   return (
-    <div>
-      <h1 className={styles.title}>Products</h1>
-      <p className={styles.subtitle}>Fix a product&rsquo;s category when the AI classifier gets it wrong, or add tags manually. Manual saves are never overwritten by the automated classifier.</p>
+    <div className={styles.dashboard}>
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Catalog workspace</p>
+          <h2>Make every product ready to discover.</h2>
+          <p>Review classification, availability, and pricing signals now so the catalog can support reliable commerce later.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Catalog controls ready</span>
+      </div>
+      <div className="u-mt-24">
+        <h1 className={styles.title}>Products</h1>
+        <p className={styles.subtitle}>Fix a product&rsquo;s category when the AI classifier gets it wrong, or add tags manually. Manual saves are never overwritten by the automated classifier.</p>
+      </div>
       {status === "trash" ? <Banner tone="info">Deleted products stay here for {TRASH_RETENTION_DAYS} days so they can be restored. They are hidden from the site.{canPurge ? "" : " Only an owner can delete them permanently."}</Banner> : null}
       {!canWrite ? <Banner tone="info">You have view-only access to products.</Banner> : null}
       {bulkError ? <p className={styles.noticeError} role="alert">{bulkError}</p> : null}
