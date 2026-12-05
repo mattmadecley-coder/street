@@ -1,6 +1,6 @@
 import type { DateRange } from "@/lib/date-range";
 import { cacheFriendlySinceMs } from "@/lib/date-range";
-import { getAnalyticsRows, getEarliestEventMs, type OutboundClickRow, type SiteEventRow } from "@/lib/analytics";
+import { getAnalyticsRowsLight, getEarliestEventMs, type OutboundClickRow, type SiteEventRow } from "@/lib/analytics";
 import { analyzeAudience, buildAnalyticsTrend, type AnalyticsTrendPoint } from "@/lib/analytics-audience";
 import { buildWindowStats, inWindow, type WindowStats } from "@/lib/analytics-metrics";
 
@@ -35,7 +35,7 @@ function rank(values: Array<string | null | undefined>, limit = 6): RankedRow[] 
 export async function loadRangeSnapshot(range: DateRange): Promise<RangeSnapshot> {
   const fetchFrom = Math.min(range.startMs, range.compare?.startMs ?? range.startMs);
   const [{ events, clicks, truncated }, earliestEventMs] = await Promise.all([
-    getAnalyticsRows(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
+    getAnalyticsRowsLight(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
     getEarliestEventMs(),
   ]);
 
