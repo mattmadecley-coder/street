@@ -328,9 +328,13 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   }
   const checkoutByBrand = needsCommerce ? topCounts(checkoutClickEvents.map((event) => event.brand_slug), 12) : [];
   const addToCartByBrand = needsCommerce ? topCounts(addToCartEvents.map((event) => event.brand_slug), 12) : [];
-  let trend = buildAnalyticsTrend(rawEvents, rawOutboundClicks, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone);
+  // Only Overview renders the time-series chart. The other tabs should not
+  // spend CPU building chart points they will immediately discard.
+  let trend = needsOverview
+    ? buildAnalyticsTrend(rawEvents, rawOutboundClicks, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
+    : [];
   let trendFromRollups = 0;
-  if (truncated && !rangeInfo.hourly && allEvents.length) {
+  if (needsOverview && truncated && !rangeInfo.hourly && allEvents.length) {
     // More traffic than we can load: days before the oldest loaded event come from the daily roll-ups.
     const oldestLoadedMs = allEvents.reduce((min, event) => Math.min(min, Date.parse(event.created_at)), Number.POSITIVE_INFINITY);
     const rollups = await loadDailySnapshots(rangeInfo.timeZone, ymdToInputValue(easternYmdOf(rangeInfo.startMs, rangeInfo.timeZone)), ymdToInputValue(easternYmdOf(rangeInfo.endMs - 1, rangeInfo.timeZone)));
@@ -350,8 +354,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const filters = needsDiscovery ? filterDemand(events) : [];
   const products = needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
   const brands = needsCatalog ? brandPerformance(events, outboundClicks) : [];
-  const retention = retentionSummary(allQualifiedEvents);
-  const returningRange = needsAudience ? buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone) : buildReturningTrend([], { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, new Set(), rangeInfo.timeZone);
+  const retention = needsAudience ? retentionSummary(allQualifiedEvents) : { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [] as Array<[string, { visitors: number; returned: number }]> };
+  const returningRange = needsAudience
+    ? buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
+    : { rangeNew: 0, rangeReturning: 0, points: [] };
   const searchGaps = needsDiscovery ? searchOpportunities(events) : [];
   const weakDiscovery = products.filter((row) => row.impressions >= 10 && row.clicks / row.impressions < 0.05).slice(0, 15);
   const weakConversion = products.filter((row) => row.views >= 3 && row.outbound === 0).sort((a, b) => b.views - a.views).slice(0, 15);
