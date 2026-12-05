@@ -31,6 +31,14 @@ export default async function FitWarsIndex({ searchParams }: { searchParams: Pro
       {params.error ? <Banner tone="danger">{params.error}</Banner> : null}
       {params.saved ? <Banner tone="success">{params.saved}</Banner> : null}
       {loadError ? <Banner tone="warn">{loadError}</Banner> : null}
+      <div className={styles.dashboardIntro}>
+        <div>
+          <p className="eyebrow">Marketing workspace</p>
+          <h2>Make campaigns easy to launch and trust.</h2>
+          <p>Keep campaign setup, audience safeguards, voting activity, and publishing readiness visible in one place.</p>
+        </div>
+        <span className={styles.liveStatus}><span />Campaign controls ready</span>
+      </div>
 
       <div className={fitStyles.grid}>
         <section className="adm-card">
