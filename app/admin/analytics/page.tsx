@@ -260,10 +260,14 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   };
 
   const now = Date.now();
-  // Retention and "all traffic" comparisons below want at least 90 days of
-  // history regardless of the selected display range, so always pull back
-  // that far and then filter the display-range subset from the same pull.
-  const historyDays = Math.max(90, Math.ceil((now - Math.min(rangeInfo.startMs, rangeInfo.compare?.startMs ?? rangeInfo.startMs)) / 86_400_000) + 1);
+  // Retention and "all traffic" comparisons below need at least 90 days of
+  // history, but only Overview and Audience use those all-history datasets.
+  // Other tabs need the selected window and its comparison window only; avoid
+  // pulling an unnecessary 90-day raw-event slice for them.
+  const windowStartMs = Math.min(rangeInfo.startMs, rangeInfo.compare?.startMs ?? rangeInfo.startMs);
+  const historyDays = needsAudience
+    ? Math.max(90, Math.ceil((now - windowStartMs) / 86_400_000) + 1)
+    : Math.ceil((now - windowStartMs) / 86_400_000) + 1;
   const since = new Date(cacheFriendlySinceMs(now - historyDays * 86_400_000)).toISOString();
   const [{ events: allEvents, clicks: allOutboundClicks, truncated }, annotations] = await Promise.all([getAnalyticsRows(since), loadAnnotations()]);
   const notesInRange = annotations.items.filter((note) => note.date >= rangeInfo.startDateInput && note.date <= rangeInfo.endDateInput);
