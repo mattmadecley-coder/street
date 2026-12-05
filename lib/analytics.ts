@@ -157,6 +157,20 @@ function safeAnalyticsLimit(limit: number) {
   return Math.min(Math.max(Math.trunc(limit), 1), MAX_RAW_ANALYTICS_ROWS);
 }
 
+// Home and Compare only need fields used by audience qualification, headline
+// metrics, trend points, and the small top-brand/search lists. Keeping this
+// projection separate avoids moving large metadata/path payloads on every
+// date-range click while the detailed Analytics tabs retain the full rows.
+const LIGHT_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,path,referrer,device_type,browser,operating_system,screen_width,landing_path,utm_source,created_at";
+const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,referrer,utm_source,created_at";
+
+async function recentRows<T>(table: string, select: string, limit: number, since?: string, brandSlug?: string): Promise<T[]> {
+  const safeLimit = safeAnalyticsLimit(limit);
+  const dateFilter = since ? `&created_at=gte.${encodeURIComponent(since)}` : "";
+  const brandFilter = brandSlug ? `&brand_slug=eq.${encodeURIComponent(brandSlug)}` : "";
+  return await supabaseRestAll<T[]>(`${table}?select=${select}${dateFilter}${brandFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit);
+}
+
 export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> => {
   if (!hasSupabaseCatalog()) return [];
   try {
@@ -195,6 +209,16 @@ export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, br
   }
 });
 
+export const getRecentSiteEventsLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<SiteEventRow[]> => {
+  if (!hasSupabaseCatalog()) return [];
+  try {
+    return await recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, limit, since);
+  } catch (error) {
+    console.error("Street light analytics read failed", error);
+    return [];
+  }
+});
+
 export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<OutboundClickRow[]> => {
   if (!hasSupabaseCatalog()) return [];
   try {
@@ -211,6 +235,16 @@ export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string
   }
 });
 
+export const getRecentOutboundClicksLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<OutboundClickRow[]> => {
+  if (!hasSupabaseCatalog()) return [];
+  try {
+    return await recentRows<OutboundClickRow>("outbound_clicks", LIGHT_CLICK_SELECT, limit, since);
+  } catch (error) {
+    console.error("Street light outbound read failed", error);
+    return [];
+  }
+});
+
 /** Events and outbound clicks since a cutoff, plus whether the row cap clipped the oldest rows. */
 export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
   const startedAt = Date.now();
@@ -220,8 +254,24 @@ export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events
   ]);
   const truncated = events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP;
   const durationMs = Date.now() - startedAt;
-  if (durationMs >= 1000 || truncated) console.info("Street analytics loader", { durationMs, sinceIso, eventRows: events.length, clickRows: clicks.length, truncated });
+  if (durationMs >= 1000 || truncated) {
+    console.info("Street analytics loader", {
+      durationMs,
+      sinceIso,
+      eventRows: events.length,
+      clickRows: clicks.length,
+      truncated,
+    });
+  }
   return { events, clicks, truncated };
+});
+
+export const getAnalyticsRowsLight = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
+  const [events, clicks] = await Promise.all([
+    getRecentSiteEventsLight(ANALYTICS_ROW_CAP, sinceIso),
+    getRecentOutboundClicksLight(ANALYTICS_ROW_CAP, sinceIso),
+  ]);
+  return { events, clicks, truncated: events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP };
 });
 
 let earliestCache: { at: number; value: number | null } | null = null;
