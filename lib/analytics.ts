@@ -163,12 +163,34 @@ function safeAnalyticsLimit(limit: number) {
 // date-range click while the detailed Analytics tabs retain the full rows.
 const LIGHT_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,path,referrer,device_type,browser,operating_system,screen_width,landing_path,utm_source,created_at";
 const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,referrer,utm_source,created_at";
+// Home and Compare do not need technical telemetry, impressions, or the
+// detailed metadata used by the drill-down tabs. Keeping this allow-list in
+// the query materially reduces the number of rows that have to cross the
+// REST boundary while preserving the audience, headline, trend, and intent
+// calculations those screens display.
+const LIGHT_EVENT_TYPES = [
+  "page_view",
+  "search",
+  "search_click",
+  "filter_applied",
+  "sort_changed",
+  "product_impression",
+  "product_click",
+  "product_view",
+  "add_to_cart",
+  "add_to_cart_blocked",
+  "share_product",
+  "save_product",
+  "cart_checkout_click",
+];
+const LIGHT_EVENT_TYPE_FILTER = `&event_type=in.(${LIGHT_EVENT_TYPES.join(",")})`;
 
-async function recentRows<T>(table: string, select: string, limit: number, since?: string, brandSlug?: string): Promise<T[]> {
+async function recentRows<T>(table: string, select: string, limit: number, since?: string, brandSlug?: string, extraFilter = "", restOptions: { noStore?: boolean; tags?: string[]; revalidateSeconds?: number } = {}, until?: string): Promise<T[]> {
   const safeLimit = safeAnalyticsLimit(limit);
   const dateFilter = since ? `&created_at=gte.${encodeURIComponent(since)}` : "";
+  const untilFilter = until ? `&created_at=lt.${encodeURIComponent(until)}` : "";
   const brandFilter = brandSlug ? `&brand_slug=eq.${encodeURIComponent(brandSlug)}` : "";
-  return await supabaseRestAll<T[]>(`${table}?select=${select}${dateFilter}${brandFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit);
+  return await supabaseRestAll<T[]>(`${table}?select=${select}${dateFilter}${untilFilter}${brandFilter}${extraFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit, restOptions);
 }
 
 export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> => {
@@ -212,7 +234,7 @@ export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, br
 export const getRecentSiteEventsLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<SiteEventRow[]> => {
   if (!hasSupabaseCatalog()) return [];
   try {
-    return await recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, limit, since);
+    return await recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, limit, since, undefined, LIGHT_EVENT_TYPE_FILTER, { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
   } catch (error) {
     console.error("Street light analytics read failed", error);
     return [];
@@ -238,7 +260,7 @@ export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string
 export const getRecentOutboundClicksLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<OutboundClickRow[]> => {
   if (!hasSupabaseCatalog()) return [];
   try {
-    return await recentRows<OutboundClickRow>("outbound_clicks", LIGHT_CLICK_SELECT, limit, since);
+    return await recentRows<OutboundClickRow>("outbound_clicks", LIGHT_CLICK_SELECT, limit, since, undefined, "", { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
   } catch (error) {
     console.error("Street light outbound read failed", error);
     return [];
@@ -267,10 +289,21 @@ export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events
 });
 
 export const getAnalyticsRowsLight = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
-  const [events, clicks] = await Promise.all([
-    getRecentSiteEventsLight(ANALYTICS_ROW_CAP, sinceIso),
-    getRecentOutboundClicksLight(ANALYTICS_ROW_CAP, sinceIso),
+  // Keep history cacheable, but always read the most recent window live so a
+  // new event appears in the dashboard without waiting for the history cache
+  // to expire. The two ranges do not overlap, so the merge is deterministic.
+  const liveSinceMs = Date.now() - 15 * 60 * 1000;
+  const liveSince = new Date(liveSinceMs).toISOString();
+  const cached = { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS };
+  const live = { noStore: true };
+  const [historyEvents, liveEvents, historyClicks, liveClicks] = await Promise.all([
+    recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, LIGHT_EVENT_TYPE_FILTER, cached, liveSince),
+    recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, ANALYTICS_ROW_CAP, liveSince, undefined, LIGHT_EVENT_TYPE_FILTER, live),
+    recentRows<OutboundClickRow>("outbound_clicks", LIGHT_CLICK_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, "", cached, liveSince),
+    recentRows<OutboundClickRow>("outbound_clicks", LIGHT_CLICK_SELECT, ANALYTICS_ROW_CAP, liveSince, undefined, "", live),
   ]);
+  const events = [...liveEvents, ...historyEvents].slice(0, ANALYTICS_ROW_CAP);
+  const clicks = [...liveClicks, ...historyClicks].slice(0, ANALYTICS_ROW_CAP);
   return { events, clicks, truncated: events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP };
 });
 
