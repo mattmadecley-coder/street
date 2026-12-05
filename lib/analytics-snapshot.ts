@@ -74,7 +74,7 @@ export async function loadRangeSnapshot(range: DateRange): Promise<RangeSnapshot
 export async function loadComparisonSnapshot(range: DateRange): Promise<Pick<RangeSnapshot, "range" | "current" | "compare" | "truncated" | "earliestEventMs">> {
   const fetchFrom = Math.min(range.startMs, range.compare?.startMs ?? range.startMs);
   const [{ events, clicks, truncated }, earliestEventMs] = await Promise.all([
-    getAnalyticsRows(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
+    getAnalyticsRowsLight(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
     getEarliestEventMs(),
   ]);
   const currentEvents = inWindow(events, range.startMs, range.endMs);
