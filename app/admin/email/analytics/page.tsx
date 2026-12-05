@@ -16,7 +16,7 @@ const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10}%`
 async function fetchAll<T>(path: string, cap = 30000): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; from < cap; from += 1000) {
-    const { data } = await supabaseRestPage<T>(path, { from, to: from + 999 }, { noStore: true });
+    const { data } = await supabaseRestPage<T>(path, { from, to: from + 999 }, { revalidateSeconds: 60 });
     out.push(...data);
     if (data.length < 1000) break;
   }

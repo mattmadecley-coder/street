@@ -25,9 +25,9 @@ export default async function AdminEmailOverviewPage() {
   await requireUser();
   const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const [contacts, popup, brandEmails] = await Promise.all([
-    supabaseRest<ContactLite[]>("email_contacts?select=status,phone,source,device_type,emails_sent,open_count,click_count,created_at&order=created_at.desc&limit=10000", { noStore: true }).catch(() => []),
-    supabaseRest<PopupEvent[]>(`email_popup_events?select=type,created_at&created_at=gte.${since30}&limit=20000`, { noStore: true }).catch(() => []),
-    supabaseRest<{ status: string; open_count: number; first_clicked_at: string | null }[]>("brand_report_emails?select=status,open_count,first_clicked_at&status=eq.sent&limit=5000", { noStore: true }).catch(() => []),
+    supabaseRest<ContactLite[]>("email_contacts?select=status,phone,source,device_type,emails_sent,open_count,click_count,created_at&order=created_at.desc&limit=10000", { revalidateSeconds: 60 }).catch(() => []),
+    supabaseRest<PopupEvent[]>(`email_popup_events?select=type,created_at&created_at=gte.${since30}&limit=20000`, { revalidateSeconds: 60 }).catch(() => []),
+    supabaseRest<{ status: string; open_count: number; first_clicked_at: string | null }[]>("brand_report_emails?select=status,open_count,first_clicked_at&status=eq.sent&limit=5000", { revalidateSeconds: 60 }).catch(() => []),
   ]);
   const config = reportsConfig();
 
