@@ -4,7 +4,7 @@ import { ChangeChip } from "@/components/admin/change-chip";
 import { InfoTip } from "@/components/admin/info-tip";
 import { Banner, PageHeader } from "@/components/admin/ui";
 import { getAdminRange } from "@/lib/admin-range";
-import { compareHasNoHistory, loadRangeSnapshot } from "@/lib/analytics-snapshot";
+import { compareHasNoHistory, loadComparisonSnapshot } from "@/lib/analytics-snapshot";
 import { describeChange, describeFractionChange, describeRateChange, lowerIsBetter, type ChangeTone } from "@/lib/analytics-change";
 import type { WindowStats } from "@/lib/analytics-metrics";
 import type { MetricKey } from "@/lib/analytics-glossary";
@@ -23,7 +23,7 @@ type Row = { label: string; indent?: boolean; metric?: MetricKey; current: strin
 export default async function AnalyticsComparisonPage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
   await requireUser();
   const range = await getAdminRange(await searchParams);
-  const snapshot = await loadRangeSnapshot(range);
+  const snapshot = await loadComparisonSnapshot(range);
   const { current } = snapshot;
   const previous: WindowStats | null = snapshot.compare;
   const noHistory = compareHasNoHistory(snapshot);

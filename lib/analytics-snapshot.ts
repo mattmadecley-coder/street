@@ -66,8 +66,32 @@ export async function loadRangeSnapshot(range: DateRange): Promise<RangeSnapshot
   };
 }
 
+/**
+ * Comparison only needs the two window totals and the loader metadata. Avoid
+ * building the trend series and ranked lists that the full Analytics snapshot
+ * uses for its other views.
+ */
+export async function loadComparisonSnapshot(range: DateRange): Promise<Pick<RangeSnapshot, "range" | "current" | "compare" | "truncated" | "earliestEventMs">> {
+  const fetchFrom = Math.min(range.startMs, range.compare?.startMs ?? range.startMs);
+  const [{ events, clicks, truncated }, earliestEventMs] = await Promise.all([
+    getAnalyticsRows(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
+    getEarliestEventMs(),
+  ]);
+  const currentEvents = inWindow(events, range.startMs, range.endMs);
+  const currentClicks = inWindow(clicks, range.startMs, range.endMs);
+  return {
+    range,
+    current: buildWindowStats(currentEvents, currentClicks),
+    compare: range.compare
+      ? buildWindowStats(inWindow(events, range.compare.startMs, range.compare.endMs), inWindow(clicks, range.compare.startMs, range.compare.endMs))
+      : null,
+    truncated,
+    earliestEventMs,
+  };
+}
+
 /** True when the comparison window starts before any data exists, so "No prior data" is the honest answer. */
-export function compareHasNoHistory(snapshot: RangeSnapshot): boolean {
+export function compareHasNoHistory(snapshot: Pick<RangeSnapshot, "range" | "earliestEventMs">): boolean {
   const compare = snapshot.range.compare;
   if (!compare || snapshot.earliestEventMs === null) return false;
   return snapshot.earliestEventMs > compare.startMs;
