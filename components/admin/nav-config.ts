@@ -31,20 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/admin/homepage", label: "Homepage", icon: "layout" },
       { href: "/admin/social", label: "Social", icon: "share" },
       { href: "/admin/fit-wars", label: "Fit Wars", icon: "trophy" },
-    ],
-  },
-  {
-    label: "Email",
-    items: [
-      { href: "/admin/email", label: "Overview", icon: "mail", exact: true },
-      { href: "/admin/email/analytics", label: "Email analytics", icon: "chart" },
-      { href: "/admin/email/contacts", label: "Customers", icon: "users" },
-      { href: "/admin/email/campaigns", label: "Campaigns", icon: "send" },
-      { href: "/admin/email/segments", label: "Segments", icon: "layers" },
-      { href: "/admin/email/templates", label: "Templates", icon: "layout" },
-      { href: "/admin/email/popup", label: "Signup popup", icon: "layout", also: ["/admin/email-popup"] },
-      { href: "/admin/reports", label: "Brand outreach", icon: "arrow" },
-      { href: "/admin/email/settings", label: "Email settings", icon: "settings" },
+      { href: "/admin/email", label: "Email", icon: "mail", also: ["/admin/email-popup", "/admin/reports"] },
     ],
   },
   {
@@ -56,11 +43,16 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Store",
+    label: "Operations",
+    items: [
+      { href: "/admin/activity", label: "Activity", icon: "clock", permission: "audit.view" },
+    ],
+  },
+  {
+    label: "Settings",
     items: [
       { href: "/admin/settings", label: "Settings", icon: "settings", permission: "settings.write" },
       { href: "/admin/team", label: "Team", icon: "users", permission: "team.manage" },
-      { href: "/admin/activity", label: "Activity", icon: "clock", permission: "audit.view" },
     ],
   },
 ];
@@ -77,6 +69,14 @@ export const PALETTE_PAGES: Array<{ href: string; label: string; hint: string }>
   ...NAV_GROUPS.flatMap((group) => group.items.map((item) => ({ href: item.href, label: item.label, hint: group.label ?? "Page" }))),
   { href: "/admin/brands/new", label: "Add a new brand", hint: "Action" },
   { href: "/admin/products?status=needs_review", label: "Review products that need review", hint: "Action" },
+  { href: "/admin/email/analytics", label: "Email analytics", hint: "Marketing · Email" },
+  { href: "/admin/email/contacts", label: "Customers", hint: "Marketing · Email" },
+  { href: "/admin/email/campaigns", label: "Campaigns", hint: "Marketing · Email" },
+  { href: "/admin/email/segments", label: "Segments", hint: "Marketing · Email" },
+  { href: "/admin/email/templates", label: "Templates", hint: "Marketing · Email" },
+  { href: "/admin/email/popup", label: "Signup popup", hint: "Marketing · Email" },
+  { href: "/admin/email/settings", label: "Email settings", hint: "Marketing · Email" },
+  { href: "/admin/reports", label: "Brand outreach", hint: "Marketing" },
   { href: "/admin/analytics/growth", label: "Analytics: growth", hint: "Insights" },
   { href: "/admin/social/tiktok", label: "Social: TikTok", hint: "Marketing" },
   { href: "/admin/social/instagram", label: "Social: Instagram", hint: "Marketing" },
