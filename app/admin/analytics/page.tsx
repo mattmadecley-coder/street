@@ -269,7 +269,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     ? Math.max(90, Math.ceil((now - windowStartMs) / 86_400_000) + 1)
     : Math.ceil((now - windowStartMs) / 86_400_000) + 1;
   const since = new Date(cacheFriendlySinceMs(now - historyDays * 86_400_000)).toISOString();
-  const [{ events: allEvents, clicks: allOutboundClicks, truncated }, annotations] = await Promise.all([getAnalyticsRows(since), loadAnnotations()]);
+  // Chart annotations are only rendered on Overview. Avoid an extra admin-state
+  // read for the other tabs, which only need the analytics rows themselves.
+  const annotationsPromise = needsOverview ? loadAnnotations() : Promise.resolve({ items: [], available: false });
+  const [{ events: allEvents, clicks: allOutboundClicks, truncated }, annotations] = await Promise.all([getAnalyticsRows(since), annotationsPromise]);
   const notesInRange = annotations.items.filter((note) => note.date >= rangeInfo.startDateInput && note.date <= rangeInfo.endDateInput);
   const rawEvents = allEvents.filter((event) => {
     const at = new Date(event.created_at).getTime();
