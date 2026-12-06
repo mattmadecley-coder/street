@@ -3,6 +3,8 @@ import { isMissingTableError } from "@/lib/admin-state";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
 import { analyzeAudience, buildAnalyticsTrend, type AnalyticsTrendPoint } from "@/lib/analytics-audience";
 import type { OutboundClickRow, SiteEventRow } from "@/lib/analytics";
+import { buildWindowStats } from "@/lib/analytics-metrics";
+import { estimateWeightedValue } from "@/lib/analytics-estimated-value";
 
 /**
  * Daily roll-ups (table analytics_daily, migration 20261016). Each completed reporting day is
@@ -17,6 +19,19 @@ export type DailySnapshot = {
   sessions: number;
   outboundClicks: number;
   intentValue: number;
+  engagedVisitors: number;
+  pageViews: number;
+  productViews: number;
+  productClicks: number;
+  impressions: number;
+  searches: number;
+  zeroResultSearches: number;
+  bagAdds: number;
+  outboundShoppers: number;
+  highIntentClicks: number;
+  rawOutboundClicks: number;
+  bounceRate: number | null;
+  estimatedValue: number;
 };
 
 const DAY_MS = 86_400_000;
@@ -42,6 +57,7 @@ export function snapshotFromRows(day: string, events: SiteEventRow[], clicks: Ou
   });
   const audience = analyzeAudience(inDayEvents, inDayClicks);
   const point = buildAnalyticsTrend(inDayEvents, inDayClicks, { ...window, hourly: false }, audience.likelyHumanIds, timeZone)[0];
+  const stats = buildWindowStats(inDayEvents, inDayClicks);
   return {
     day,
     visitors: point?.visitors ?? 0,
@@ -49,6 +65,19 @@ export function snapshotFromRows(day: string, events: SiteEventRow[], clicks: Ou
     sessions: point?.sessions ?? 0,
     outboundClicks: point?.outboundClicks ?? 0,
     intentValue: Math.round((point?.intentValue ?? 0) * 100) / 100,
+    engagedVisitors: stats.engagedVisitors,
+    pageViews: stats.pageViews,
+    productViews: stats.productViews,
+    productClicks: stats.productClicks,
+    impressions: stats.impressions,
+    searches: stats.searches,
+    zeroResultSearches: stats.zeroResultSearches,
+    bagAdds: stats.bagAdds,
+    outboundShoppers: stats.shoppers,
+    highIntentClicks: stats.handoffs.highIntent,
+    rawOutboundClicks: stats.handoffs.rawTotal,
+    bounceRate: stats.bounceRate,
+    estimatedValue: estimateWeightedValue(inDayEvents, inDayClicks),
   };
 }
 
@@ -71,15 +100,15 @@ export function fillTrendFromSnapshots(trend: AnalyticsTrendPoint[], snapshots: 
   return { points, filled };
 }
 
-type Row = { day: string; visitors: number; recorded_visitors: number; sessions: number; outbound_clicks: number; intent_value: number | string };
+type Row = { day: string; visitors: number; recorded_visitors: number; sessions: number; outbound_clicks: number; intent_value: number | string; engaged_visitors?: number; page_views?: number; product_views?: number; product_clicks?: number; impressions?: number; searches?: number; zero_result_searches?: number; bag_adds?: number; outbound_shoppers?: number; high_intent_clicks?: number; raw_outbound_clicks?: number; bounce_rate?: number | string | null; estimated_value?: number | string; rollup_version?: number };
 
 export async function loadDailySnapshots(timeZone: string, fromDay: string, toDay: string): Promise<{ snapshots: DailySnapshot[]; available: boolean }> {
   if (!hasSupabaseCatalog()) return { snapshots: [], available: false };
   try {
-    const rows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,visitors,recorded_visitors,sessions,outbound_clicks,intent_value&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${fromDay}&day=lte.${toDay}&order=day.asc`, 1000, 5000);
+    const rows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,visitors,recorded_visitors,sessions,outbound_clicks,intent_value,engaged_visitors,page_views,product_views,product_clicks,impressions,searches,zero_result_searches,bag_adds,outbound_shoppers,high_intent_clicks,raw_outbound_clicks,bounce_rate,estimated_value,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${fromDay}&day=lte.${toDay}&order=day.asc`, 1000, 5000);
     return {
       available: true,
-      snapshots: rows.map((row) => ({ day: row.day, visitors: row.visitors, recordedVisitors: row.recorded_visitors, sessions: row.sessions, outboundClicks: row.outbound_clicks, intentValue: Number(row.intent_value) })),
+      snapshots: rows.map((row) => ({ day: row.day, visitors: row.visitors, recordedVisitors: row.recorded_visitors, sessions: row.sessions, outboundClicks: row.outbound_clicks, intentValue: Number(row.intent_value), engagedVisitors: row.engaged_visitors ?? 0, pageViews: row.page_views ?? 0, productViews: row.product_views ?? 0, productClicks: row.product_clicks ?? 0, impressions: row.impressions ?? 0, searches: row.searches ?? 0, zeroResultSearches: row.zero_result_searches ?? 0, bagAdds: row.bag_adds ?? 0, outboundShoppers: row.outbound_shoppers ?? 0, highIntentClicks: row.high_intent_clicks ?? 0, rawOutboundClicks: row.raw_outbound_clicks ?? 0, bounceRate: row.bounce_rate === null || row.bounce_rate === undefined ? null : Number(row.bounce_rate), estimatedValue: Number(row.estimated_value ?? 0) })),
     };
   } catch (error) {
     if (isMissingTableError(error)) return { snapshots: [], available: false };
@@ -110,8 +139,12 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
   const existing = await loadDailySnapshots(timeZone, first, last);
   if (!existing.available) return { computed: [], available: false, remaining: 0 };
   const have = new Set(existing.snapshots.map((snapshot) => snapshot.day));
+  // Existing rows from the first-generation rollup have defaulted detail
+  // columns. Recompute them once after the Overview rollup migration.
+  const existingRows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${first}&day=lte.${last}&order=day.asc`, 1000, 5000);
+  const needsUpgrade = new Set(existingRows.filter((row) => (row.rollup_version ?? 0) < 1).map((row) => row.day));
   const missing: string[] = [];
-  for (let day = first; day <= last; day = ymdToInputValue(addDaysToYmd(parseDateInput(day)!, 1))) if (!have.has(day)) missing.push(day);
+  for (let day = first; day <= last; day = ymdToInputValue(addDaysToYmd(parseDateInput(day)!, 1))) if (!have.has(day) || needsUpgrade.has(day)) missing.push(day);
 
   const todo = missing.slice(0, maxDays);
   const computed: string[] = [];
@@ -123,7 +156,7 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
     if (!snapshot) continue;
     await supabaseRest("analytics_daily?on_conflict=tz,day", {
       method: "POST",
-      body: { tz: timeZone, day, visitors: snapshot.visitors, recorded_visitors: snapshot.recordedVisitors, sessions: snapshot.sessions, outbound_clicks: snapshot.outboundClicks, intent_value: snapshot.intentValue, computed_at: new Date(nowMs).toISOString() },
+      body: { tz: timeZone, day, visitors: snapshot.visitors, recorded_visitors: snapshot.recordedVisitors, sessions: snapshot.sessions, outbound_clicks: snapshot.outboundClicks, intent_value: snapshot.intentValue, engaged_visitors: snapshot.engagedVisitors, page_views: snapshot.pageViews, product_views: snapshot.productViews, product_clicks: snapshot.productClicks, impressions: snapshot.impressions, searches: snapshot.searches, zero_result_searches: snapshot.zeroResultSearches, bag_adds: snapshot.bagAdds, outbound_shoppers: snapshot.outboundShoppers, high_intent_clicks: snapshot.highIntentClicks, raw_outbound_clicks: snapshot.rawOutboundClicks, bounce_rate: snapshot.bounceRate, estimated_value: snapshot.estimatedValue, rollup_version: 1, computed_at: new Date(nowMs).toISOString() },
       prefer: "resolution=merge-duplicates,return=minimal",
     });
     computed.push(day);
