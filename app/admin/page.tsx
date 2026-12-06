@@ -201,7 +201,7 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
         <div className="adm-tiles">
           <StatTile label="Visitors" metric="visitors" value={current.visitors.toLocaleString()} change={changeFor(snapshot, (s) => s.visitors)} spark={trendOf((p) => p.visitors)} note={`${current.engagedVisitors.toLocaleString()} engaged`} />
           <StatTile label="Sessions" metric="sessions" value={current.sessions.toLocaleString()} change={changeFor(snapshot, (s) => s.sessions)} spark={trendOf((p) => p.sessions)} />
-          <StatTile label="Outbound clicks" metric="outboundClicks" value={current.handoffs.total.toLocaleString()} change={changeFor(snapshot, (s) => s.handoffs.total)} spark={trendOf((p) => p.outboundClicks)} note={`${current.handoffs.highIntent.toLocaleString()} high-intent`} />
+          <StatTile label="Outbound clicks" metric="outboundClicks" value={current.handoffs.total.toLocaleString()} change={changeFor(snapshot, (s) => s.handoffs.total)} spark={trendOf((p) => p.outboundClicks)} note={`${current.shoppers.toLocaleString()} unique shoppers · ${current.handoffs.highIntent.toLocaleString()} high-intent`} />
           <StatTile
             label="Bounce rate"
             metric="bounceRate"

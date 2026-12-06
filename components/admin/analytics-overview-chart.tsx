@@ -90,7 +90,7 @@ export function AnalyticsOverviewChart({ points, annotations = [] }: { points: A
         <div>
           <p className={styles.analyticsEyebrow}>Store performance</p>
           <h2>Traffic and purchase intent over time</h2>
-          <p>Switch between qualified visitors, outbound clicks, and the listed value attached to product-intent clicks.</p>
+            <p>Switch between qualified visitors, outbound click actions, and listed product-intent value. Click actions can exceed visitors when one shopper visits multiple destinations.</p>
         </div>
         <div className={styles.analyticsMetricTabs} aria-label="Chart metric">
           {METRICS.map((entry) => (
