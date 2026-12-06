@@ -146,7 +146,16 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
   const existingRows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${first}&day=lte.${last}&order=day.asc`, 1000, 5000);
   const needsUpgrade = new Set(existingRows.filter((row) => (row.rollup_version ?? 0) < 1).map((row) => row.day));
   const missing: string[] = [];
-  for (let day = first; day <= last; day = ymdToInputValue(addDaysToYmd(parseDateInput(day)!, 1))) if (!have.has(day) || needsUpgrade.has(day)) missing.push(day);
+  const historicMissing: string[] = [];
+  const upgrades: string[] = [];
+  for (let day = first; day <= last; day = ymdToInputValue(addDaysToYmd(parseDateInput(day)!, 1))) {
+    if (needsUpgrade.has(day)) upgrades.push(day);
+    else if (!have.has(day)) historicMissing.push(day);
+  }
+  // Upgrade existing rows first so the newest completed days get the richer
+  // Overview snapshot as soon as the backfill worker starts. Then fill older
+  // calendar gaps in chronological order.
+  missing.push(...upgrades, ...historicMissing);
 
   const todo = missing.slice(0, maxDays);
   const computed: string[] = [];
