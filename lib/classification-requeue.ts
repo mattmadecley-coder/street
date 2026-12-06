@@ -12,7 +12,7 @@ const FILTER = `classification_model=eq.${encodeURIComponent(FALLBACK_MODEL)}&cl
 export async function countFallbackProducts(): Promise<number> {
   if (!hasSupabaseCatalog()) return 0;
   try {
-    const { total } = await supabaseRestPage<{ id: string }>(`products?select=id&${FILTER}`, { from: 0, to: 0 }, { noStore: true });
+    const { total } = await supabaseRestPage<{ id: string }>(`products?select=id&${FILTER}`, { from: 0, to: 0 }, { revalidateSeconds: 60 });
     return total;
   } catch {
     return 0;

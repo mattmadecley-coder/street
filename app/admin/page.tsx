@@ -26,7 +26,7 @@ const pct = (value: number | null) => (value === null ? "—" : `${(value * 100)
 async function count(path: string) {
   if (!hasSupabaseCatalog()) return 0;
   try {
-    const result = await supabaseRestPage(path, { from: 0, to: 0 }, { noStore: true });
+    const result = await supabaseRestPage(path, { from: 0, to: 0 }, { revalidateSeconds: 60 });
     return result.total;
   } catch {
     return 0;

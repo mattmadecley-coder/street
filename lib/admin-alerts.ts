@@ -1,4 +1,4 @@
-import { getAnalyticsRows, getRecentSiteEvents } from "@/lib/analytics";
+import { getAnalyticsRowsLight, getRecentSiteEvents } from "@/lib/analytics";
 import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
 import { evaluateAlertRules, type Alert } from "@/lib/admin-alert-rules";
 import { DEFAULT_ALERT_THRESHOLDS, normalizeThresholds, type AlertThresholds } from "@/lib/alert-thresholds";
@@ -42,7 +42,7 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
   const sinceIso = new Date(compare.startMs).toISOString();
   const errorTypes = "event_type=in.(javascript_error,unhandled_rejection,broken_image,admin_render_error)";
   const [{ events, clicks }, latestEvents, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
-    getAnalyticsRows(sinceIso),
+    getAnalyticsRowsLight(sinceIso),
     getRecentSiteEvents(1),
     countSince(`site_events?select=id&${errorTypes}&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
     countSince(`site_events?select=id&event_type=eq.broken_image&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
