@@ -246,7 +246,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const rangeInfo = await getAdminRange(params);
   const tab: AnalyticsTab = ANALYTICS_TABS.some((item) => item.key === params.tab) ? (params.tab as AnalyticsTab) : "overview";
   const needsOverview = tab === "overview";
-  const needsAudience = needsOverview || tab === "audience";
+  // Overview renders the selected range only. The 90-day history is needed
+  // by the Audience retention view, not by the main dashboard.
+  const needsAudience = tab === "audience";
   const needsDiscovery = tab === "discovery";
   const needsCommerce = tab === "commerce";
   const needsCatalog = tab === "catalog";
@@ -261,9 +263,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
   const now = Date.now();
   // Retention and "all traffic" comparisons below need at least 90 days of
-  // history, but only Overview and Audience use those all-history datasets.
-  // Other tabs need the selected window and its comparison window only; avoid
-  // pulling an unnecessary 90-day raw-event slice for them.
+  // history, but only the Audience view uses those all-history datasets.
+  // Overview and the other tabs need the selected window and its comparison
+  // window only; avoid pulling an unnecessary 90-day raw-event slice.
   const windowStartMs = Math.min(rangeInfo.startMs, rangeInfo.compare?.startMs ?? rangeInfo.startMs);
   const historyDays = needsAudience
     ? Math.max(90, Math.ceil((now - windowStartMs) / 86_400_000) + 1)
