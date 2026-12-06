@@ -161,7 +161,7 @@ function safeAnalyticsLimit(limit: number) {
 // metrics, trend points, and the small top-brand/search lists. Keeping this
 // projection separate avoids moving large metadata/path payloads on every
 // date-range click while the detailed Analytics tabs retain the full rows.
-const LIGHT_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,path,referrer,device_type,browser,operating_system,screen_width,landing_path,utm_source,created_at";
+const LIGHT_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,price,path,referrer,source_component,device_type,browser,operating_system,screen_width,landing_path,utm_source,metadata,created_at";
 const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,referrer,utm_source,created_at";
 // Home and Compare do not need technical telemetry, impressions, or the
 // detailed metadata used by the drill-down tabs. Keeping this allow-list in

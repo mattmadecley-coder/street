@@ -3,7 +3,7 @@ import { estimateWeightedValue, ESTIMATE_WEIGHTS } from "@/lib/analytics-estimat
 import styles from "@/app/admin/admin.module.css";
 import { AnalyticsControls } from "@/components/admin/analytics-controls";
 import { AnalyticsOverviewChart } from "@/components/admin/analytics-overview-chart";
-import { getAnalyticsRows, type SiteEventRow, type OutboundClickRow } from "@/lib/analytics";
+import { getAnalyticsRows, getAnalyticsRowsLight, type SiteEventRow, type OutboundClickRow } from "@/lib/analytics";
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
 import { getAdminRange } from "@/lib/admin-range";
@@ -274,7 +274,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // Chart annotations are only rendered on Overview. Avoid an extra admin-state
   // read for the other tabs, which only need the analytics rows themselves.
   const annotationsPromise = needsOverview ? loadAnnotations() : Promise.resolve({ items: [], available: false });
-  const [{ events: allEvents, clicks: allOutboundClicks, truncated }, annotations] = await Promise.all([getAnalyticsRows(since), annotationsPromise]);
+  // Overview only needs the compact projection used by Home. Detailed tabs
+  // retain the full row shape for metadata-heavy tables and diagnostics.
+  const rowsPromise = needsOverview ? getAnalyticsRowsLight(since) : getAnalyticsRows(since);
+  const [{ events: allEvents, clicks: allOutboundClicks, truncated }, annotations] = await Promise.all([rowsPromise, annotationsPromise]);
   const notesInRange = annotations.items.filter((note) => note.date >= rangeInfo.startDateInput && note.date <= rangeInfo.endDateInput);
   const rawEvents = allEvents.filter((event) => {
     const at = new Date(event.created_at).getTime();
