@@ -7,7 +7,7 @@ import { getAnalyticsRows, getAnalyticsRowsLight, type SiteEventRow, type Outbou
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
 import { getAdminRange } from "@/lib/admin-range";
-import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
+import { buildWindowStats, EMPTY_STATS, inWindow, type WindowStats } from "@/lib/analytics-metrics";
 import { describeChange, describeFractionChange, lowerIsBetter } from "@/lib/analytics-change";
 import { Banner, StatTile } from "@/components/admin/ui";
 import { SubmitButton } from "@/components/admin/submit-button";
@@ -15,7 +15,7 @@ import { loadAnnotations } from "@/lib/analytics-annotations";
 import { addAnnotationAction, deleteAnnotationAction } from "./actions";
 import { InfoTip } from "@/components/admin/info-tip";
 import { requireUser } from "@/lib/admin-guard";
-import { fillTrendFromSnapshots, loadDailySnapshots } from "@/lib/analytics-daily";
+import { fillTrendFromSnapshots, loadDailySnapshots, type DailySnapshot } from "@/lib/analytics-daily";
 import { RetentionChart } from "@/components/admin/retention-chart";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +40,36 @@ function topCounts(values: Array<string | null | undefined>, limit = 10) {
 
 function percent(value: number, total: number) {
   return total ? `${((value / total) * 100).toFixed(1)}%` : "0.0%";
+}
+
+function statsFromDailySnapshot(snapshot: DailySnapshot): WindowStats {
+  return {
+    ...EMPTY_STATS,
+    visitors: snapshot.visitors,
+    recordedVisitors: snapshot.recordedVisitors,
+    engagedSessions: snapshot.engagedSessions,
+    engagedVisitors: snapshot.engagedVisitors,
+    sessions: snapshot.sessions,
+    bounceRate: snapshot.bounceRate,
+    pageViews: snapshot.pageViews,
+    productViews: snapshot.productViews,
+    productClicks: snapshot.productClicks,
+    impressions: snapshot.impressions,
+    searches: snapshot.searches,
+    zeroResultSearches: snapshot.zeroResultSearches,
+    bagAdds: snapshot.bagAdds,
+    handoffs: { ...EMPTY_STATS.handoffs, total: snapshot.outboundClicks, highIntent: snapshot.highIntentClicks, rawTotal: snapshot.rawOutboundClicks },
+    shoppers: snapshot.outboundShoppers,
+    intentValue: snapshot.intentValue,
+  };
+}
+
+function intentFromDailySnapshot(snapshot: DailySnapshot) {
+  return { outboundClicks: snapshot.rawOutboundClicks, uniqueShoppers: snapshot.outboundShoppers, uniqueSessions: 0, uniqueProducts: 0, intentValue: snapshot.intentValue, pricedClicks: 0, topProducts: [] as Array<{ key: string; title: string; brand: string; clicks: number; shoppers: number; intentValue: number }> };
+}
+
+function dailyTrend(snapshot: DailySnapshot, day: string) {
+  return [{ key: day, label: day, visitors: snapshot.visitors, recordedVisitors: snapshot.recordedVisitors, sessions: snapshot.sessions, outboundClicks: snapshot.outboundClicks, intentValue: snapshot.intentValue }];
 }
 
 function sourceLabel(event: SiteEventRow) {
@@ -271,13 +301,28 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     ? Math.max(90, Math.ceil((now - windowStartMs) / 86_400_000) + 1)
     : Math.ceil((now - windowStartMs) / 86_400_000) + 1;
   const since = new Date(cacheFriendlySinceMs(now - historyDays * 86_400_000)).toISOString();
+  // A completed one-day Overview can be served entirely from the compact daily
+  // rollup. This is the common Yesterday view and avoids loading raw events at
+  // request time. Detailed tabs continue to use the raw loader.
+  const rollupOnly = needsOverview && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
+  const rollupPromise = rollupOnly
+    ? Promise.all([
+        loadDailySnapshots(rangeInfo.timeZone, rangeInfo.startDateInput, rangeInfo.endDateInput),
+        rangeInfo.compare ? loadDailySnapshots(rangeInfo.timeZone, rangeInfo.compare.startDateInput, rangeInfo.compare.endDateInput) : Promise.resolve({ snapshots: [], available: false }),
+      ])
+    : Promise.resolve([{ snapshots: [], available: false }, { snapshots: [], available: false }] as const);
   // Chart annotations are only rendered on Overview. Avoid an extra admin-state
   // read for the other tabs, which only need the analytics rows themselves.
   const annotationsPromise = needsOverview ? loadAnnotations() : Promise.resolve({ items: [], available: false });
   // Overview only needs the compact projection used by Home. Detailed tabs
   // retain the full row shape for metadata-heavy tables and diagnostics.
-  const rowsPromise = needsOverview ? getAnalyticsRowsLight(since) : getAnalyticsRows(since);
-  const [{ events: allEvents, clicks: allOutboundClicks, truncated }, annotations] = await Promise.all([rowsPromise, annotationsPromise]);
+  const rowsPromise = rollupOnly ? Promise.resolve({ events: [] as SiteEventRow[], clicks: [] as OutboundClickRow[], truncated: false }) : needsOverview ? getAnalyticsRowsLight(since) : getAnalyticsRows(since);
+  const [[{ snapshots: rollupRows, available: rollupsAvailable }, compareRollup], rawRows, annotations] = await Promise.all([rollupPromise, rowsPromise, annotationsPromise]);
+  const rollupCurrent = rollupsAvailable && rollupRows.length === 1 ? rollupRows[0] : null;
+  const rollupCompare = compareRollup.available && compareRollup.snapshots.length === 1 ? compareRollup.snapshots[0] : null;
+  const usingRollup = Boolean(rollupCurrent);
+  const fallbackRows = rollupOnly && !rollupCurrent ? await getAnalyticsRowsLight(since) : rawRows;
+  const { events: allEvents, clicks: allOutboundClicks, truncated } = fallbackRows;
   const notesInRange = annotations.items.filter((note) => note.date >= rangeInfo.startDateInput && note.date <= rangeInfo.endDateInput);
   const rawEvents = allEvents.filter((event) => {
     const at = new Date(event.created_at).getTime();
@@ -288,11 +333,11 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     return at >= rangeInfo.startMs && at < rangeInfo.endMs;
   });
 
-  const stats = buildWindowStats(rawEvents, rawOutboundClicks);
-  const compareStats = rangeInfo.compare
+  const stats = rollupCurrent ? statsFromDailySnapshot(rollupCurrent) : buildWindowStats(rawEvents, rawOutboundClicks);
+  const compareStats = rollupCompare ? statsFromDailySnapshot(rollupCompare) : rangeInfo.compare
     ? buildWindowStats(inWindow(allEvents, rangeInfo.compare.startMs, rangeInfo.compare.endMs), inWindow(allOutboundClicks, rangeInfo.compare.startMs, rangeInfo.compare.endMs))
     : null;
-  const audience = analyzeAudience(rawEvents, rawOutboundClicks);
+  const audience = rollupCurrent ? { recordedVisitors: rollupCurrent.recordedVisitors, likelyHumanVisitors: rollupCurrent.visitors, socialVisitors: 0, engagedVisitors: rollupCurrent.engagedVisitors, suspectedAutomatedVisitors: 0, unqualifiedBounces: 0, likelyHumanIds: new Set<string>(), suspectedIds: new Set<string>() } : analyzeAudience(rawEvents, rawOutboundClicks);
   const allAudience = needsAudience ? analyzeAudience(allEvents, allOutboundClicks) : null;
   const events = rawEvents.filter((event) => Boolean(event.anonymous_user_id && audience.likelyHumanIds.has(event.anonymous_user_id)));
   const outboundClicks = rawOutboundClicks.filter((click) => Boolean(click.anonymous_user_id && audience.likelyHumanIds.has(click.anonymous_user_id)));
@@ -312,8 +357,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     ...outboundClicks.map((click) => click.session_id).filter(Boolean),
   ]).size;
 
-  const intent = summarizePurchaseIntent(outboundClicks);
-  const estimatedValue = estimateWeightedValue(events, outboundClicks);
+  const intent = rollupCurrent ? intentFromDailySnapshot(rollupCurrent) : summarizePurchaseIntent(outboundClicks);
+  const estimatedValue = rollupCurrent ? rollupCurrent.estimatedValue : estimateWeightedValue(events, outboundClicks);
   const weightsNote = `Weighted: click ${ESTIMATE_WEIGHTS.click * 100}% · bag ${ESTIMATE_WEIGHTS.bag * 100}% · checkout ${ESTIMATE_WEIGHTS.checkout * 100}%`;
   const addToCartEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart") : [];
   const addToCartBlockedEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart_blocked") : [];
@@ -335,7 +380,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const addToCartByBrand = needsCommerce ? topCounts(addToCartEvents.map((event) => event.brand_slug), 12) : [];
   // Only Overview renders the time-series chart. The other tabs should not
   // spend CPU building chart points they will immediately discard.
-  let trend = needsOverview
+  let trend = rollupCurrent
+    ? dailyTrend(rollupCurrent, rollupCurrent.day)
+    : needsOverview
     ? buildAnalyticsTrend(rawEvents, rawOutboundClicks, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
     : [];
   let trendFromRollups = 0;
@@ -434,6 +481,11 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         <>
       <AnalyticsOverviewChart points={trend} annotations={annotations.items} />
 
+      {usingRollup ? (
+        <Banner tone="info">This completed-day Overview is served from precomputed analytics for a fast response. Open Audience, Discovery &amp; search, Bag &amp; checkout, Products &amp; brands, or Tracking health for detailed drill-downs.</Banner>
+      ) : (
+        <>
+
       <section className="adm-card u-mt-14" aria-labelledby="notes-title">
         <div className="adm-card-head"><h2 id="notes-title">Notes on this chart</h2><span className={styles.rowMeta}>Mark launches, drops or outages so spikes make sense later.</span></div>
         {params.annotationError ? <p className={styles.noticeError}>{params.annotationError}</p> : null}
@@ -530,6 +582,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
           </div>
         ) : <p className={`${styles.rowMeta} u-mt-16`}>No qualified outbound product clicks in this period yet.</p>}
       </section>
+        </>
+      )}
         </>
       ) : null}
 

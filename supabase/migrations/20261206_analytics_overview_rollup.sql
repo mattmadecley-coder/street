@@ -1,6 +1,7 @@
 -- Additional daily fields for the fast admin Overview. Raw events remain the
 -- source of truth for drill-down tabs.
 alter table public.analytics_daily
+  add column if not exists engaged_sessions integer not null default 0,
   add column if not exists engaged_visitors integer not null default 0,
   add column if not exists page_views integer not null default 0,
   add column if not exists product_views integer not null default 0,

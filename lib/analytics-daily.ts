@@ -17,6 +17,7 @@ export type DailySnapshot = {
   visitors: number;
   recordedVisitors: number;
   sessions: number;
+  engagedSessions: number;
   outboundClicks: number;
   intentValue: number;
   engagedVisitors: number;
@@ -63,6 +64,7 @@ export function snapshotFromRows(day: string, events: SiteEventRow[], clicks: Ou
     visitors: point?.visitors ?? 0,
     recordedVisitors: point?.recordedVisitors ?? 0,
     sessions: point?.sessions ?? 0,
+    engagedSessions: stats.engagedSessions,
     outboundClicks: point?.outboundClicks ?? 0,
     intentValue: Math.round((point?.intentValue ?? 0) * 100) / 100,
     engagedVisitors: stats.engagedVisitors,
@@ -100,15 +102,15 @@ export function fillTrendFromSnapshots(trend: AnalyticsTrendPoint[], snapshots: 
   return { points, filled };
 }
 
-type Row = { day: string; visitors: number; recorded_visitors: number; sessions: number; outbound_clicks: number; intent_value: number | string; engaged_visitors?: number; page_views?: number; product_views?: number; product_clicks?: number; impressions?: number; searches?: number; zero_result_searches?: number; bag_adds?: number; outbound_shoppers?: number; high_intent_clicks?: number; raw_outbound_clicks?: number; bounce_rate?: number | string | null; estimated_value?: number | string; rollup_version?: number };
+type Row = { day: string; visitors: number; recorded_visitors: number; sessions: number; outbound_clicks: number; intent_value: number | string; engaged_sessions?: number; engaged_visitors?: number; page_views?: number; product_views?: number; product_clicks?: number; impressions?: number; searches?: number; zero_result_searches?: number; bag_adds?: number; outbound_shoppers?: number; high_intent_clicks?: number; raw_outbound_clicks?: number; bounce_rate?: number | string | null; estimated_value?: number | string; rollup_version?: number };
 
 export async function loadDailySnapshots(timeZone: string, fromDay: string, toDay: string): Promise<{ snapshots: DailySnapshot[]; available: boolean }> {
   if (!hasSupabaseCatalog()) return { snapshots: [], available: false };
   try {
-    const rows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,visitors,recorded_visitors,sessions,outbound_clicks,intent_value,engaged_visitors,page_views,product_views,product_clicks,impressions,searches,zero_result_searches,bag_adds,outbound_shoppers,high_intent_clicks,raw_outbound_clicks,bounce_rate,estimated_value,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${fromDay}&day=lte.${toDay}&order=day.asc`, 1000, 5000);
+    const rows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,visitors,recorded_visitors,sessions,engaged_sessions,outbound_clicks,intent_value,engaged_visitors,page_views,product_views,product_clicks,impressions,searches,zero_result_searches,bag_adds,outbound_shoppers,high_intent_clicks,raw_outbound_clicks,bounce_rate,estimated_value,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${fromDay}&day=lte.${toDay}&order=day.asc`, 1000, 5000);
     return {
       available: true,
-      snapshots: rows.map((row) => ({ day: row.day, visitors: row.visitors, recordedVisitors: row.recorded_visitors, sessions: row.sessions, outboundClicks: row.outbound_clicks, intentValue: Number(row.intent_value), engagedVisitors: row.engaged_visitors ?? 0, pageViews: row.page_views ?? 0, productViews: row.product_views ?? 0, productClicks: row.product_clicks ?? 0, impressions: row.impressions ?? 0, searches: row.searches ?? 0, zeroResultSearches: row.zero_result_searches ?? 0, bagAdds: row.bag_adds ?? 0, outboundShoppers: row.outbound_shoppers ?? 0, highIntentClicks: row.high_intent_clicks ?? 0, rawOutboundClicks: row.raw_outbound_clicks ?? 0, bounceRate: row.bounce_rate === null || row.bounce_rate === undefined ? null : Number(row.bounce_rate), estimatedValue: Number(row.estimated_value ?? 0) })),
+      snapshots: rows.map((row) => ({ day: row.day, visitors: row.visitors, recordedVisitors: row.recorded_visitors, sessions: row.sessions, engagedSessions: row.engaged_sessions ?? 0, outboundClicks: row.outbound_clicks, intentValue: Number(row.intent_value), engagedVisitors: row.engaged_visitors ?? 0, pageViews: row.page_views ?? 0, productViews: row.product_views ?? 0, productClicks: row.product_clicks ?? 0, impressions: row.impressions ?? 0, searches: row.searches ?? 0, zeroResultSearches: row.zero_result_searches ?? 0, bagAdds: row.bag_adds ?? 0, outboundShoppers: row.outbound_shoppers ?? 0, highIntentClicks: row.high_intent_clicks ?? 0, rawOutboundClicks: row.raw_outbound_clicks ?? 0, bounceRate: row.bounce_rate === null || row.bounce_rate === undefined ? null : Number(row.bounce_rate), estimatedValue: Number(row.estimated_value ?? 0) })),
     };
   } catch (error) {
     if (isMissingTableError(error)) return { snapshots: [], available: false };
@@ -156,7 +158,7 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
     if (!snapshot) continue;
     await supabaseRest("analytics_daily?on_conflict=tz,day", {
       method: "POST",
-      body: { tz: timeZone, day, visitors: snapshot.visitors, recorded_visitors: snapshot.recordedVisitors, sessions: snapshot.sessions, outbound_clicks: snapshot.outboundClicks, intent_value: snapshot.intentValue, engaged_visitors: snapshot.engagedVisitors, page_views: snapshot.pageViews, product_views: snapshot.productViews, product_clicks: snapshot.productClicks, impressions: snapshot.impressions, searches: snapshot.searches, zero_result_searches: snapshot.zeroResultSearches, bag_adds: snapshot.bagAdds, outbound_shoppers: snapshot.outboundShoppers, high_intent_clicks: snapshot.highIntentClicks, raw_outbound_clicks: snapshot.rawOutboundClicks, bounce_rate: snapshot.bounceRate, estimated_value: snapshot.estimatedValue, rollup_version: 1, computed_at: new Date(nowMs).toISOString() },
+      body: { tz: timeZone, day, visitors: snapshot.visitors, recorded_visitors: snapshot.recordedVisitors, sessions: snapshot.sessions, engaged_sessions: snapshot.engagedSessions, outbound_clicks: snapshot.outboundClicks, intent_value: snapshot.intentValue, engaged_visitors: snapshot.engagedVisitors, page_views: snapshot.pageViews, product_views: snapshot.productViews, product_clicks: snapshot.productClicks, impressions: snapshot.impressions, searches: snapshot.searches, zero_result_searches: snapshot.zeroResultSearches, bag_adds: snapshot.bagAdds, outbound_shoppers: snapshot.outboundShoppers, high_intent_clicks: snapshot.highIntentClicks, raw_outbound_clicks: snapshot.rawOutboundClicks, bounce_rate: snapshot.bounceRate, estimated_value: snapshot.estimatedValue, rollup_version: 1, computed_at: new Date(nowMs).toISOString() },
       prefer: "resolution=merge-duplicates,return=minimal",
     });
     computed.push(day);
