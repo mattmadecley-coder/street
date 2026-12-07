@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import styles from "@/app/admin/admin.module.css";
 import { isAdminConfigured } from "@/lib/admin-auth";
 import { accountsStatus } from "@/lib/admin-users";
+import { twoStepEnabled } from "@/lib/admin-permissions";
 import { safeAdminPath } from "@/lib/safe-redirect";
 import { login } from "./actions";
 
@@ -50,7 +51,7 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
             <label htmlFor="password">Password</label>
             <input id="password" name="password" type="password" autoComplete="current-password" required autoFocus={sharedPassword || Boolean(hint)} disabled={locked} />
           </div>
-          {!sharedPassword ? (
+          {!sharedPassword && twoStepEnabled() ? (
             <div className={styles.field}>
               <label htmlFor="code">Authenticator code</label>
               <input id="code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} placeholder="6 digits (if turned on)" disabled={locked} />
