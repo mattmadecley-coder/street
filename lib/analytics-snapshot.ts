@@ -103,6 +103,8 @@ export async function loadRangeSnapshot(range: DateRange): Promise<RangeSnapshot
  * uses for its other views.
  */
 export async function loadComparisonSnapshot(range: DateRange): Promise<Pick<RangeSnapshot, "range" | "current" | "compare" | "truncated" | "earliestEventMs">> {
+  const fromRollup = await loadRangeSnapshotFromRollup(range);
+  if (fromRollup) return { range, current: fromRollup.current, compare: fromRollup.compare, truncated: fromRollup.truncated, earliestEventMs: fromRollup.earliestEventMs };
   const fetchFrom = Math.min(range.startMs, range.compare?.startMs ?? range.startMs);
   const [{ events, clicks, truncated }, earliestEventMs] = await Promise.all([
     getAnalyticsRowsLight(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
