@@ -43,6 +43,9 @@ function makeData(seed) {
       if (rand() < 0.4) push("product_impression");
       if (rand() < 0.4) push("product_view", { product_slug: `p-${id}-${day}` });
       if (rand() < 0.3) push("search", { query: ["hoodie", "tee", "cap"][Math.floor(rand() * 3)], results_count: rand() < 0.3 ? 0 : 5 });
+      if (rand() < 0.15) push("cart_checkout_click", { brand_slug: ["acme", "nine"][Math.floor(rand() * 2)] });
+      if (rand() < 0.15) push("cart_checkout_click", { brand_slug: "acme" }); // can repeat inside 30 min: dedupe
+      for (const type of ["filter_applied", "sort_changed", "search_click", "share_product", "save_product", "add_to_cart_blocked"]) if (rand() < 0.08) push(type);
       if (rand() < 0.2) push("add_to_cart", { product_slug: `p-${id}-${day}` });
       if (rand() < 0.25) {
         // product slug is unique per visitor and day, so cross-day repeat-product dedupe never differs.
