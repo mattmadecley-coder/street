@@ -38,6 +38,7 @@ async function completedDaysCovered(tz: string, from: string, to: string, earlie
   const firstNeeded = earliestDay && earliestDay > from ? earliestDay : from;
   if (firstNeeded > to) return true;
   const expected = daysBetween(firstNeeded, to).length;
+  if (expected >= 800) return false; // very long ranges: let the raw path handle them rather than trust a capped count
   const rows = await supabaseRestAll<Array<{ day: string }>>(`analytics_daily?select=day&tz=eq.${encodeURIComponent(tz)}&day=gte.${firstNeeded}&day=lte.${to}&rollup_version=gte.2&order=day.asc`, 1000, 2000);
   return rows.length >= expected;
 }

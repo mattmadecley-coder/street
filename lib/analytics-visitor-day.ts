@@ -184,6 +184,18 @@ export function buildVisitorDayRows(day: string, tz: string, events: SiteEventRo
   return { rows, dims };
 }
 
+/** True when the visitor-day table exists (migration applied), so the daily job knows whether version 2 is reachable. */
+export async function visitorDayTablesReady(): Promise<boolean> {
+  if (!hasSupabaseCatalog()) return false;
+  try {
+    await supabaseRest("analytics_visitor_day?select=day&limit=1", { noStore: true });
+    await supabaseRest("analytics_visitor_day_dim?select=day&limit=1", { noStore: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function writeChunks(table: string, conflict: string, items: unknown[]) {
   for (let i = 0; i < items.length; i += WRITE_CHUNK) {
     await supabaseRest(`${table}?on_conflict=${conflict}`, {

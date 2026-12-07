@@ -1,4 +1,4 @@
-import { storeVisitorDay } from "@/lib/analytics-visitor-day";
+import { storeVisitorDay, visitorDayTablesReady } from "@/lib/analytics-visitor-day";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import { isMissingTableError } from "@/lib/admin-state";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
@@ -145,7 +145,10 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
   // Existing rows from the first-generation rollup have defaulted detail
   // columns. Recompute them once after the Overview rollup migration.
   const existingRows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${first}&day=lte.${last}&order=day.asc`, 1000, 5000);
-  const needsUpgrade = new Set(existingRows.filter((row) => (row.rollup_version ?? 0) < ROLLUP_VERSION).map((row) => row.day));
+  // Until the visitor-level tables exist, version 2 is unreachable: do not queue upgrades that could never finish
+  // (they would use up every run and keep newly completed days from being stored).
+  const targetVersion = (await visitorDayTablesReady()) ? ROLLUP_VERSION : 1;
+  const needsUpgrade = new Set(existingRows.filter((row) => (row.rollup_version ?? 0) < targetVersion).map((row) => row.day));
   const missing: string[] = [];
   const historicMissing: string[] = [];
   const upgrades: string[] = [];

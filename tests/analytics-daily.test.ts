@@ -1,4 +1,4 @@
-﻿// @ts-nocheck -- run with `npm test` (Node's built-in runner).
+// @ts-nocheck -- run with `npm test` (Node's built-in runner).
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import * as db from "./fakes/supabase-rest.ts";
@@ -109,6 +109,8 @@ test("roll-up job: day totals still save when the visitor-level tables are not d
   const first = await computeMissingSnapshots(TZ, NOW, 5, earliest);
   assert.deepEqual(first.computed, ["2026-10-10", "2026-10-11", "2026-10-12"]);
   assert.ok(db.__rows("analytics_daily").every((row) => row.rollup_version === 1));
+  const idle = await computeMissingSnapshots(TZ, NOW, 5, earliest);
+  assert.deepEqual(idle.computed, [], "without the tables nothing is re-queued for upgrade");
   db.__table("analytics_visitor_day");
   db.__table("analytics_visitor_day_dim");
   const second = await computeMissingSnapshots(TZ, NOW, 5, earliest);
