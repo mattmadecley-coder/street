@@ -51,6 +51,14 @@ export type VisitorDayDim = { tz: string; day: string; visitor_id: string; kind:
 const WRITE_CHUNK = 500;
 const ENGAGED_SESSION_EVENTS = new Set(["search", "filter_applied", "product_view"]);
 
+/**
+ * One bad value must never make a whole day fail to store (the day would stay un-rolled-up for good), so text
+ * going into key columns drops NUL characters (Postgres refuses them) and is capped (btree keys have a size
+ * limit), and numbers that are not finite become 0 (JSON would turn NaN into null, which the columns reject).
+ */
+const clean = (value: string, max = 200) => value.replace(/\u0000/g, "").slice(0, max);
+const finite = (value: number) => (Number.isFinite(value) ? value : 0);
+
 const ms = (value: string) => {
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
@@ -95,12 +103,13 @@ export function buildVisitorDayRows(day: string, tz: string, events: SiteEventRo
       if (event.event_type === "page_view") pageViews += 1;
       if (MEANINGFUL_EVENTS.has(event.event_type)) meaningful += 1;
       if (event.session_id) {
-        sessions.add(event.session_id);
-        if (ENGAGED_SESSION_EVENTS.has(event.event_type)) engagedSessions.add(event.session_id);
-        const row = perSession.get(event.session_id) ?? { pageViews: 0, engaged: false };
+        const sid = clean(event.session_id);
+        sessions.add(sid);
+        if (ENGAGED_SESSION_EVENTS.has(event.event_type)) engagedSessions.add(sid);
+        const row = perSession.get(sid) ?? { pageViews: 0, engaged: false };
         if (event.event_type === "page_view") row.pageViews += 1;
         if (ENGAGEMENT_EVENTS.has(event.event_type)) row.engaged = true;
-        perSession.set(event.session_id, row);
+        perSession.set(sid, row);
       }
       social ||= isSocial(event);
       impossible ||= isImpossibleDevice(event);
@@ -111,7 +120,7 @@ export function buildVisitorDayRows(day: string, tz: string, events: SiteEventRo
       else if (event.event_type === "add_to_cart") count.add_to_cart += 1;
       else if (event.event_type === "search") {
         count.search += 1;
-        const query = event.query?.toLowerCase().trim();
+        const query = event.query ? clean(event.query.toLowerCase().trim()) : "";
         if (query) bump("search", query);
         if (event.results_count === 0) {
           count.zero += 1;
@@ -128,14 +137,15 @@ export function buildVisitorDayRows(day: string, tz: string, events: SiteEventRo
       last = Math.max(last, at);
       meaningful += 1;
       if (click.session_id) {
-        sessions.add(click.session_id);
-        engagedSessions.add(click.session_id);
-        const row = perSession.get(click.session_id);
+        const sid = clean(click.session_id);
+        sessions.add(sid);
+        engagedSessions.add(sid);
+        const row = perSession.get(sid);
         if (row) row.engaged = true;
       }
       social ||= Boolean(click.utm_source) || /instagram|facebook/i.test(click.referrer ?? "");
       handoffs.push({ key: `${id}::${click.product_slug ?? `brand:${click.brand_slug}`}`, at, kind: click.product_slug ? "product" : "brand", visitor: id });
-      bump("brand_click", click.brand_slug);
+      if (click.brand_slug) bump("brand_click", clean(click.brand_slug));
     }
 
     const kept = dedupeHandoffs(handoffs);
@@ -150,7 +160,7 @@ export function buildVisitorDayRows(day: string, tz: string, events: SiteEventRo
     rows.push({
       tz,
       day,
-      visitor_id: id,
+      visitor_id: clean(id),
       page_views: pageViews,
       meaningful_actions: meaningful,
       session_ids: [...sessions],
@@ -173,12 +183,12 @@ export function buildVisitorDayRows(day: string, tz: string, events: SiteEventRo
       outbound_clicks: ck.length,
       sessions_with_page_view: withPageView,
       bounced_sessions: bounced,
-      intent_value: Math.round(summarizePurchaseIntent(ck).intentValue * 100) / 100,
-      estimated_value: estimateWeightedValue(ev, ck),
+      intent_value: Math.round(finite(summarizePurchaseIntent(ck).intentValue) * 100) / 100,
+      estimated_value: finite(estimateWeightedValue(ev, ck)),
     });
     for (const [composite, n] of dimCounts) {
       const [kind, key] = composite.split("\u0000");
-      dims.push({ tz, day, visitor_id: id, kind: kind as VisitorDayDim["kind"], key, n });
+      dims.push({ tz, day, visitor_id: clean(id), kind: kind as VisitorDayDim["kind"], key, n });
     }
   }
   return { rows, dims };
