@@ -105,10 +105,11 @@ export function fillTrendFromSnapshots(trend: AnalyticsTrendPoint[], snapshots: 
 
 type Row = { day: string; visitors: number; recorded_visitors: number; sessions: number; outbound_clicks: number; intent_value: number | string; engaged_sessions?: number; engaged_visitors?: number; page_views?: number; product_views?: number; product_clicks?: number; impressions?: number; searches?: number; zero_result_searches?: number; bag_adds?: number; outbound_shoppers?: number; high_intent_clicks?: number; raw_outbound_clicks?: number; bounce_rate?: number | string | null; estimated_value?: number | string; rollup_version?: number };
 
-export async function loadDailySnapshots(timeZone: string, fromDay: string, toDay: string): Promise<{ snapshots: DailySnapshot[]; available: boolean }> {
+/** `fresh` skips the data cache; the roll-up job needs the true list of stored days, not a copy up to an hour old. */
+export async function loadDailySnapshots(timeZone: string, fromDay: string, toDay: string, fresh = false): Promise<{ snapshots: DailySnapshot[]; available: boolean }> {
   if (!hasSupabaseCatalog()) return { snapshots: [], available: false };
   try {
-    const rows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,visitors,recorded_visitors,sessions,engaged_sessions,outbound_clicks,intent_value,engaged_visitors,page_views,product_views,product_clicks,impressions,searches,zero_result_searches,bag_adds,outbound_shoppers,high_intent_clicks,raw_outbound_clicks,bounce_rate,estimated_value,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${fromDay}&day=lte.${toDay}&order=day.asc`, 1000, 5000);
+    const rows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,visitors,recorded_visitors,sessions,engaged_sessions,outbound_clicks,intent_value,engaged_visitors,page_views,product_views,product_clicks,impressions,searches,zero_result_searches,bag_adds,outbound_shoppers,high_intent_clicks,raw_outbound_clicks,bounce_rate,estimated_value,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${fromDay}&day=lte.${toDay}&order=day.asc`, 1000, 5000, fresh ? { noStore: true } : {});
     return {
       available: true,
       snapshots: rows.map((row) => ({ day: row.day, visitors: row.visitors, recordedVisitors: row.recorded_visitors, sessions: row.sessions, engagedSessions: row.engaged_sessions ?? 0, outboundClicks: row.outbound_clicks, intentValue: Number(row.intent_value), engagedVisitors: row.engaged_visitors ?? 0, pageViews: row.page_views ?? 0, productViews: row.product_views ?? 0, productClicks: row.product_clicks ?? 0, impressions: row.impressions ?? 0, searches: row.searches ?? 0, zeroResultSearches: row.zero_result_searches ?? 0, bagAdds: row.bag_adds ?? 0, outboundShoppers: row.outbound_shoppers ?? 0, highIntentClicks: row.high_intent_clicks ?? 0, rawOutboundClicks: row.raw_outbound_clicks ?? 0, bounceRate: row.bounce_rate === null || row.bounce_rate === undefined ? null : Number(row.bounce_rate), estimatedValue: Number(row.estimated_value ?? 0) })),
@@ -139,12 +140,12 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
   const last = ymdToInputValue(addDaysToYmd(parseDateInput(today)!, -1));
   if (first > last) return { computed: [], available: true, remaining: 0 };
 
-  const existing = await loadDailySnapshots(timeZone, first, last);
+  const existing = await loadDailySnapshots(timeZone, first, last, true);
   if (!existing.available) return { computed: [], available: false, remaining: 0 };
   const have = new Set(existing.snapshots.map((snapshot) => snapshot.day));
   // Existing rows from the first-generation rollup have defaulted detail
   // columns. Recompute them once after the Overview rollup migration.
-  const existingRows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${first}&day=lte.${last}&order=day.asc`, 1000, 5000);
+  const existingRows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${first}&day=lte.${last}&order=day.asc`, 1000, 5000, { noStore: true });
   // Until the visitor-level tables exist, version 2 is unreachable: do not queue upgrades that could never finish
   // (they would use up every run and keep newly completed days from being stored).
   const targetVersion = (await visitorDayTablesReady()) ? ROLLUP_VERSION : 1;
