@@ -1,4 +1,4 @@
-﻿// @ts-nocheck -- run with `npm test` (Node's built-in runner).
+// @ts-nocheck -- run with `npm test` (Node's built-in runner).
 // Checks that analytics_range_summary (SQL) returns the same numbers as buildWindowStats over the raw rows.
 // Needs @electric-sql/pglite; set PGLITE_PATH to a folder that has it installed, otherwise the test is skipped.
 import test from "node:test";
@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { buildVisitorDayRows } from "../lib/analytics-visitor-day.ts";
 import { buildWindowStats } from "../lib/analytics-metrics.ts";
-import { analyzeAudience } from "../lib/analytics-audience.ts";
+import { analyzeAudience, buildAnalyticsTrend } from "../lib/analytics-audience.ts";
 import { mapSummary } from "../lib/analytics-range-map.ts";
 
 const TZ = "America/New_York";
@@ -46,7 +46,7 @@ function makeData(seed) {
       if (rand() < 0.2) push("add_to_cart", { product_slug: `p-${id}-${day}` });
       if (rand() < 0.25) {
         // product slug is unique per visitor and day, so cross-day repeat-product dedupe never differs.
-        clicks.push({ anonymous_user_id: id, session_id: session, created_at: new Date(t).toISOString(), excluded: false, brand_slug: ["acme", "nine", "oak"][Math.floor(rand() * 3)], product_slug: `p-${id}-${day}`, product_price: 30 + Math.floor(rand() * 60), destination_url: "https://x.test/p", source_component: "product_page" });
+        clicks.push({ anonymous_user_id: id, session_id: session, created_at: new Date(t).toISOString(), excluded: false, brand_slug: ["acme", "nine", "oak"][Math.floor(rand() * 3)], product_slug: rand() < 0.3 ? null : `p-${id}-${day}`, product_price: 30 + Math.floor(rand() * 60), destination_url: "https://x.test/p", source_component: "product_page" });
         t += 30_000;
       }
     }
@@ -108,6 +108,43 @@ test("SQL range summary matches buildWindowStats over raw rows", { skip: !pglite
     }
   }
 
+  // Last day passed as live rows (p_extra / p_extra_dim) instead of stored rows must give identical results,
+  // and the day-by-day trend and top lists must match the raw-row builders too.
+  {
+    const { days, events, clicks } = makeData(99);
+    await pg.exec("truncate analytics_visitor_day, analytics_visitor_day_dim");
+    let extra = [];
+    let extraDim = [];
+    for (const day of days) {
+      const { rows, dims } = buildVisitorDayRows(day, TZ, events.filter((e) => dayOf(e.created_at) === day), clicks.filter((c) => dayOf(c.created_at) === day));
+      if (day === days[days.length - 1]) { extra = rows; extraDim = dims; continue; }
+      for (const r of rows) {
+        const cols = Object.keys(r);
+        await pg.query(`insert into analytics_visitor_day (${cols.join(",")}) values (${cols.map((_, i) => `$${i + 1}`).join(",")})`, cols.map((c) => r[c]));
+      }
+      for (const d of dims) await pg.query("insert into analytics_visitor_day_dim (tz,day,visitor_id,kind,key,n) values ($1,$2,$3,$4,$5,$6)", [d.tz, d.day, d.visitor_id, d.kind, d.key, d.n]);
+    }
+    const res = await pg.query("select public.analytics_range_summary($1,'2026-11-02'::date,'2026-11-05'::date,$2::jsonb,$3::jsonb) as s", [TZ, JSON.stringify(extra), JSON.stringify(extraDim)]);
+    const expected = buildWindowStats(events, clicks);
+    const audience = analyzeAudience(events, clicks);
+    const skeleton = buildAnalyticsTrend([], [], { startMs: Date.parse("2026-11-02T05:00:00Z"), endMs: Date.parse("2026-11-07T05:00:00Z"), hourly: false }, new Set(), TZ);
+    const got = mapSummary(res.rows[0].s, skeleton);
+    assert.equal(got.stats.visitors, expected.visitors, "extra: visitors");
+    assert.equal(got.stats.sessions, expected.sessions, "extra: sessions");
+    assert.deepEqual(got.stats.handoffs, expected.handoffs, "extra: handoffs");
+    assert.equal(got.stats.bounceRate, expected.bounceRate, "extra: bounce");
+    const rawTrend = buildAnalyticsTrend(events, clicks, { startMs: Date.parse("2026-11-02T05:00:00Z"), endMs: Date.parse("2026-11-07T05:00:00Z"), hourly: false }, audience.likelyHumanIds, TZ);
+    assert.equal(got.trend.length, rawTrend.length);
+    for (let i = 0; i < rawTrend.length; i += 1) {
+      for (const k of ["key", "visitors", "recordedVisitors", "sessions", "outboundClicks"]) assert.equal(got.trend[i][k], rawTrend[i][k], `trend ${i} ${k}`);
+      assert.ok(Math.abs(got.trend[i].intentValue - rawTrend[i].intentValue) < 0.01, `trend ${i} intent`);
+    }
+    const humanClicks = clicks.filter((c) => audience.likelyHumanIds.has(c.anonymous_user_id));
+    const brandCounts = {};
+    for (const c of humanClicks) brandCounts[c.brand_slug] = (brandCounts[c.brand_slug] ?? 0) + 1;
+    const wantBrands = Object.entries(brandCounts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([label, count]) => ({ label, count }));
+    assert.deepEqual(got.topBrands, wantBrands.slice(0, 6), "top brands");
+  }
   // A visitor active on several days is counted once, so a 5-day unique count is below the sum of daily counts.
   const day5 = await pg.query("select public.analytics_range_summary($1,'2026-11-02'::date,'2026-11-06'::date) as s", [TZ]);
   const sumDaily = (await pg.query("select count(*)::int as n from analytics_visitor_day")).rows[0].n;

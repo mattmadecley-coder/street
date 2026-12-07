@@ -1,4 +1,5 @@
 import { hasSupabaseCatalog, supabaseRest } from "@/lib/supabase-rest";
+import { LIGHT_EVENT_TYPES } from "@/lib/analytics-event-types";
 import type { OutboundClickRow, SiteEventRow } from "@/lib/analytics";
 import { MEANINGFUL_EVENTS, isImpossibleDevice, isSocial } from "@/lib/analytics-audience";
 import { ENGAGEMENT_EVENTS, dedupeHandoffs, type Handoff } from "@/lib/analytics-metrics";
@@ -199,7 +200,10 @@ async function writeChunks(table: string, conflict: string, items: unknown[]) {
  */
 export async function storeVisitorDay(day: string, tz: string, events: SiteEventRow[], clicks: OutboundClickRow[]): Promise<{ visitors: number }> {
   if (!hasSupabaseCatalog()) return { visitors: 0 };
-  const { rows, dims } = buildVisitorDayRows(day, tz, events, clicks);
+  // Same event types the live "today" read uses (getAnalyticsRowsLight), so a day looks the same whether it
+  // was stored overnight or computed live, and matches what the dashboard counted before roll-ups.
+  const lightTypes = new Set<string>(LIGHT_EVENT_TYPES);
+  const { rows, dims } = buildVisitorDayRows(day, tz, events.filter((event) => lightTypes.has(event.event_type)), clicks);
   const where = `tz=eq.${encodeURIComponent(tz)}&day=eq.${day}`;
   await supabaseRest(`analytics_visitor_day_dim?${where}`, { method: "DELETE", prefer: "return=minimal" });
   await supabaseRest(`analytics_visitor_day?${where}`, { method: "DELETE", prefer: "return=minimal" });

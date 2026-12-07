@@ -1,3 +1,4 @@
+import { LIGHT_EVENT_TYPES } from "@/lib/analytics-event-types";
 import { ANALYTICS_CACHE_TAG, ANALYTICS_REVALIDATE_SECONDS, hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import { cache } from "react";
 
@@ -168,21 +169,7 @@ const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,pro
 // the query materially reduces the number of rows that have to cross the
 // REST boundary while preserving the audience, headline, trend, and intent
 // calculations those screens display.
-const LIGHT_EVENT_TYPES = [
-  "page_view",
-  "search",
-  "search_click",
-  "filter_applied",
-  "sort_changed",
-  "product_impression",
-  "product_click",
-  "product_view",
-  "add_to_cart",
-  "add_to_cart_blocked",
-  "share_product",
-  "save_product",
-  "cart_checkout_click",
-];
+
 const LIGHT_EVENT_TYPE_FILTER = `&event_type=in.(${LIGHT_EVENT_TYPES.join(",")})`;
 
 async function recentRows<T>(table: string, select: string, limit: number, since?: string, brandSlug?: string, extraFilter = "", restOptions: { noStore?: boolean; tags?: string[]; revalidateSeconds?: number } = {}, until?: string): Promise<T[]> {

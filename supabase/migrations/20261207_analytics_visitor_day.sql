@@ -192,3 +192,6 @@ $$;
 
 revoke all on function public.analytics_range_summary(text, date, date, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.analytics_range_summary(text, date, date, jsonb, jsonb) to service_role;
+
+-- Tell PostgREST about the new function and tables without a restart.
+notify pgrst, 'reload schema';
