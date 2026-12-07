@@ -10,7 +10,7 @@ import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECONDS, createSessionToken, sessi
 import { accountsStatus, createSession, findUserByEmail, normalizeEmail, revokeSession, updateUser } from "@/lib/admin-users";
 import { hashPassword, verifyPassword } from "@/lib/admin-passwords";
 import { verifyTotp } from "@/lib/admin-totp";
-import { requiresTwoFactor } from "@/lib/admin-permissions";
+import { requiresTwoFactor, twoStepEnabled } from "@/lib/admin-permissions";
 import { getPrincipal, actorOf } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
 import { safeAdminPath } from "@/lib/safe-redirect";
@@ -85,7 +85,7 @@ export async function login(formData: FormData) {
     return back("invalid", next, { email });
   }
 
-  if (user.totp_enabled && user.totp_secret) {
+  if (twoStepEnabled() && user.totp_enabled && user.totp_secret) {
     if (!code.trim()) return back("code-needed", next, { email });
     const step = verifyTotp(user.totp_secret, code, Date.now(), user.totp_last_step);
     if (step === null) {

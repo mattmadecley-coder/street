@@ -46,7 +46,15 @@ export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }
 
-/** Roles that must use two-step sign-in: anyone who can change the team, settings or send email. */
+/**
+ * Two-step sign-in (6-digit authenticator code) is switched OFF unless ADMIN_TWO_STEP=on is set in the app
+ * environment. Saved authenticator setups are kept, so turning it back on needs no re-enrolment.
+ */
+export function twoStepEnabled(): boolean {
+  return process.env.ADMIN_TWO_STEP === "on";
+}
+
+/** Roles that must use two-step sign-in when it is switched on: anyone who can change the team, settings or send email. */
 export function requiresTwoFactor(role: Role): boolean {
-  return role === "owner" || role === "admin";
+  return twoStepEnabled() && (role === "owner" || role === "admin");
 }

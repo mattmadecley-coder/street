@@ -89,7 +89,13 @@ test("permissions: analyst is read-only, editor cannot delete, only owner manage
 });
 
 test("two-factor is required exactly for owner and admin; role validation", () => {
+  // Two-step sign-in is off unless ADMIN_TWO_STEP=on; when on, owners and admins must use it.
+  const before = process.env.ADMIN_TWO_STEP;
+  delete process.env.ADMIN_TWO_STEP;
+  assert.deepEqual(ROLES.filter(requiresTwoFactor), [], "off by default: nobody is forced to set it up");
+  process.env.ADMIN_TWO_STEP = "on";
   assert.deepEqual(ROLES.filter(requiresTwoFactor), ["owner", "admin"]);
+  if (before === undefined) delete process.env.ADMIN_TWO_STEP; else process.env.ADMIN_TWO_STEP = before;
   assert.equal(isRole("owner"), true);
   assert.equal(isRole("root"), false);
   assert.equal(isRole(undefined), false);
