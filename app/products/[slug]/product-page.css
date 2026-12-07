@@ -62,3 +62,9 @@
   .mobile-purchase-bar a { display: grid; place-items: center; min-height: 46px; max-width: 190px; padding: 0 15px; background: #101010; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
   .product-recommendations { padding-top: 28px; padding-bottom: 70px; }
 }
+
+.product-delivery { margin: 14px 0 0; padding: 12px 14px; border: 1px solid rgba(16,16,16,.14); border-radius: 10px; }
+.product-delivery-preorder { border-color: rgba(16,16,16,.4); background: rgba(16,16,16,.03); }
+.product-delivery-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.product-delivery-note { margin: 4px 0 0; font-size: 14px; line-height: 1.4; }
+.product-delivery-fine { margin: 6px 0 0; color: rgba(16,16,16,.58); font-size: 11px; line-height: 1.45; }

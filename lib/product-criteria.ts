@@ -1,3 +1,4 @@
+import { brandPriceBound } from "@/lib/pricing";
 import { isStreetGroup } from "@/lib/street-taxonomy";
 
 /**
@@ -82,8 +83,8 @@ export function criteriaToParams(criteria: ProductCriteria, nowMs: number = Date
   if (criteria.category) params.push(["street_category", `eq.${criteria.category}`]);
   if (criteria.type) params.push(["street_type", `eq.${criteria.type}`]);
   if (criteria.tags?.length) params.push(["street_tags", `cs.{${criteria.tags.map(quote).join(",")}}`]);
-  if (criteria.minPrice !== undefined) params.push(["price", `gte.${criteria.minPrice}`]);
-  if (criteria.maxPrice !== undefined) params.push(["price", `lte.${criteria.maxPrice}`]);
+  if (criteria.minPrice !== undefined) params.push(["price", `gte.${brandPriceBound(criteria.minPrice, "min")}`]);
+  if (criteria.maxPrice !== undefined) params.push(["price", `lte.${brandPriceBound(criteria.maxPrice, "max")}`]);
   if (criteria.stock) params.push(["stock_status", `eq.${criteria.stock}`]);
   if (criteria.addedWithinDays) params.push(["created_at", `gte.${new Date(nowMs - criteria.addedWithinDays * 86_400_000).toISOString()}`]);
   return params;

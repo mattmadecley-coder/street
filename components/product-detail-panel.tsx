@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import type { ProductVariantSummary } from "@/lib/catalog";
+import type { FulfillmentInfo } from "@/lib/fulfillment";
 import { useProductVariantFocus } from "@/components/product-variant-context";
 import { VariantPicker } from "@/components/variant-picker";
 import { ProductPurchaseActions } from "@/components/product-purchase-actions";
 import { useSaved } from "@/components/saved-context";
 
-export function ProductDetailPanel({ product, recentlyAdded, sourceMessage }: { product: { id: string; slug: string; title: string; brandName: string; brandSlug: string; price: number; compareAtPrice?: number; primaryImage: string; sourceUrl: string; stockStatus: "in_stock" | "sold_out"; isPreorder: boolean; variantCount: number; variants: ProductVariantSummary[]; colors: string[]; sizes: string[]; description: string; category: string; streetCategory?: string; tags: string[]; lastSyncedAt: string }; recentlyAdded: boolean; sourceMessage: string }) {
+export function ProductDetailPanel({ product, recentlyAdded, sourceMessage }: { product: { id: string; slug: string; title: string; brandName: string; brandSlug: string; price: number; compareAtPrice?: number; primaryImage: string; sourceUrl: string; stockStatus: "in_stock" | "sold_out"; isPreorder: boolean; variantCount: number; variants: ProductVariantSummary[]; colors: string[]; sizes: string[]; description: string; category: string; streetCategory?: string; tags: string[]; lastSyncedAt: string; fulfillment?: FulfillmentInfo }; recentlyAdded: boolean; sourceMessage: string }) {
   const { selectedVariant } = useProductVariantFocus();
   const { isSaved, toggle } = useSaved();
   const price = selectedVariant?.price ?? product.price;
@@ -38,6 +39,7 @@ export function ProductDetailPanel({ product, recentlyAdded, sourceMessage }: { 
     <h1>{product.title}</h1>
     <div className="product-price-row"><p className="price product-live-price">${price.toFixed(2)}</p>{product.compareAtPrice && product.compareAtPrice > price ? <p className="product-compare-price">${product.compareAtPrice.toFixed(2)}</p> : null}</div>
     <div className="product-status-row"><span className={`status${available ? "" : " product-status-sold"}`}>{available ? "In stock" : "Sold out"}{product.isPreorder ? " · Pre-order" : ""}</span>{recentlyAdded ? <span className="status product-status-new">Just added</span> : null}</div>
+    <DeliveryInfo info={product.fulfillment} brandName={product.brandName} available={available} />
     <VariantPicker variants={product.variants} colors={product.colors} sizes={product.sizes} />
     <ProductPurchaseActions product={product} />
     <p className="product-checkout-note">Purchases are currently completed securely on {product.brandName}’s website.</p>
@@ -50,4 +52,16 @@ export function ProductDetailPanel({ product, recentlyAdded, sourceMessage }: { 
     </div>
     <div className="mobile-purchase-bar"><div><span>{selectedVariant?.label || product.brandName}</span><strong>${price.toFixed(2)}</strong></div><a href={`/api/out?to=${encodeURIComponent(product.sourceUrl)}&brand=${encodeURIComponent(product.brandSlug)}&product=${encodeURIComponent(product.slug)}&source=product_mobile_bar`} target="_blank" rel="noreferrer" aria-label={`Buy ${product.title} now`}>Buy Now</a></div>
   </aside>;
+}
+
+/** What the shopper is told about when it will ship. Claims only what the brand's own text supports. */
+function DeliveryInfo({ info, brandName, available }: { info?: FulfillmentInfo; brandName: string; available: boolean }) {
+  if (!available) return null;
+  const heading = info?.type === "preorder" ? "Pre-order" : info?.type === "made_to_order" ? "Made to order" : "Shipping";
+  const line = info?.note ?? "Shipping time not confirmed — check " + brandName + "’s site for the latest estimate.";
+  return <div className={`product-delivery${info?.type === "preorder" || info?.type === "made_to_order" ? " product-delivery-preorder" : ""}`}>
+    <p className="product-delivery-title">{heading}</p>
+    <p className="product-delivery-note">{line}</p>
+    {info?.type === "preorder" ? <p className="product-delivery-fine">Pre-orders ship after the brand’s production run, so your order may arrive later than in-stock items.</p> : null}
+  </div>;
 }

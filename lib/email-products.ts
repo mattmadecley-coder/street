@@ -1,3 +1,4 @@
+import { applyMarkup } from "@/lib/pricing";
 import { hasSupabaseCatalog, supabaseRest } from "@/lib/supabase-rest";
 import { criteriaToParams, paramsToQuery, type ProductCriteria } from "@/lib/product-criteria";
 import type { EmailBlock, ProductCard, ProductsOrder } from "@/lib/email-blocks";
@@ -19,7 +20,7 @@ export async function findProductCards(criteria: ProductCriteria, count: number,
   return kept.slice(0, count).map((row) => ({
     title: row.title,
     brandName: row.brands?.name ?? "",
-    price: Number(row.price),
+    price: applyMarkup(Number(row.price)),
     imageUrl: row.primary_image_url ?? "",
     url: `${siteUrl()}/products/${row.brands?.slug ?? "brand"}--${row.handle}`,
   }));

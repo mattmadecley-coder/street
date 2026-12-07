@@ -1,3 +1,5 @@
+import { applyMarkup, brandPriceBound } from "@/lib/pricing";
+import { extractFulfillment } from "@/lib/fulfillment";
 import type { StreetProduct } from "@/lib/catalog";
 import {
   balanceProductsByBrand,
@@ -128,7 +130,7 @@ export function normalizeCatalogSort(value?: string): CatalogSort {
 const number = (value: string | number | null | undefined) => Number(value ?? 0);
 
 function toVariantSummary(row: VariantRow) {
-  return { externalId: row.external_id, title: row.title ?? "", price: number(row.price), compareAtPrice: row.compare_at_price == null ? undefined : number(row.compare_at_price), available: Boolean(row.available), option1: row.option1 ?? undefined, option2: row.option2 ?? undefined, option3: row.option3 ?? undefined, imageUrl: row.image_url ?? undefined };
+  return { externalId: row.external_id, title: row.title ?? "", price: applyMarkup(number(row.price)), compareAtPrice: row.compare_at_price == null ? undefined : applyMarkup(number(row.compare_at_price)), brandPrice: number(row.price), brandCompareAtPrice: row.compare_at_price == null ? undefined : number(row.compare_at_price), available: Boolean(row.available), option1: row.option1 ?? undefined, option2: row.option2 ?? undefined, option3: row.option3 ?? undefined, imageUrl: row.image_url ?? undefined };
 }
 
 function toStreetProduct(row: ProductRow): StreetProduct {
@@ -143,8 +145,10 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
-    price: number(row.price),
-    compareAtPrice: row.compare_at_price === null ? undefined : number(row.compare_at_price),
+    price: applyMarkup(number(row.price)),
+    compareAtPrice: row.compare_at_price === null ? undefined : applyMarkup(number(row.compare_at_price)),
+    brandPrice: number(row.price),
+    brandCompareAtPrice: row.compare_at_price === null ? undefined : number(row.compare_at_price),
     stockStatus: row.stock_status,
     isPreorder: row.is_preorder,
     primaryImage: row.primary_image_url ?? images[0] ?? "",
@@ -161,6 +165,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     streetDetail: row.street_detail ?? undefined,
     variantCount: variants.length,
     variants: variants.map(toVariantSummary),
+    fulfillment: extractFulfillment({ title: row.title, tags: row.tags ?? [], description: row.description, variantAvailability: variants.map((variant) => Boolean(variant.available)) }),
   };
 }
 
@@ -207,8 +212,8 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   if (filters.color) params.set("colors", arrayContains(filters.color));
   if (filters.size) params.set("sizes", arrayContains(filters.size));
   if (filters.availability !== "all") params.set("stock_status", "eq.in_stock");
-  if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("price", `gte.${filters.min}`);
-  if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("price", `lte.${filters.max}`);
+  if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("price", `gte.${brandPriceBound(filters.min, "min")}`);
+  if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("price", `lte.${brandPriceBound(filters.max, "max")}`);
 
   return `products?${params.toString()}`;
 }
@@ -244,8 +249,8 @@ async function searchProductsRanked(tsQuery: string, filters: CatalogPageFilters
         p_color: filters.color ?? null,
         p_size: filters.size ?? null,
         p_in_stock_only: filters.availability !== "all",
-        p_min: typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0 ? filters.min : null,
-        p_max: typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0 ? filters.max : null,
+        p_min: typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0 ? brandPriceBound(filters.min, "min") : null,
+        p_max: typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0 ? brandPriceBound(filters.max, "max") : null,
         p_limit: CANDIDATE_SCAN_CAP,
       },
     });

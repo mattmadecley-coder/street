@@ -55,6 +55,7 @@ export default function CartPage() {
       ) : (
         <div className="cart-layout">
           <section className="cart-items">
+            {process.env.NEXT_PUBLIC_STREET_CHECKOUT === "1" ? <Link href="/checkout" className="cta cart-empty-cta"><span>Checkout on Street</span><span>→</span></Link> : null}
             {groups.map((group) => (
               <section className="cart-brand-group" key={group.brandSlug}>
                 <div className="cart-brand-head"><Link href={`/brands/${group.brandSlug}`}>{group.brandName}</Link><span>${group.subtotal.toFixed(2)}</span></div>

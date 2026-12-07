@@ -32,7 +32,7 @@ test("criteria: query parameters cover the live catalog and every rule", () => {
   assert.deepEqual(get("is_hidden"), ["eq.false"]);
   assert.deepEqual(get("title"), ["ilike.*zip*", "ilike.*hoodie*"]);
   assert.deepEqual(get("brands.slug"), ['in.("a","b")']);
-  assert.deepEqual(get("price"), ["gte.10", "lte.80"]);
+  assert.deepEqual(get("price"), ["gte.8.33", "lte.66.67"]);
   assert.deepEqual(get("stock_status"), ["eq.in_stock"]);
   assert.deepEqual(get("street_tags"), ['cs.{"Vintage"}']);
   assert.equal(get("created_at")[0], `gte.${new Date(NOW - 14 * 86_400_000).toISOString()}`);

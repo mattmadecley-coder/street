@@ -2,6 +2,8 @@ import { STREET_BRANDS } from "@/lib/brands";
 import { getStoredCatalog } from "@/lib/catalog-store";
 import { getStoredProduct } from "@/lib/catalog-page";
 import { importBrandCatalog, type ImportedProduct } from "@/lib/source-import";
+import { applyMarkup, applyMarkupOptional } from "@/lib/pricing";
+import type { FulfillmentInfo } from "@/lib/fulfillment";
 
 // A single purchasable option (a Shopify variant) under a product - usually
 // a color/size combination. Every read path populates variantCount; the
@@ -11,8 +13,12 @@ import { importBrandCatalog, type ImportedProduct } from "@/lib/source-import";
 export type ProductVariantSummary = {
   externalId: string;
   title: string;
+  // Street price (brand price + markup, lib/pricing.ts). This is what shoppers see and pay.
   price: number;
   compareAtPrice?: number;
+  // The brand's own price, untouched. Used for purchasing and margin; never shown to shoppers.
+  brandPrice?: number;
+  brandCompareAtPrice?: number;
   available: boolean;
   option1?: string;
   option2?: string;
@@ -32,8 +38,12 @@ export type StreetProduct = {
   title: string;
   description: string;
   sourceUrl: string;
+  // Street price (brand price + markup, lib/pricing.ts). This is what shoppers see and pay.
   price: number;
   compareAtPrice?: number;
+  // The brand's own price, untouched. Used for purchasing and margin; never shown to shoppers.
+  brandPrice?: number;
+  brandCompareAtPrice?: number;
   stockStatus: "in_stock" | "sold_out";
   isPreorder: boolean;
   primaryImage: string;
@@ -58,6 +68,9 @@ export type StreetProduct = {
   // has on the brand's own store. Always populated; used for the "N
   // options" badge on product cards.
   variantCount: number;
+  // Pre-order / shipping-time info worked out from the brand's public text (lib/fulfillment.ts). Only set
+  // by the product-detail read path; undefined everywhere else.
+  fulfillment?: FulfillmentInfo;
   // Per-variant detail (title, price, availability). Only populated by read
   // paths that need it - see the comment on ProductVariantSummary.
   variants?: ProductVariantSummary[];
@@ -75,8 +88,10 @@ function toStreetProduct(brandSlug: string, brandName: string, product: Imported
     title: product.title,
     description: product.description,
     sourceUrl: product.sourceUrl,
-    price: product.price,
-    compareAtPrice: product.compareAtPrice,
+    price: applyMarkup(product.price),
+    compareAtPrice: applyMarkupOptional(product.compareAtPrice),
+    brandPrice: product.price,
+    brandCompareAtPrice: product.compareAtPrice,
     stockStatus: product.stockStatus,
     isPreorder: product.isPreorder,
     primaryImage: product.images[0] ?? "",
@@ -90,8 +105,10 @@ function toStreetProduct(brandSlug: string, brandName: string, product: Imported
     variants: product.variants.map((variant) => ({
       externalId: variant.externalId,
       title: variant.title,
-      price: variant.price,
-      compareAtPrice: variant.compareAtPrice,
+      price: applyMarkup(variant.price),
+      compareAtPrice: applyMarkupOptional(variant.compareAtPrice),
+      brandPrice: variant.price,
+      brandCompareAtPrice: variant.compareAtPrice,
       available: variant.available,
       option1: variant.option1,
       option2: variant.option2,

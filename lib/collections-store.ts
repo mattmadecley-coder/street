@@ -1,3 +1,4 @@
+import { applyMarkup } from "@/lib/pricing";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import type { StreetProduct } from "@/lib/catalog";
 
@@ -45,8 +46,10 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
-    price: number(row.price),
-    compareAtPrice: row.compare_at_price != null ? number(row.compare_at_price) : undefined,
+    price: applyMarkup(number(row.price)),
+    compareAtPrice: row.compare_at_price != null ? applyMarkup(number(row.compare_at_price)) : undefined,
+    brandPrice: number(row.price),
+    brandCompareAtPrice: row.compare_at_price != null ? number(row.compare_at_price) : undefined,
     stockStatus: row.stock_status,
     isPreorder: row.is_preorder,
     primaryImage: row.primary_image_url ?? images[0] ?? "",
