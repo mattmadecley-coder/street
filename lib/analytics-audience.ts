@@ -2,7 +2,7 @@ import type { OutboundClickRow, SiteEventRow } from "@/lib/analytics";
 import { easternYmdOf, zonedMidnightToUtcMs, addDaysToYmd } from "@/lib/date-range";
 
 const EASTERN_TIME_ZONE = "America/New_York";
-const MEANINGFUL_EVENTS = new Set([
+export const MEANINGFUL_EVENTS = new Set([
   "search",
   "search_click",
   "filter_applied",
@@ -20,7 +20,7 @@ function timestamp(value: string) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function isSocial(event: SiteEventRow) {
+export function isSocial(event: SiteEventRow) {
   const landing = `${event.landing_path ?? ""} ${event.path ?? ""}`.toLowerCase();
   const referrer = (event.referrer ?? "").toLowerCase();
   const source = (event.utm_source ?? "").toLowerCase();
@@ -29,7 +29,7 @@ function isSocial(event: SiteEventRow) {
     || ["ig", "instagram", "facebook", "fb"].includes(source);
 }
 
-function isImpossibleDevice(event: SiteEventRow) {
+export function isImpossibleDevice(event: SiteEventRow) {
   const width = Number(event.screen_width ?? 0);
   const os = (event.operating_system ?? "").toLowerCase();
   const device = (event.device_type ?? "").toLowerCase();

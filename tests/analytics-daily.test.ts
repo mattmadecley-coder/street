@@ -1,4 +1,4 @@
-// @ts-nocheck -- run with `npm test` (Node's built-in runner).
+﻿// @ts-nocheck -- run with `npm test` (Node's built-in runner).
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import * as db from "./fakes/supabase-rest.ts";
@@ -66,6 +66,8 @@ function seedEvents() {
 test("roll-up job: stores completed days only, oldest first, and respects the per-run limit", async () => {
   seedEvents();
   db.__table("analytics_daily");
+  db.__table("analytics_visitor_day");
+  db.__table("analytics_visitor_day_dim");
   const earliest = Date.parse("2026-10-10T15:00:00Z");
   const first = await computeMissingSnapshots(TZ, NOW, 2, earliest);
   assert.deepEqual(first.computed, ["2026-10-10", "2026-10-11"]);
@@ -77,6 +79,10 @@ test("roll-up job: stores completed days only, oldest first, and respects the pe
   assert.deepEqual(third.computed, [], "nothing left; today is never stored");
   const rows = db.__rows("analytics_daily");
   assert.equal(rows.length, 3);
+  assert.ok(rows.every((row) => row.rollup_version === 2), "visitor-level rows stored, so days are marked version 2");
+  const visitorRows = db.__rows("analytics_visitor_day");
+  assert.deepEqual(visitorRows.filter((row) => row.day === "2026-10-10").map((row) => row.visitor_id), ["v1"]);
+  assert.equal(visitorRows.find((row) => row.visitor_id === "v1").product_views, 1);
   assert.equal(rows.find((row) => row.day === "2026-10-10").outbound_clicks, 1);
   assert.equal(rows.find((row) => row.day === "2026-10-12").visitors, 0, "a quiet day is stored as zeros");
   const loaded = await loadDailySnapshots(TZ, "2026-10-10", "2026-10-12");
@@ -94,4 +100,18 @@ test("roll-up job: reports 'not available' instead of failing when the table is 
 test("roll-up job: no tracked events means nothing to do", async () => {
   db.__table("analytics_daily");
   assert.deepEqual((await computeMissingSnapshots(TZ, NOW, 5, null)).computed, []);
+});
+
+test("roll-up job: day totals still save when the visitor-level tables are not deployed, and the day is upgraded later", async () => {
+  seedEvents();
+  db.__table("analytics_daily");
+  const earliest = Date.parse("2026-10-10T15:00:00Z");
+  const first = await computeMissingSnapshots(TZ, NOW, 5, earliest);
+  assert.deepEqual(first.computed, ["2026-10-10", "2026-10-11", "2026-10-12"]);
+  assert.ok(db.__rows("analytics_daily").every((row) => row.rollup_version === 1));
+  db.__table("analytics_visitor_day");
+  db.__table("analytics_visitor_day_dim");
+  const second = await computeMissingSnapshots(TZ, NOW, 5, earliest);
+  assert.deepEqual(second.computed, ["2026-10-10", "2026-10-11", "2026-10-12"]);
+  assert.ok(db.__rows("analytics_daily").every((row) => row.rollup_version === 2));
 });

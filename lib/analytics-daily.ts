@@ -1,3 +1,4 @@
+import { storeVisitorDay } from "@/lib/analytics-visitor-day";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import { isMissingTableError } from "@/lib/admin-state";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
@@ -144,7 +145,7 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
   // Existing rows from the first-generation rollup have defaulted detail
   // columns. Recompute them once after the Overview rollup migration.
   const existingRows = await supabaseRestAll<Row[]>(`analytics_daily?select=day,rollup_version&tz=eq.${encodeURIComponent(timeZone)}&day=gte.${first}&day=lte.${last}&order=day.asc`, 1000, 5000);
-  const needsUpgrade = new Set(existingRows.filter((row) => (row.rollup_version ?? 0) < 1).map((row) => row.day));
+  const needsUpgrade = new Set(existingRows.filter((row) => (row.rollup_version ?? 0) < ROLLUP_VERSION).map((row) => row.day));
   const missing: string[] = [];
   const historicMissing: string[] = [];
   const upgrades: string[] = [];
@@ -165,9 +166,18 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
     const { events, clicks } = await dayRows(window);
     const snapshot = snapshotFromRows(day, events, clicks, timeZone);
     if (!snapshot) continue;
+    // Visitor-level rows feed the multi-day range summaries. If those tables are not deployed yet, keep the
+    // day at version 1 so it is upgraded once they are, and never fail the existing daily snapshot.
+    let visitorLevelStored = false;
+    try {
+      await storeVisitorDay(day, timeZone, events, clicks);
+      visitorLevelStored = true;
+    } catch (error) {
+      console.warn(`Street visitor-day roll-up not stored for ${day}`, error instanceof Error ? error.message : error);
+    }
     await supabaseRest("analytics_daily?on_conflict=tz,day", {
       method: "POST",
-      body: { tz: timeZone, day, visitors: snapshot.visitors, recorded_visitors: snapshot.recordedVisitors, sessions: snapshot.sessions, engaged_sessions: snapshot.engagedSessions, outbound_clicks: snapshot.outboundClicks, intent_value: snapshot.intentValue, engaged_visitors: snapshot.engagedVisitors, page_views: snapshot.pageViews, product_views: snapshot.productViews, product_clicks: snapshot.productClicks, impressions: snapshot.impressions, searches: snapshot.searches, zero_result_searches: snapshot.zeroResultSearches, bag_adds: snapshot.bagAdds, outbound_shoppers: snapshot.outboundShoppers, high_intent_clicks: snapshot.highIntentClicks, raw_outbound_clicks: snapshot.rawOutboundClicks, bounce_rate: snapshot.bounceRate, estimated_value: snapshot.estimatedValue, rollup_version: 1, computed_at: new Date(nowMs).toISOString() },
+      body: { tz: timeZone, day, visitors: snapshot.visitors, recorded_visitors: snapshot.recordedVisitors, sessions: snapshot.sessions, engaged_sessions: snapshot.engagedSessions, outbound_clicks: snapshot.outboundClicks, intent_value: snapshot.intentValue, engaged_visitors: snapshot.engagedVisitors, page_views: snapshot.pageViews, product_views: snapshot.productViews, product_clicks: snapshot.productClicks, impressions: snapshot.impressions, searches: snapshot.searches, zero_result_searches: snapshot.zeroResultSearches, bag_adds: snapshot.bagAdds, outbound_shoppers: snapshot.outboundShoppers, high_intent_clicks: snapshot.highIntentClicks, raw_outbound_clicks: snapshot.rawOutboundClicks, bounce_rate: snapshot.bounceRate, estimated_value: snapshot.estimatedValue, rollup_version: visitorLevelStored ? ROLLUP_VERSION : 1, computed_at: new Date(nowMs).toISOString() },
       prefer: "resolution=merge-duplicates,return=minimal",
     });
     computed.push(day);
@@ -176,4 +186,6 @@ export async function computeMissingSnapshots(timeZone: string, nowMs: number, m
 }
 
 export const DAILY_BACKFILL_PER_RUN = 20;
+/** 1 = day totals only; 2 = day totals plus per-visitor rows used by analytics_range_summary. */
+export const ROLLUP_VERSION = 2;
 export { DAY_MS };

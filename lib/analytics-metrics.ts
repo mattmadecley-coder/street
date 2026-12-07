@@ -51,9 +51,9 @@ export type WindowStats = {
   intentValue: number;
 };
 
-type Handoff = { key: string; at: number; kind: "brand" | "product" | "checkout"; visitor: string | null };
+export type Handoff = { key: string; at: number; kind: "brand" | "product" | "checkout"; visitor: string | null };
 
-const ENGAGEMENT_EVENTS = new Set([
+export const ENGAGEMENT_EVENTS = new Set([
   "search", "search_click", "filter_applied", "sort_changed", "product_click", "product_view",
   "add_to_cart", "add_to_cart_blocked", "share_product", "save_product", "cart_checkout_click",
 ]);

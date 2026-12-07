@@ -3,6 +3,7 @@ import { cacheFriendlySinceMs } from "@/lib/date-range";
 import { getAnalyticsRowsLight, getEarliestEventMs, type OutboundClickRow, type SiteEventRow } from "@/lib/analytics";
 import { analyzeAudience, buildAnalyticsTrend, type AnalyticsTrendPoint } from "@/lib/analytics-audience";
 import { buildWindowStats, inWindow, type WindowStats } from "@/lib/analytics-metrics";
+import { loadRangeRollup } from "@/lib/analytics-range";
 
 export type RankedRow = { label: string; count: number };
 
@@ -28,11 +29,41 @@ function rank(values: Array<string | null | undefined>, limit = 6): RankedRow[] 
 }
 
 /**
+ * Multi-day ranges are answered from the per-visitor daily roll-up (see analytics-range.ts): a handful of
+ * small queries instead of loading every raw event. Returns null to fall back to the raw-event path when the
+ * roll-up cannot answer exactly. An in-progress range with a comparison is left on the raw path because its
+ * comparison window is cut to the same elapsed time, which whole-day roll-ups cannot reproduce.
+ */
+async function loadRangeSnapshotFromRollup(range: DateRange): Promise<RangeSnapshot | null> {
+  if (range.hourly || range.startDateInput === range.endDateInput) return null;
+  if (range.compare && range.inProgress) return null;
+  const [current, compare, earliestEventMs] = await Promise.all([
+    loadRangeRollup(range),
+    range.compare ? loadRangeRollup({ ...range, startMs: range.compare.startMs, endMs: range.compare.endMs, startDateInput: range.compare.startDateInput, endDateInput: range.compare.endDateInput }) : Promise.resolve(null),
+    getEarliestEventMs(),
+  ]);
+  if (!current || (range.compare && !compare)) return null;
+  return {
+    range,
+    current: current.stats,
+    compare: compare ? compare.stats : null,
+    trend: current.trend,
+    topBrands: current.topBrands,
+    topSearches: current.topSearches,
+    zeroResultSearches: current.zeroResultSearches,
+    truncated: current.todayTruncated,
+    earliestEventMs,
+  };
+}
+
+/**
  * Loads one fetch covering the selected range and its comparison window, then
  * computes identical metrics for both. Every range-aware page builds on this
  * (or on the same buildWindowStats) so their numbers agree.
  */
 export async function loadRangeSnapshot(range: DateRange): Promise<RangeSnapshot> {
+  const fromRollup = await loadRangeSnapshotFromRollup(range);
+  if (fromRollup) return fromRollup;
   const fetchFrom = Math.min(range.startMs, range.compare?.startMs ?? range.startMs);
   const [{ events, clicks, truncated }, earliestEventMs] = await Promise.all([
     getAnalyticsRowsLight(new Date(cacheFriendlySinceMs(fetchFrom)).toISOString()),
