@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { hashPassword, verifyPassword, passwordProblem, generateTemporaryPassword } from "../lib/admin-passwords.ts";
 import { base32Decode, base32Encode, totpCode, verifyTotp, generateTotpSecret, otpauthUrl } from "../lib/admin-totp.ts";
-import { can, isRole, requiresTwoFactor, ROLES, PERMISSIONS } from "../lib/admin-permissions.ts";
+import { can, isRole, requiresTwoFactor, twoStepEnabled, ROLES, PERMISSIONS } from "../lib/admin-permissions.ts";
 import { createSessionToken, verifySessionToken, sessionSigningSecret } from "../lib/admin-session-token.ts";
 
 test("passwords: hash then verify; wrong, empty and malformed hashes fail", async () => {
@@ -89,10 +89,20 @@ test("permissions: analyst is read-only, editor cannot delete, only owner manage
 });
 
 test("two-factor is required exactly for owner and admin; role validation", () => {
-  // Two-step sign-in is off unless ADMIN_TWO_STEP=on; when on, owners and admins must use it.
+  // Two-step sign-in is ON by default; only an explicit ADMIN_TWO_STEP=off switches it off.
   const before = process.env.ADMIN_TWO_STEP;
   delete process.env.ADMIN_TWO_STEP;
-  assert.deepEqual(ROLES.filter(requiresTwoFactor), [], "off by default: nobody is forced to set it up");
+  assert.equal(twoStepEnabled(), true, "on when the variable is not set");
+  assert.deepEqual(ROLES.filter(requiresTwoFactor), ["owner", "admin"]);
+  process.env.ADMIN_TWO_STEP = "";
+  assert.equal(twoStepEnabled(), true, "an empty value does not switch it off");
+  process.env.ADMIN_TWO_STEP = "on";
+  assert.equal(twoStepEnabled(), true);
+  process.env.ADMIN_TWO_STEP = "false";
+  assert.equal(twoStepEnabled(), true, "only the exact word off switches it off");
+  process.env.ADMIN_TWO_STEP = "off";
+  assert.equal(twoStepEnabled(), false);
+  assert.deepEqual(ROLES.filter(requiresTwoFactor), [], "explicitly off: nobody is forced to set it up");
   process.env.ADMIN_TWO_STEP = "on";
   assert.deepEqual(ROLES.filter(requiresTwoFactor), ["owner", "admin"]);
   if (before === undefined) delete process.env.ADMIN_TWO_STEP; else process.env.ADMIN_TWO_STEP = before;

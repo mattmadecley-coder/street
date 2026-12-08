@@ -47,11 +47,11 @@ export function isRole(value: unknown): value is Role {
 }
 
 /**
- * Two-step sign-in (6-digit authenticator code) is switched OFF unless ADMIN_TWO_STEP=on is set in the app
- * environment. Saved authenticator setups are kept, so turning it back on needs no re-enrolment.
+ * Two-step sign-in (6-digit authenticator code) is ON by default. It is only switched off when
+ * ADMIN_TWO_STEP=off is set explicitly in the app environment; any other value (or none) keeps it on.
  */
 export function twoStepEnabled(): boolean {
-  return process.env.ADMIN_TWO_STEP === "on";
+  return process.env.ADMIN_TWO_STEP !== "off";
 }
 
 /** Roles that must use two-step sign-in when it is switched on: anyone who can change the team, settings or send email. */
