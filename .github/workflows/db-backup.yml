@@ -1,35 +1,32 @@
 name: Street DB backup
 
-# Nightly pg_dump on the VPS, pulled off the box onto this workflow's own
-# storage (a GitHub Actions artifact). The VPS keeps its own rotated copies
-# too (scripts/db-backup.sh), so this is a second, independent location --
-# a dead VPS disk doesn't also mean no backups.
+# Nightly pg_dump on the VPS. The dump is ENCRYPTED on the VPS (scripts/db-backup.sh)
+# with a public certificate, then pulled onto this workflow's own storage as an
+# artifact. The private key is NOT in GitHub and NOT on the VPS: it lives only on
+# Matthew's PC (and his password manager). The VPS also keeps its own rotated
+# copies, so a dead VPS disk doesn't also mean no backups.
 #
 # Needs these repo secrets (Settings -> Secrets and variables -> Actions):
-#   VPS_SSH_KEY   -- the private key for root@VPS_HOST. See
-#                    PROJECT_BRIEFING.md for where the existing key lives;
-#                    paste its *contents* here (consider a separate,
-#                    narrower-scoped key for this if you'd rather not hand
-#                    CI the same key used for interactive SSH).
-#   VPS_HOST      -- e.g. 62.83.11.14
-#   VPS_SSH_USER  -- e.g. root
-# Optional repo *Variable* (Settings -> Secrets and variables -> Actions ->
-# Variables tab -- not a secret, this isn't sensitive):
-#   POSTGRES_CONTAINER -- only needed if scripts/db-backup.sh's
-#                         auto-detection picks the wrong container; see
-#                         that script for what it tries first.
-# Reuses the existing ALERT_SLACK_WEBHOOK_URL / RESEND_API_KEY /
-# ALERT_EMAIL_FROM / ALERT_EMAIL_TO secrets from uptime.yml for failure
-# alerts -- without them this still runs and still uploads the backup, it
-# just won't page anyone if a night's backup fails.
+#   VPS_SSH_KEY, VPS_HOST, VPS_SSH_USER   -- how to reach the VPS
+#   RESEND_API_KEY, ALERT_EMAIL_FROM, ALERT_EMAIL_TO -- failure alert email (required:
+#       the alert step FAILS LOUDLY if these are missing, so a silent backup can't happen)
+#   ALERT_SLACK_WEBHOOK_URL -- optional extra alert
+# Optional repo Variable POSTGRES_CONTAINER -- only if auto-detection picks the wrong one.
 #
-# Without VPS_SSH_KEY/VPS_HOST/VPS_SSH_USER set, every run of this workflow
-# fails at the SSH step -- that's expected until those secrets are added.
+# Run it by hand with "test_alert" ticked to prove the failure email really arrives.
 
 on:
   schedule:
     - cron: "15 9 * * *" # ~4:15 AM Eastern, low-traffic
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: "Force a failure to test the alert email (does not touch the database)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   backup:
@@ -37,33 +34,60 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Deliberate failure (alert test)
+        if: ${{ inputs.test_alert }}
+        run: |
+          echo "Alert test: failing on purpose." >&2
+          exit 1
+
       - name: Set up SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/vps_key
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps_key
           chmod 600 ~/.ssh/vps_key
-          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Run backup on the VPS
+      - name: Run backup on the VPS (encrypts there)
         id: backup
         env:
           POSTGRES_CONTAINER: ${{ vars.POSTGRES_CONTAINER }}
+          VPS_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
-          REMOTE_PATH=$(ssh -i ~/.ssh/vps_key -o ConnectTimeout=15 "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_HOST }}" \
-            "POSTGRES_CONTAINER='$POSTGRES_CONTAINER' bash -s" < scripts/db-backup.sh)
+          REMOTE_PATH=$(ssh -i ~/.ssh/vps_key -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+            "POSTGRES_CONTAINER='$POSTGRES_CONTAINER' bash -s" < scripts/db-backup.sh | tail -n 1)
+          case "$REMOTE_PATH" in
+            /root/backups/street-auto-*.dump.enc) ;;
+            *) echo "Unexpected backup path from the VPS: '$REMOTE_PATH'" >&2; exit 1 ;;
+          esac
           echo "remote_path=$REMOTE_PATH" >> "$GITHUB_OUTPUT"
 
-      - name: Pull the dump off the VPS
+      - name: Pull the encrypted dump off the VPS
+        env:
+          VPS_USER: ${{ secrets.VPS_SSH_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          REMOTE_PATH: ${{ steps.backup.outputs.remote_path }}
         run: |
-          scp -i ~/.ssh/vps_key -o ConnectTimeout=15 \
-            "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_HOST }}:${{ steps.backup.outputs.remote_path }}" \
-            ./street-backup.dump
+          scp -i ~/.ssh/vps_key -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST:$REMOTE_PATH" ./street-backup.dump.enc
 
-      - name: Upload as a workflow artifact (the offsite copy)
+      - name: Refuse to upload anything readable
+        run: |
+          SIZE=$(stat -c%s street-backup.dump.enc)
+          [ "$SIZE" -gt 4096 ] || { echo "Backup file too small ($SIZE bytes)" >&2; exit 1; }
+          if head -c 5 street-backup.dump.enc | grep -q PGDMP; then
+            echo "Backup is NOT encrypted -- refusing to upload it." >&2
+            exit 1
+          fi
+          openssl cms -cmsout -inform DER -in street-backup.dump.enc -print >/dev/null
+
+      - name: Upload the encrypted file as a workflow artifact (the offsite copy)
         uses: actions/upload-artifact@v4
         with:
-          name: street-db-backup-${{ github.run_id }}
-          path: street-backup.dump
+          name: street-db-backup-enc-${{ github.run_id }}
+          path: street-backup.dump.enc
           retention-days: 35
 
       - name: Clean up local key
@@ -72,19 +96,26 @@ jobs:
 
       - name: Alert on failure
         if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_EMAIL_FROM: ${{ secrets.ALERT_EMAIL_FROM }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ALERT_SLACK_WEBHOOK_URL: ${{ secrets.ALERT_SLACK_WEBHOOK_URL }}
         run: |
-          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          MSG="Street DB backup failed -- ${RUN_URL}"
-
-          if [ -n "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" ]; then
-            curl -sS -X POST -H "Content-Type: application/json" \
-              -d "$(jq -n --arg text "$MSG" '{text: $text}')" \
-              "${{ secrets.ALERT_SLACK_WEBHOOK_URL }}" || true
+          MSG="Street DB backup FAILED -- $RUN_URL"
+          SENT=0
+          if [ -n "$ALERT_SLACK_WEBHOOK_URL" ]; then
+            curl -fsS -X POST -H "Content-Type: application/json" \
+              -d "$(jq -n --arg text "$MSG" '{text: $text}')" "$ALERT_SLACK_WEBHOOK_URL" && SENT=1 || true
           fi
-
-          if [ -n "${{ secrets.RESEND_API_KEY }}" ] && [ -n "${{ secrets.ALERT_EMAIL_FROM }}" ] && [ -n "${{ secrets.ALERT_EMAIL_TO }}" ]; then
-            curl -sS -X POST "https://api.resend.com/emails" \
-              -H "Authorization: Bearer ${{ secrets.RESEND_API_KEY }}" \
+          if [ -n "$RESEND_API_KEY" ] && [ -n "$ALERT_EMAIL_FROM" ] && [ -n "$ALERT_EMAIL_TO" ]; then
+            curl -fsS -X POST "https://api.resend.com/emails" \
+              -H "Authorization: Bearer $RESEND_API_KEY" \
               -H "Content-Type: application/json" \
-              -d "$(jq -n --arg from "${{ secrets.ALERT_EMAIL_FROM }}" --arg to "${{ secrets.ALERT_EMAIL_TO }}" --arg subject "Street DB backup failed" --arg text "$MSG" '{from: $from, to: [$to], subject: $subject, text: $text}')" || true
+              -d "$(jq -n --arg from "$ALERT_EMAIL_FROM" --arg to "$ALERT_EMAIL_TO" --arg subject "Street DB backup FAILED" --arg text "$MSG" '{from: $from, to: [$to], subject: $subject, text: $text}')" && SENT=1 || true
+          fi
+          if [ "$SENT" -ne 1 ]; then
+            echo "::error::The backup failed AND no alert could be sent. Fix the alert secrets (RESEND_API_KEY, ALERT_EMAIL_FROM, ALERT_EMAIL_TO)."
+            exit 1
           fi
