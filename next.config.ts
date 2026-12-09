@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
+import { SECURITY_HEADERS } from "./lib/security-headers";
 
 const nextConfig: NextConfig = {
+  // Do not advertise the framework (audit A2).
+  poweredByHeader: false,
   // Standalone output: Docker runtime only needs the traced node_modules subset,
   // not the full install. Required for the Coolify/VPS deployment.
   output: "standalone",
@@ -26,6 +29,9 @@ const nextConfig: NextConfig = {
     // one guarantee that actually matters (no plain-http image fetches)
     // without re-introducing that failure mode.
     remotePatterns: [{ protocol: "https", hostname: "**" }],
+  },
+  async headers() {
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
   async redirects() {
     // These two brands used to have dedicated static pages before brands

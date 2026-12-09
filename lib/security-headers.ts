@@ -1,0 +1,61 @@
+/**
+ * Security response headers for every route (audit item A2).
+ *
+ * The Content-Security-Policy is REPORT-ONLY on purpose: browsers log what it
+ * would have blocked in the console but block nothing, so it cannot break a
+ * page. It is deliberately honest about its limit: Next.js hydrates with inline
+ * scripts, and a nonce-based policy would force every page to render per
+ * request, which would defeat the CDN caching the public pages rely on. So
+ * script-src allows 'unsafe-inline' for now. The policy still locks down
+ * everything else (plugins, base tag, form targets, framing, connections).
+ *
+ * Third-party origins, from an inventory of the source and the live site:
+ *  - static.cloudflareinsights.com (script) and cloudflareinsights.com
+ *    (connect): Cloudflare Web Analytics, injected by Cloudflare at the edge.
+ *  - Images may come from any https host (brand storefronts, imgproxy), which
+ *    matches next.config remotePatterns.
+ */
+
+export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
+  "default-src 'self'",
+  // 'unsafe-inline' is required by Next.js inline hydration scripts (see above).
+  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://cloudflareinsights.com",
+  // The admin previews email HTML in same-origin srcdoc iframes.
+  "frame-src 'self' about:",
+  "media-src 'self' https:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
+
+/**
+ * Permissions-Policy turns off powerful features the site never uses. It does
+ * NOT list clipboard-write or web-share: product pages and Fit Wars use
+ * navigator.share and navigator.clipboard.
+ */
+export const PERMISSIONS_POLICY = [
+  "camera=()",
+  "microphone=()",
+  "geolocation=()",
+  "payment=()",
+  "usb=()",
+  "bluetooth=()",
+  "serial=()",
+].join(", ");
+
+export type HeaderEntry = { key: string; value: string };
+
+export const SECURITY_HEADERS: HeaderEntry[] = [
+  // 180 days, no includeSubDomains and no preload: easy to back out of.
+  { key: "Strict-Transport-Security", value: "max-age=15552000" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: PERMISSIONS_POLICY },
+  { key: "Content-Security-Policy-Report-Only", value: CONTENT_SECURITY_POLICY_REPORT_ONLY },
+];
