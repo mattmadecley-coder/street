@@ -21,5 +21,13 @@ export async function resolve(specifier, context, nextResolve) {
       }
     }
   }
+  // Relative imports without a file extension (as next.config.ts must write them: TypeScript
+  // and Next resolve them, Node's ESM resolver does not) fall back to a .ts or .tsx sibling.
+  if ((specifier.startsWith("./") || specifier.startsWith("../")) && !path.extname(specifier) && context.parentURL?.startsWith("file:")) {
+    const base = path.resolve(path.dirname(fileURLToPath(context.parentURL)), specifier);
+    for (const candidate of [`${base}.ts`, `${base}.tsx`]) {
+      if (existsSync(candidate) && statSync(candidate).isFile()) return nextResolve(pathToFileURL(candidate).href, context);
+    }
+  }
   return nextResolve(specifier, context);
 }
