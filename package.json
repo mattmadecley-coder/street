@@ -10,13 +10,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@next/third-parties": "^16.3.6",
+    "@next/third-parties": "^16.5.1",
     "@upstash/qstash": "^2.11.3",
-    "next": "^16.2.10",
+    "next": "^16.5.1",
     "qrcode": "^1.5.4",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "sharp": "0.35.4"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "22.10.1",
