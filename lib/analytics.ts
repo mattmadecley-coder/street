@@ -1,4 +1,5 @@
 import { LIGHT_EVENT_TYPES } from "@/lib/analytics-event-types";
+import { BASE_EVENT_SELECT, mergeTabRows, TAB_DETAIL_TYPES, type AnalyticsTabKey } from "@/lib/analytics-tab-rows";
 import { ANALYTICS_CACHE_TAG, ANALYTICS_REVALIDATE_SECONDS, hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import { cache } from "react";
 
@@ -163,6 +164,7 @@ function safeAnalyticsLimit(limit: number) {
 // projection separate avoids moving large metadata/path payloads on every
 // date-range click while the detailed Analytics tabs retain the full rows.
 const LIGHT_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,price,path,referrer,source_component,device_type,browser,operating_system,screen_width,landing_path,utm_source,metadata,created_at";
+const FULL_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,street_group,street_category,price,path,referrer,source_component,position,device_type,browser,operating_system,screen_width,language,timezone,landing_path,utm_source,utm_medium,utm_campaign,metadata,created_at";
 const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,referrer,utm_source,created_at";
 // Home and Compare do not need technical telemetry, impressions, or the
 // detailed metadata used by the drill-down tabs. Keeping this allow-list in
@@ -304,6 +306,35 @@ export const getAnalyticsRowsLight = cache(async (sinceIso: string): Promise<{ e
   const events = [...liveEvents, ...historyEvents].slice(0, ANALYTICS_ROW_CAP);
   const clicks = [...liveClicks, ...historyClicks].slice(0, ANALYTICS_ROW_CAP);
   return { events, clicks, truncated: events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP };
+});
+
+/**
+ * Rows for one drill-down tab (audit C1). Reads the tab's detail event types
+ * with every column and all other types with only the base columns, then
+ * merges them (see lib/analytics-tab-rows.ts). Same events as getAnalyticsRows,
+ * far fewer bytes, and the tab's own types are no longer crowded out by noise.
+ */
+export const getAnalyticsRowsForTab = cache(async (sinceIso: string, tab: Exclude<AnalyticsTabKey, "overview">): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean; failed?: boolean }> => {
+  if (!hasSupabaseCatalog()) return { events: [], clicks: [], truncated: false };
+  const startedAt = Date.now();
+  const detailTypes = TAB_DETAIL_TYPES[tab];
+  const cached = { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS };
+  const baseFilter = detailTypes.length ? `&event_type=not.in.(${detailTypes.join(",")})` : "";
+  try {
+    const [base, detail, clickResult] = await Promise.all([
+      recentRows<SiteEventRow>("site_events", BASE_EVENT_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, baseFilter, cached),
+      detailTypes.length ? recentRows<SiteEventRow>("site_events", FULL_EVENT_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, `&event_type=in.(${detailTypes.join(",")})`, cached) : Promise.resolve([] as SiteEventRow[]),
+      readOutboundClicks(ANALYTICS_ROW_CAP, sinceIso),
+    ]);
+    const merged = mergeTabRows(base, detail, ANALYTICS_ROW_CAP);
+    const truncated = merged.truncated || clickResult.rows.length >= ANALYTICS_ROW_CAP;
+    const durationMs = Date.now() - startedAt;
+    if (durationMs >= 1000 || truncated) console.info("Street analytics tab loader", { tab, durationMs, sinceIso, baseRows: base.length, detailRows: detail.length, clickRows: clickResult.rows.length, truncated });
+    return { events: merged.events, clicks: clickResult.rows, truncated, failed: clickResult.failed };
+  } catch (error) {
+    console.error("Street analytics tab read failed", error);
+    return { events: [], clicks: [], truncated: false, failed: true };
+  }
 });
 
 let earliestCache: { at: number; value: number | null } | null = null;
