@@ -1,4 +1,5 @@
 import { STREET_BRANDS, type StreetBrand } from "@/lib/brands";
+import { chunkIds, largeRemovalMessage, planRemovals } from "@/lib/catalog-sync-plan";
 import { STREET_TAXONOMY, categoriesForGroup } from "@/lib/street-taxonomy";
 import { fetchBrandMetadata, type BrandMetadata } from "@/lib/brand-metadata";
 import { classifyProductSecondPass, classifyProductWithAI, type ProductClassification } from "@/lib/ai-product-classifier";
@@ -396,7 +397,7 @@ function databaseProduct(brandId: string, product: ImportedProduct) {
   return { brand_id: brandId, external_id: product.externalId, handle: product.handle, title: product.title, description: product.description, source_url: product.sourceUrl, price: product.price, compare_at_price: product.compareAtPrice ?? null, stock_status: product.stockStatus, is_preorder: product.isPreorder, category: product.category, tags: product.tags, colors: product.colors, sizes: product.sizes, primary_image_url: product.images[0] ?? null, is_active: true, last_synced_at: new Date().toISOString() };
 }
 
-type ExistingProductRow = { id: string; external_id: string; handle: string; price: string | number; compare_at_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_preorder: boolean; title: string; category: string; tags: string[]; colors: string[]; sizes: string[] };
+type ExistingProductRow = { id: string; is_active: boolean; external_id: string; handle: string; price: string | number; compare_at_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_preorder: boolean; title: string; category: string; tags: string[]; colors: string[]; sizes: string[] };
 
 /** Same page-looping shape as supabaseRestAll, but noStore — for reads that feed a same-run diff/write decision and can't risk a cached snapshot. */
 async function fetchAllNoStore<T>(path: string, pageSize = 500): Promise<T[]> {
@@ -437,14 +438,14 @@ function importedSignature(p: ImportedProduct) {
  * both the QStash-dispatched daily sync (app/api/qstash/sync-brand, one
  * call per brand) and the admin "sync now" / new-brand-wizard import step.
  */
-export async function syncSingleBrand(brand: StreetBrand): Promise<CatalogSyncResult> {
+export async function syncSingleBrand(brand: StreetBrand, options?: { approveLargeRemoval?: boolean }): Promise<CatalogSyncResult> {
   const brandRow = await upsertBrand(brand);
   const runRows = await supabaseRest<SyncRunRow[]>("catalog_sync_runs", { method: "POST", body: { brand_id: brandRow.id, status: "running" } });
   const runId = runRows[0]?.id;
   try {
     const [imported, existingRows, health] = await Promise.all([
       importBrandCatalog(brand),
-      fetchAllNoStore<ExistingProductRow>(`products?select=id,external_id,handle,price,compare_at_price,stock_status,is_preorder,title,category,tags,colors,sizes&brand_id=eq.${brandRow.id}`),
+      fetchAllNoStore<ExistingProductRow>(`products?select=id,is_active,external_id,handle,price,compare_at_price,stock_status,is_preorder,title,category,tags,colors,sizes&brand_id=eq.${brandRow.id}`),
       // No automated job currently re-checks storefront health on its own
       // schedule (see app/api/cron/storefront-health), so a manual/scheduled
       // catalog sync is the one reliable place left to keep this brand's
@@ -520,10 +521,20 @@ export async function syncSingleBrand(brand: StreetBrand): Promise<CatalogSyncRe
       .filter((entry): entry is { product: ImportedProduct; existing: ExistingProductRow } => entry.existing !== undefined && !changedExternalIds.has(entry.existing.external_id));
     const unchangedIds = unchangedEntries.map((entry) => entry.existing.id);
 
-    // Deactivate everything on file for this brand first, so anything the
-    // source dropped falls out of the catalog; both branches below flip the
-    // still-current rows back on.
-    await supabaseRest(`products?brand_id=eq.${brandRow.id}`, { method: "PATCH", body: { is_active: false }, prefer: "return=minimal" });
+    // Work out up front which products on file the feed no longer contains.
+    // Nothing is deactivated before the new data is written (a crash mid-sync
+    // used to leave the whole brand hidden), and a feed that would remove a
+    // large share of the brand (a partial page, a changed layout) stops here
+    // with nothing changed unless an admin approved the removal.
+    const seenIds = new Set<string>();
+    for (const product of dedupedImported) {
+      const existing = existingByExternalId.get(product.externalId) ?? relinkTarget(product);
+      if (existing) seenIds.add(existing.id);
+    }
+    const removalPlan = planRemovals(existingRows, seenIds);
+    if (removalPlan.needsApproval && !options?.approveLargeRemoval) {
+      throw new Error(largeRemovalMessage(removalPlan, dedupedImported.length));
+    }
 
     // A brand with a large, mostly-stable catalog (200+ products) can leave
     // unchangedIds with hundreds of UUIDs -- a single `id=in.(...)` query
@@ -608,6 +619,13 @@ export async function syncSingleBrand(brand: StreetBrand): Promise<CatalogSyncRe
       const variants = changedOrNew.flatMap((product) => { const productId = ids.get(product.externalId); return productId ? product.variants.map((variant) => ({ product_id: productId, external_id: variant.externalId, title: variant.title || null, price: variant.price, compare_at_price: variant.compareAtPrice ?? null, available: variant.available, option1: variant.option1 ?? null, option2: variant.option2 ?? null, option3: variant.option3 ?? null, image_url: variant.imageUrl ?? null })) : []; });
       if (images.length) await supabaseRest("product_images", { method: "POST", body: images, prefer: "return=minimal" });
       if (variants.length) await supabaseRest("product_variants", { method: "POST", body: variants, prefer: "return=minimal" });
+    }
+
+    // Last step: take only the products the feed dropped off the site. Seen
+    // products were never deactivated, so a failure before this point leaves
+    // the brand fully live and the next sync finishes the job.
+    if (removalPlan.removeIds.length) {
+      await Promise.all(chunkIds(removalPlan.removeIds).map((chunk) => supabaseRest(`products?id=in.(${chunk.join(",")})`, { method: "PATCH", body: { is_active: false }, prefer: "return=minimal" })));
     }
 
     if (runId) await supabaseRest(`catalog_sync_runs?id=eq.${runId}`, { method: "PATCH", body: { status: "success", completed_at: new Date().toISOString(), product_count: dedupedImported.length }, prefer: "return=minimal" });

@@ -10,6 +10,9 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "@/lib/supabase-rest") {
     return nextResolve(pathToFileURL(path.join(root, "tests", "fakes", "supabase-rest.ts")).href, context);
   }
+  // Opt-in stubs for the network-facing source modules, used by the catalog sync run test only (it imports lib/catalog-store.ts?sync-stubs).
+  if (context.parentURL?.includes("?sync-stubs") && specifier === "@/lib/source-import") return nextResolve(pathToFileURL(path.join(root, "tests", "fakes", "source-import.ts")).href, context);
+  if (context.parentURL?.includes("?sync-stubs") && specifier === "@/lib/storefront-health") return nextResolve(pathToFileURL(path.join(root, "tests", "fakes", "storefront-health.ts")).href, context);
   // Next ships CommonJS entry points without file extensions, which Node's ESM resolver will not guess.
   if (["next/server", "next/headers", "next/cache", "next/navigation"].includes(specifier)) return nextResolve(`${specifier}.js`, context);
   if (specifier.startsWith("@/")) {

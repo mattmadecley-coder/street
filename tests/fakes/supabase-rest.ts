@@ -48,6 +48,9 @@ function missing(name: string): never {
 }
 
 const DEFAULTS: Record<string, () => Row> = {
+  brands: () => ({ id: randomUUID() }),
+  products: () => ({ id: randomUUID(), is_hidden: false }),
+  catalog_sync_runs: () => ({ id: randomUUID(), started_at: new Date().toISOString() }),
   admin_users: () => ({ id: randomUUID(), must_change_password: false, name: "", totp_secret: null, totp_enabled: false, totp_last_step: null, is_active: true, last_login_at: null, created_by: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
   admin_sessions: () => ({ id: randomUUID(), created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), revoked_at: null, ip: null, user_agent: null }),
   audit_log: () => ({ id: ++identity, at: new Date().toISOString(), target_type: null, target_id: null, summary: "", details: {} }),

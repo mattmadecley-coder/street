@@ -9,6 +9,7 @@ import { ScrollMemory } from "@/components/admin/scroll-memory";
 import { getBrandDirectory, getBrandSyncStatuses, getBrandClassificationProgress, type StreetBrandProfile, type BrandSyncStatus } from "@/lib/catalog-store";
 import { getRecentCatalogDiagnostics, type BrandSyncDiagnostic } from "@/lib/recent-catalog-diagnostics";
 import { LogoInvertPreview } from "@/components/admin/logo-invert-preview";
+import { LARGE_REMOVAL_ERROR_PREFIX } from "@/lib/catalog-sync-plan";
 import { updateBrand, syncBrandNow, findLogoForBrand, approveFoundLogo, saveBrandMeta } from "./actions";
 import { loadBrandMeta, PERMISSION_OPTIONS, EMPTY_META, type BrandMeta } from "@/lib/brand-meta";
 import { BRAND_FILTERS, filterBrands, isBrandFilter, type BrandFilter } from "@/lib/brand-filters";
@@ -177,6 +178,13 @@ function BrandRow({ brand, status, pending, progress, diagnostic, logoCandidate,
             <SubmitButton pendingText="Syncing…" className={styles.buttonSecondary}>Sync now ({brand.productCount} pieces on file{status?.lastProductCount != null ? `, ${status.lastProductCount} last import` : ""})</SubmitButton>
             <PendingStatus label="Pulling the latest catalog from the brand's store — this can take up to a minute" />
           </form>
+          {status?.lastError?.startsWith(LARGE_REMOVAL_ERROR_PREFIX) ? (
+            <form action={syncBrandNow}>
+              <input type="hidden" name="slug" value={brand.slug} />
+              <input type="hidden" name="approveLargeRemoval" value="yes" />
+              <SubmitButton pendingText="Syncing…" className={styles.buttonSecondary}>Approve the large removal and sync</SubmitButton>
+            </form>
+          ) : null}
         </div>
         {pending > 0 ? (
           <div className="u-mb-16">
