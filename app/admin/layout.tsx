@@ -24,10 +24,14 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       user={principal ? { name: principal.name, email: principal.email, role: principal.role, kind: principal.kind } : null}
       initialTheme={initialTheme}
       initialCollapsed={initialCollapsed}
+      // Only for a signed-in admin: building the bell runs the whole alert check, which must not happen for
+      // every visitor of the signed-out login page (it made /admin/login take 15 to 25 s to finish loading).
       bell={
-        <Suspense fallback={<AlertsBellPlaceholder />}>
-          <AlertsBell />
-        </Suspense>
+        principal ? (
+          <Suspense fallback={<AlertsBellPlaceholder />}>
+            <AlertsBell />
+          </Suspense>
+        ) : null
       }
     >
       {children}
