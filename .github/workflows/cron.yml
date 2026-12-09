@@ -17,6 +17,10 @@ on:
         type: choice
         options: [catalog, storefront-health, classify, brand-reports, alerts, daily, email-send, frequent]
 
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
 jobs:
   run-cron:
     runs-on: ubuntu-latest

@@ -34,4 +34,10 @@ async function handler(request: Request) {
   return NextResponse.json(result, { status: result.ok ? 200 : 502 });
 }
 
-export const POST = verifySignatureAppRouter(handler);
+// The verifier reads the QStash signing keys when it is created, so it is created
+// per request, not when the module loads. Otherwise `next build` crashes on any
+// machine without the keys (CI, a fresh checkout). Behavior at request time is the
+// same: the same verifier wraps the same handler.
+export async function POST(request: Request) {
+  return verifySignatureAppRouter(handler)(request);
+}
