@@ -68,7 +68,7 @@ export async function getRecentCatalogDiagnostics(): Promise<RecentCatalogDiagno
     const dayCutoff = Date.now() - 24 * 60 * 60_000;
     const productsSince = new Date(Math.min(dayCutoff, ...(runStarts.length ? runStarts : [dayCutoff]))).toISOString();
     const products = await supabaseRestAll<ProductCreatedRow[]>(
-      `products?select=brand_id,created_at&is_active=eq.true&created_at=gte.${encodeURIComponent(productsSince)}&order=created_at.desc`,
+      `products?select=brand_id,created_at&is_active=eq.true&created_at=gte.${encodeURIComponent(productsSince)}&order=created_at.desc,id.desc`,
     );
 
     const productTimesByBrand = new Map<string, number[]>();

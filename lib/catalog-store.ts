@@ -242,7 +242,7 @@ export async function getHomepageCategoryShowcase(limit = 8): Promise<CategorySh
   if (!hasSupabaseCatalog()) return [];
   try {
     const rows = await supabaseRestAll<Array<{ street_group: string | null; street_category: string | null; primary_image_url: string | null }>>(
-      "products?select=street_group,street_category,primary_image_url&is_active=eq.true&is_hidden=eq.false&street_group=not.is.null&street_category=not.is.null&street_category=neq.&order=last_synced_at.desc"
+      "products?select=street_group,street_category,primary_image_url&is_active=eq.true&is_hidden=eq.false&street_group=not.is.null&street_category=not.is.null&street_category=neq.&order=last_synced_at.desc,id.desc"
     );
     const byKey = new Map<string, CategoryShowcaseItem>();
     for (const row of rows) {

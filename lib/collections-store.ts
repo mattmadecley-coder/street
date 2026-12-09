@@ -169,7 +169,7 @@ export async function getActiveCollectionsForHomepage(): Promise<Array<{ slug: s
     if (!collections.length) return [];
 
     const links = await supabaseRestAll<Array<{ collection_id: string; product_id: string; sort_order: number }>>(
-      "collection_products?select=collection_id,product_id,sort_order&order=sort_order.asc"
+      "collection_products?select=collection_id,product_id,sort_order&order=sort_order.asc,collection_id.asc,product_id.asc"
     );
     const productIds = [...new Set(links.map((link) => link.product_id))];
     if (!productIds.length) return [];

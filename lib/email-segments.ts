@@ -65,7 +65,7 @@ const CONTACT_COLUMNS = "id,email,status,phone,tags,created_at,emails_sent,open_
 /** Loads contacts (capped) so segments can be counted and previewed. Returns how many exist in total. */
 export async function loadContactsForSegments(maxRows = 50000, restOptions: { noStore?: boolean; revalidateSeconds?: number } = { noStore: true }): Promise<{ contacts: SegmentContactRow[]; truncated: boolean }> {
   if (!hasSupabaseCatalog()) return { contacts: [], truncated: false };
-  const rows = await supabaseRestAll<SegmentContactRow[]>(`email_contacts?select=${CONTACT_COLUMNS}&order=created_at.desc`, 1000, maxRows, restOptions);
+  const rows = await supabaseRestAll<SegmentContactRow[]>(`email_contacts?select=${CONTACT_COLUMNS}&order=created_at.desc,id.desc`, 1000, maxRows, restOptions);
   return { contacts: rows, truncated: rows.length >= maxRows };
 }
 
