@@ -42,15 +42,15 @@ function sinceFilter(since: string) {
 
 export async function getSearchDaily(since: string): Promise<SearchDailyRow[]> {
   if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<SearchDailyRow[]>(`analytics_search_daily?select=*&${sinceFilter(since)}&order=day.desc`, 500);
+  return supabaseRestAll<SearchDailyRow[]>(`analytics_search_daily?select=day,query,searches,zero_result_searches,total_results,search_clicks,outbound_clicks,outbound_sessions&${sinceFilter(since)}&order=day.desc`, 500);
 }
 
 export async function getCampaignDaily(since: string): Promise<CampaignDailyRow[]> {
   if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<CampaignDailyRow[]>(`analytics_campaign_daily?select=*&${sinceFilter(since)}&order=day.desc`, 500);
+  return supabaseRestAll<CampaignDailyRow[]>(`analytics_campaign_daily?select=day,utm_source,utm_medium,utm_campaign,utm_content,visitors,sessions,page_views,product_views,searches,outbound_clicks,outbound_sessions&${sinceFilter(since)}&order=day.desc`, 500);
 }
 
 export async function getPositionDaily(since: string): Promise<PositionDailyRow[]> {
   if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<PositionDailyRow[]>(`analytics_position_daily?select=*&${sinceFilter(since)}&order=day.desc`, 500);
+  return supabaseRestAll<PositionDailyRow[]>(`analytics_position_daily?select=day,source_component,position,impressions,product_clicks,impression_sessions,click_sessions&${sinceFilter(since)}&order=day.desc`, 500);
 }
