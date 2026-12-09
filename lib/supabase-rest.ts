@@ -105,7 +105,7 @@ export async function supabaseRest<T>(path: string, options: RestOptions = {}): 
   return data as T;
 }
 
-export async function supabaseRestPage<T>(path: string, range: { from: number; to: number }, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[] } = {}): Promise<{ data: T[]; total: number }> {
+export async function supabaseRestPage<T>(path: string, range: { from: number; to: number }, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[]; /** Ask for the exact total (default). A count scans every matching row, so pages that do not need it pass false. */ count?: boolean } = {}): Promise<{ data: T[]; total: number }> {
   const config = getConfig();
   if (!config) throw new Error("Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");
 
@@ -118,7 +118,7 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
     : { next: { revalidate: revalidateSeconds, tags: restOptions.tags ?? [CATALOG_CACHE_TAG] } };
 
   const response = await fetch(`${config.url}${config.restPath ? `/${config.restPath}` : ""}/${path}`, {
-    headers: headers(config, options, true),
+    headers: headers(config, options, restOptions.count !== false),
     ...cacheInit,
   });
 
@@ -161,7 +161,9 @@ export async function supabaseRestAll<T>(path: string, pageSize = 500, maxItems?
   const pages: ArrayItem<T>[][] = new Array(remainingRanges.length);
   for (let i = 0; i < remainingRanges.length; i += MAX_CONCURRENT_PAGES) {
     const batch = remainingRanges.slice(i, i + MAX_CONCURRENT_PAGES);
-    const batchResults = await Promise.all(batch.map((range) => supabaseRestPage<ArrayItem<T>>(path, range, restOptions)));
+    // Only the first page needs the exact total (it sizes the loop above); counting again on every
+    // later page repeated a full scan of the matching rows for nothing (audit B1).
+    const batchResults = await Promise.all(batch.map((range) => supabaseRestPage<ArrayItem<T>>(path, range, { ...restOptions, count: false })));
     for (let j = 0; j < batchResults.length; j++) pages[i + j] = batchResults[j].data;
   }
   for (const page of pages) all = all.concat(page);
