@@ -96,6 +96,11 @@ function select(rows: Row[], params: ReadonlyArray<readonly [string, string]>) {
   let out = rows;
   for (const [key, spec] of params) {
     if (["select", "order", "limit", "on_conflict"].includes(key)) continue;
+    if (key === "or") {
+      const parts = spec.replace(/^\(|\)$/g, "").split(",");
+      out = out.filter((row) => parts.some((part) => { const dot = part.indexOf("."); return matchesFilter(row[part.slice(0, dot)], part.slice(dot + 1)); }));
+      continue;
+    }
     out = out.filter((row) => matchesFilter(row[key], spec));
   }
   const order = params.find(([key]) => key === "order")?.[1];
