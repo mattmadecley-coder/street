@@ -10,7 +10,7 @@
 // Everything is counted in SHOPPERS (distinct people), not raw clicks: one
 // person often clicks through twice (product page, then StreetBag).
 
-import { supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
+import { supabaseRest, supabaseRestAll, supabaseRestPage } from "@/lib/supabase-rest";
 
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com").replace(/\/$/, "");
 const TZ = "America/New_York";
@@ -70,8 +70,13 @@ function prettyDate(date: string, opts: Intl.DateTimeFormatOptions = { weekday: 
 
 // ---------------------------------------------------------------- stats
 
+/**
+ * Reads every matching row. A plain request is silently cut off at 1,000 rows by the API, which
+ * undercounted busy brands without any error, so this pages through the full result. The stable
+ * `id` order keeps pages from overlapping or skipping rows while new events arrive.
+ */
 async function fetchAll<T>(path: string) {
-  return supabaseRest<T[]>(path, { noStore: true });
+  return supabaseRestAll<T[]>(`${path}${path.includes("?") ? "&" : "?"}order=id.asc`, 500, undefined, { noStore: true });
 }
 
 async function countRows(path: string) {
@@ -457,10 +462,10 @@ export async function sendTestBrandReport(reportId: string): Promise<{ ok: boole
   }
 }
 
-async function brandsWithTraffic(start: string, end: string) {
+export async function brandsWithTraffic(start: string, end: string) {
   const [clicked, checkouts] = await Promise.all([
-    supabaseRest<Array<{ brand_slug: string | null }>>(`outbound_clicks?select=brand_slug&excluded=is.false&created_at=gte.${start}&created_at=lt.${end}`, { noStore: true }),
-    supabaseRest<Array<{ brand_slug: string | null }>>(`site_events?select=brand_slug&event_type=eq.cart_checkout_click&excluded=is.false&created_at=gte.${start}&created_at=lt.${end}`, { noStore: true }),
+    fetchAll<{ brand_slug: string | null }>(`outbound_clicks?select=brand_slug&excluded=is.false&created_at=gte.${start}&created_at=lt.${end}`),
+    fetchAll<{ brand_slug: string | null }>(`site_events?select=brand_slug&event_type=eq.cart_checkout_click&excluded=is.false&created_at=gte.${start}&created_at=lt.${end}`),
   ]);
   const slugs = [...new Set([...clicked, ...checkouts].map((row) => row.brand_slug).filter((slug): slug is string => Boolean(slug)))];
   if (!slugs.length) return [];
