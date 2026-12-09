@@ -180,8 +180,11 @@ async function recentRows<T>(table: string, select: string, limit: number, since
   return await supabaseRestAll<T[]>(`${table}?select=${select}${dateFilter}${untilFilter}${brandFilter}${extraFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit, restOptions);
 }
 
-export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> => {
-  if (!hasSupabaseCatalog()) return [];
+/** Rows plus whether the read failed, so callers can tell "no data" from "could not load" (audit D2). */
+export type ReadResult<T> = { rows: T[]; failed: boolean };
+
+export const readSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<ReadResult<SiteEventRow>> => {
+  if (!hasSupabaseCatalog()) return { rows: [], failed: false };
   try {
     const safeLimit = safeAnalyticsLimit(limit);
     const dateFilter = since ? `&created_at=gte.${encodeURIComponent(since)}` : "";
@@ -211,12 +214,15 @@ export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, br
     // -- which happens far more often than the 5-minute cacheFriendlySince
     // window these reads are built around, so in practice almost every
     // dashboard load was a full live 90-day pull instead of a cache hit.
-    return await supabaseRestAll<SiteEventRow[]>(`site_events?select=event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,street_group,street_category,price,path,referrer,source_component,position,device_type,browser,operating_system,screen_width,language,timezone,landing_path,utm_source,utm_medium,utm_campaign,metadata,created_at${dateFilter}${brandFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit, { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
+    const rows = await supabaseRestAll<SiteEventRow[]>(`site_events?select=event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,street_group,street_category,price,path,referrer,source_component,position,device_type,browser,operating_system,screen_width,language,timezone,landing_path,utm_source,utm_medium,utm_campaign,metadata,created_at${dateFilter}${brandFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit, { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
+    return { rows, failed: false };
   } catch (error) {
     console.error("Street analytics read failed", error);
-    return [];
+    return { rows: [], failed: true };
   }
 });
+
+export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> => (await readSiteEvents(limit, since, brandSlug)).rows);
 
 export const getRecentSiteEventsLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<SiteEventRow[]> => {
   if (!hasSupabaseCatalog()) return [];
@@ -228,8 +234,8 @@ export const getRecentSiteEventsLight = cache(async (limit = ANALYTICS_ROW_CAP, 
   }
 });
 
-export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<OutboundClickRow[]> => {
-  if (!hasSupabaseCatalog()) return [];
+export const readOutboundClicks = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<ReadResult<OutboundClickRow>> => {
+  if (!hasSupabaseCatalog()) return { rows: [], failed: false };
   try {
     const safeLimit = safeAnalyticsLimit(limit);
     const dateFilter = since ? `&created_at=gte.${encodeURIComponent(since)}` : "";
@@ -237,12 +243,15 @@ export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string
     // See getRecentSiteEvents above for why maxItems (not an embedded
     // `limit=` query param) is the right way to cap this, and for why this
     // is tagged under ANALYTICS_CACHE_TAG instead of the default catalog tag.
-    return await supabaseRestAll<OutboundClickRow[]>(`outbound_clicks?select=product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,source_component,source_path,search_query,position,referrer,utm_source,utm_medium,utm_campaign,created_at${dateFilter}${brandFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit, { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
+    const rows = await supabaseRestAll<OutboundClickRow[]>(`outbound_clicks?select=product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,source_component,source_path,search_query,position,referrer,utm_source,utm_medium,utm_campaign,created_at${dateFilter}${brandFilter}&excluded=is.false&order=created_at.desc`, 1000, safeLimit, { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
+    return { rows, failed: false };
   } catch (error) {
     console.error("Street outbound click read failed", error);
-    return [];
+    return { rows: [], failed: true };
   }
 });
+
+export const getRecentOutboundClicks = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<OutboundClickRow[]> => (await readOutboundClicks(limit, since, brandSlug)).rows);
 
 export const getRecentOutboundClicksLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<OutboundClickRow[]> => {
   if (!hasSupabaseCatalog()) return [];
@@ -255,12 +264,15 @@ export const getRecentOutboundClicksLight = cache(async (limit = ANALYTICS_ROW_C
 });
 
 /** Events and outbound clicks since a cutoff, plus whether the row cap clipped the oldest rows. */
-export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
+export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean; failed?: boolean }> => {
   const startedAt = Date.now();
-  const [events, clicks] = await Promise.all([
-    getRecentSiteEvents(ANALYTICS_ROW_CAP, sinceIso),
-    getRecentOutboundClicks(ANALYTICS_ROW_CAP, sinceIso),
+  const [eventResult, clickResult] = await Promise.all([
+    readSiteEvents(ANALYTICS_ROW_CAP, sinceIso),
+    readOutboundClicks(ANALYTICS_ROW_CAP, sinceIso),
   ]);
+  const events = eventResult.rows;
+  const clicks = clickResult.rows;
+  const failed = eventResult.failed || clickResult.failed;
   const truncated = events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP;
   const durationMs = Date.now() - startedAt;
   if (durationMs >= 1000 || truncated) {
@@ -272,7 +284,7 @@ export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events
       truncated,
     });
   }
-  return { events, clicks, truncated };
+  return { events, clicks, truncated, failed };
 });
 
 export const getAnalyticsRowsLight = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {

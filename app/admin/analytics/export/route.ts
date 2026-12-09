@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { ANALYTICS_ROW_CAP, getRecentOutboundClicks, getRecentSiteEvents, type SiteEventRow } from "@/lib/analytics";
+import { ANALYTICS_ROW_CAP, readOutboundClicks, readSiteEvents, type SiteEventRow } from "@/lib/analytics";
 import { csv, countOutboundByProduct } from "@/lib/csv-export";
 import { resolveAnalyticsRange } from "@/lib/date-range";
 import { hasPermission } from "@/lib/admin-guard";
@@ -24,7 +24,11 @@ export async function GET(request: NextRequest) {
   );
   const dataset = request.nextUrl.searchParams.get("dataset") ?? "events";
   const since = new Date(rangeInfo.startMs).toISOString();
-  const [rawEvents, rawOutbound] = await Promise.all([getRecentSiteEvents(ANALYTICS_ROW_CAP, since), getRecentOutboundClicks(ANALYTICS_ROW_CAP, since)]);
+  const [eventResult, outboundResult] = await Promise.all([readSiteEvents(ANALYTICS_ROW_CAP, since), readOutboundClicks(ANALYTICS_ROW_CAP, since)]);
+  // A failed read must not download as an empty (or partial) file that looks like "no activity" (audit D2).
+  if (eventResult.failed || outboundResult.failed) return new Response("Unable to load analytics data for this export. Nothing was exported; try again in a minute.", { status: 502, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  const rawEvents = eventResult.rows;
+  const rawOutbound = outboundResult.rows;
   const events = rawEvents.filter((event) => new Date(event.created_at).getTime() < rangeInfo.endMs);
   const outbound = rawOutbound.filter((click) => new Date(click.created_at).getTime() < rangeInfo.endMs);
 
