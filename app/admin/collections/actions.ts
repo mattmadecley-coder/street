@@ -29,7 +29,7 @@ function bump() {
 export async function createCollectionAction(formData: FormData) {
   const actor = await requirePermission("catalog.write");
   const title = String(formData.get("title") ?? "").trim();
-  if (!title) throw new Error("Title is required.");
+  if (!title) redirect("/admin/collections?error=title");
   const subtitle = String(formData.get("subtitle") ?? "").trim();
 
   const slug = await uniqueCollectionSlug(slugify(title) || `collection-${Date.now()}`);
