@@ -6,9 +6,9 @@ import { requireUser } from "@/lib/admin-guard";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminCollectionsPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
+export default async function AdminCollectionsPage({ searchParams }: { searchParams: Promise<{ deleted?: string; error?: string }> }) {
   await requireUser();
-  const { deleted } = await searchParams;
+  const { deleted, error } = await searchParams;
   const collections = await listCollections();
 
   return (
@@ -23,6 +23,7 @@ export default async function AdminCollectionsPage({ searchParams }: { searchPar
       </div>
       <div className="u-mt-24">
         <h1 className={styles.title}>Collections</h1>
+        {error === "title" ? <p className={styles.noticeError} role="alert">Enter a title for the new collection.</p> : null}
         <p className={styles.subtitle}>Hand-picked capsule or seasonal groupings of specific products. Active collections with at least one product show up as homepage shelves.</p>
       </div>
 
