@@ -1,0 +1,49 @@
+# Data dictionary
+
+Every table in `supabase/migrations/`, one line each. Columns are defined in the migration that creates the table (search the file name for the table); this page says what each table is for. All tables are reached with the service role key only.
+
+A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migrations create.
+
+## Catalog
+- `brands` independent brands: name, slug, store URL, logo, whether their catalog is synced.
+- `products` one row per product: title, price, availability, tags, category fields, classification status and model, whether it is active or hidden.
+- `product_images` photos per product, in order.
+- `product_variants` sizes, colors and stock per product.
+- `catalog_category_summaries` precomputed counts for category filters.
+- `catalog_sync_runs` one row per catalog sync run, with results.
+- `collections` hand-made and smart collections.
+- `collection_products` which products belong to which collection.
+- `homepage_feature_schedule` the featured brand scheduled for the homepage.
+- `site_settings` simple site-wide settings.
+- `classification_worker_state` the lease that stops two classifier workers running at once.
+- `brand_applications` brands that applied through the public form.
+- `brand_contacts` contact details for brands.
+- `brand_report_emails` brand performance report emails and their send state.
+
+## Analytics
+- `site_events` raw event log (page views, searches, filters, impressions).
+- `outbound_clicks` clicks out to brand stores.
+- `analytics_daily` daily rollup of events.
+- `analytics_visitor_day` and `analytics_visitor_day_dim` per-visitor daily facts and their dimensions.
+- `analytics_flagged_visitors` visitors flagged as automated traffic.
+- `analytics_bot_rules` fingerprint rules that exclude bursts of automated traffic.
+
+## Admin
+- `admin_users` admin accounts (scrypt password hashes).
+- `admin_sessions` revocable sign-in sessions.
+- `admin_login_attempts` failed sign-in counters per IP and global (the login throttle).
+- `admin_api_tokens` hashed personal access tokens for the admin MCP server.
+- `admin_state` small key-value store for admin features (for example smart collection rules and their sync stamps).
+- `audit_log` append-only record of admin actions.
+
+## Email
+- `email_contacts` people who gave an email or phone.
+- `email_contact_events` events per contact.
+- `email_popup_settings` and `email_popup_events` the signup popup and what it did.
+- `email_segments` saved audiences (rules over contacts).
+- `email_templates` reusable email layouts.
+- `email_campaigns` one-off campaigns to a segment.
+- `email_campaign_sends` one row per recipient with delivery and engagement.
+
+## Fit Wars
+- `fit_wars_campaigns`, `fit_wars_matchups`, `fit_wars_outfits`, `fit_wars_votes`, `fit_wars_sessions`, `fit_wars_events`, `fit_wars_commentaries`, `fit_wars_email_requests` the outfit-voting game and its email signups. See `docs/FIT_WARS.md`.
