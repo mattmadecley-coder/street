@@ -1,3 +1,4 @@
+import { safeFetch } from "@/lib/safe-fetch";
 const HEALTH_TIMEOUT_MS = 15_000;
 
 const HEALTH_HEADERS = {
@@ -52,10 +53,9 @@ function hasClosedLaunchMarker(html: string, visibleHtml: string) {
 export async function inspectStorefront(storeUrl: string): Promise<StorefrontHealth> {
   const base = storeUrl.replace(/\/$/, "");
   try {
-    const response = await fetch(base, {
+    const response = await safeFetch(base, {
       cache: "no-store",
       headers: HEALTH_HEADERS,
-      redirect: "follow",
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
 
