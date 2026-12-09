@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getAllProductSitemapEntries, getBrandDirectory } from "@/lib/catalog-store";
-import { PRODUCTS_PER_SITEMAP, sitemapPageCount } from "@/lib/sitemap-index";
+import { PRODUCTS_PER_SITEMAP, resolveSitemapId, sitemapPageCount } from "@/lib/sitemap-index";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
@@ -23,7 +23,8 @@ export async function generateSitemaps() {
   return Array.from({ length: pageCount }, (_, id) => ({ id }));
 }
 
-export default async function sitemap({ id = 0 }: { id?: number } = {}): Promise<MetadataRoute.Sitemap> {
+export default async function sitemap(props: { id?: Promise<string> | string | number } = {}): Promise<MetadataRoute.Sitemap> {
+  const id = await resolveSitemapId(props?.id);
   const products = await getAllProductSitemapEntries();
   const start = id * PRODUCTS_PER_SITEMAP;
   const productRoutes: MetadataRoute.Sitemap = products.slice(start, start + PRODUCTS_PER_SITEMAP).map((product) => ({

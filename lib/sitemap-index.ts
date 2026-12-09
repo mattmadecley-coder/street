@@ -9,6 +9,16 @@ export function sitemapPageCount(productCount: number): number {
   return Math.max(1, Math.ceil(productCount / PRODUCTS_PER_SITEMAP));
 }
 
+/**
+ * The number of the sitemap file being asked for. Next.js 16 hands app/sitemap.ts `{ id }` as a Promise of a
+ * string ("0", "1", ...); reading it as a plain number made every numbered file come out empty.
+ */
+export async function resolveSitemapId(raw: unknown): Promise<number> {
+  const value = await raw;
+  const id = typeof value === "number" ? value : Number(String(value ?? "0"));
+  return Number.isInteger(id) && id >= 0 ? id : 0;
+}
+
 const escapeXml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
