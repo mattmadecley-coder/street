@@ -8,6 +8,7 @@ import { getBrandDirectory, getBrandSyncStatuses } from "@/lib/catalog-store";
 import { addDaysToYmd, parseDateInput, resolveDateRange, ymdToInputValue } from "@/lib/date-range";
 import { getAdminTimeZone } from "@/lib/admin-timezone";
 import { hasSupabaseCatalog, supabaseRestPage } from "@/lib/supabase-rest";
+import { createSharedResult } from "@/lib/shared-result";
 
 
 export type { Alert };
@@ -86,7 +87,22 @@ export type AlertView = {
 };
 
 /** Alerts with the admin's thresholds applied and acknowledged/snoozed ones set aside. */
+export const ALERT_VIEW_TTL_MS = 2 * 60_000;
+// Home, the bell and the alerts page share one computed result (audit B3).
+const shared = createSharedResult<AlertView>(ALERT_VIEW_TTL_MS, () => computeAlertView(Date.now()));
+
+/** Computes alerts fresh (cron and the alerts page) and refreshes the shared result. */
 export async function loadAlertView(nowMs: number = Date.now()): Promise<AlertView> {
+  return shared.refresh(() => computeAlertView(nowMs));
+}
+
+/** The shared result while under two minutes old; if a refresh fails, the last good one (flagged stale). */
+export async function getAlertViewShared(): Promise<{ view: AlertView; asOfMs: number; stale: boolean }> {
+  const result = await shared.get();
+  return { view: result.value, asOfMs: result.asOfMs, stale: result.stale };
+}
+
+async function computeAlertView(nowMs: number): Promise<AlertView> {
   const [thresholdState, statesState] = await Promise.all([
     readAdminState<unknown>("alert_thresholds", {}),
     readAdminState<AlertStates>("alert_states", {}),
@@ -97,21 +113,19 @@ export async function loadAlertView(nowMs: number = Date.now()): Promise<AlertVi
   return { active, silenced, thresholds, statesAvailable: statesState.available, critical: active.filter((alert) => alert.severity === "critical").length };
 }
 
-let cached: { at: number; count: number; critical: number } | null = null;
-
-/** Number of alerts needing attention (acknowledged/snoozed ones excluded), memoized for 5 minutes so the bell does not re-query on every page navigation. */
-export async function getAdminAlertSummary(): Promise<{ count: number; critical: number }> {
-  if (cached && Date.now() - cached.at < 5 * 60_000) return { count: cached.count, critical: cached.critical };
+/** Number of alerts needing attention (acknowledged/snoozed ones excluded), from the same shared result Home uses. `unavailable` is true when nothing could be computed, so the bell never reads that as "0 alerts". */
+export async function getAdminAlertSummary(): Promise<{ count: number; critical: number; unavailable?: boolean }> {
   try {
-    const view = await loadAlertView();
-    cached = { at: Date.now(), count: view.active.length, critical: view.critical };
-    return { count: cached.count, critical: cached.critical };
-  } catch {
-    return { count: 0, critical: 0 };
+    const { view } = await getAlertViewShared();
+    return { count: view.active.length, critical: view.critical };
+  } catch (error) {
+    console.error("Street alert summary failed", error);
+    return { count: 0, critical: 0, unavailable: true };
   }
 }
 
 /** Forget the memoized bell count (called after an alert is acknowledged, snoozed or restored). */
 export function resetAlertSummaryCache() {
-  cached = null;
+  shared.reset();
+
 }

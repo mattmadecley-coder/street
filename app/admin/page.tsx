@@ -6,7 +6,7 @@ import { hasSupabaseCatalog, supabaseRestPage } from "@/lib/supabase-rest";
 import { getBrandSyncStatuses } from "@/lib/catalog-store";
 import { getAdminRange } from "@/lib/admin-range";
 import { loadRangeSnapshot, compareHasNoHistory, type RangeSnapshot } from "@/lib/analytics-snapshot";
-import { loadAlertView } from "@/lib/admin-alerts";
+import { getAlertViewShared } from "@/lib/admin-alerts";
 import { describeChange, describeFractionChange, lowerIsBetter } from "@/lib/analytics-change";
 import { timeZoneLabel } from "@/lib/date-range";
 import { evaluateHealth, worstLevel } from "@/lib/system-health";
@@ -40,7 +40,7 @@ function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current
 }
 
 async function AttentionPanel({ needsReview, pending, interruptedSyncs }: { needsReview: number; pending: number; interruptedSyncs: number }) {
-  const alerts = await loadAlertView().catch(() => null);
+  const alerts = await getAlertViewShared().then((shared) => shared.view).catch(() => null);
   const actionableAlerts = alerts?.active ?? [];
   const attention: Array<{ key: string; tone: "danger" | "warn" | "info"; title: string; detail?: string; href: string; action: string }> = [
     ...actionableAlerts.slice(0, 4).map((alert, index) => ({ key: `alert-${index}`, tone: alert.severity === "critical" ? ("danger" as const) : ("warn" as const), title: alert.title, detail: alert.detail, href: alert.href ?? "/admin/analytics/alerts", action: alert.action ?? "View" })),
