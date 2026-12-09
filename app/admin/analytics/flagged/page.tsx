@@ -1,6 +1,7 @@
 import styles from "@/app/admin/admin.module.css";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
+import { mapWithLimit } from "@/lib/map-with-limit";
 import { reactivateBotRuleAction, releaseBotRuleAction, setVisitorFlagAction } from "./actions";
 import { listBotRules } from "@/lib/bot-guard";
 import { requireUser } from "@/lib/admin-guard";
@@ -16,6 +17,8 @@ export const dynamic = "force-dynamic";
 // the moment N passed a few hundred. Newest-first, so the rows an admin
 // actually needs to review (recent activity) are the ones shown.
 const DETAIL_ROW_CAP = 200;
+// At most this many visitors have their 4 detail requests in flight at once.
+const DETAIL_CONCURRENCY = 8;
 
 type Flag = { anonymous_user_id: string; status: "flagged" | "allowed"; reason: string | null; auto: boolean; clicks_24h: number | null; flagged_at: string; reviewed_at: string | null };
 type Ev = { device_type: string | null; browser: string | null; operating_system: string | null; language: string | null; timezone: string | null; created_at: string };
@@ -26,23 +29,24 @@ export default async function FlaggedVisitorsPage() {
   await requireUser();
   const botRules = await listBotRules();
   const { data: flags, total: totalFlags } = await supabaseRestPage<Flag>(
-    `analytics_flagged_visitors?select=*&order=flagged_at.desc`,
+    `analytics_flagged_visitors?select=anonymous_user_id,status,reason,auto,clicks_24h,flagged_at,reviewed_at&order=flagged_at.desc`,
     { from: 0, to: DETAIL_ROW_CAP - 1 },
     { noStore: true },
   ).catch(() => ({ data: [] as Flag[], total: 0 }));
-  const rows = await Promise.all(flags.map(async (f) => {
+  let detailFailures = 0;
+  const rows = await mapWithLimit(flags, DETAIL_CONCURRENCY, async (f) => {
     const id = encodeURIComponent(f.anonymous_user_id);
     // last/first seen still need a row each, but clicks/events only need the
     // Content-Range total -- so ask for 1 row (range 0-0) and read the count
     // off the header instead of pulling (and counting) every matching row.
     const [last, first, clicksPage, eventsPage] = await Promise.all([
-      supabaseRest<Ev[]>(`site_events?select=device_type,browser,operating_system,language,timezone,created_at&anonymous_user_id=eq.${id}&order=created_at.desc&limit=1`, { noStore: true }).catch(() => [] as Ev[]),
-      supabaseRest<Ev[]>(`site_events?select=created_at&anonymous_user_id=eq.${id}&order=created_at.asc&limit=1`, { noStore: true }).catch(() => [] as Ev[]),
-      supabaseRestPage<{ id: string }>(`outbound_clicks?select=id&anonymous_user_id=eq.${id}`, { from: 0, to: 0 }, { noStore: true }).catch(() => ({ data: [], total: 0 })),
-      supabaseRestPage<{ id: string }>(`site_events?select=id&anonymous_user_id=eq.${id}`, { from: 0, to: 0 }, { noStore: true }).catch(() => ({ data: [], total: 0 })),
+      supabaseRest<Ev[]>(`site_events?select=device_type,browser,operating_system,language,timezone,created_at&anonymous_user_id=eq.${id}&order=created_at.desc&limit=1`, { noStore: true }).catch(() => { detailFailures += 1; return [] as Ev[]; }),
+      supabaseRest<Ev[]>(`site_events?select=created_at&anonymous_user_id=eq.${id}&order=created_at.asc&limit=1`, { noStore: true }).catch(() => { detailFailures += 1; return [] as Ev[]; }),
+      supabaseRestPage<{ id: string }>(`outbound_clicks?select=id&anonymous_user_id=eq.${id}`, { from: 0, to: 0 }, { noStore: true }).catch(() => { detailFailures += 1; return { data: [], total: 0 }; }),
+      supabaseRestPage<{ id: string }>(`site_events?select=id&anonymous_user_id=eq.${id}`, { from: 0, to: 0 }, { noStore: true }).catch(() => { detailFailures += 1; return { data: [], total: 0 }; }),
     ]);
     return { f, last: last[0], first: first[0], clicks: clicksPage.total, events: eventsPage.total };
-  }));
+  });
 
   return (
     <div className={styles.shell}>
@@ -54,6 +58,7 @@ export default async function FlaggedVisitorsPage() {
         you can count them again at any time.
         {totalFlags > DETAIL_ROW_CAP ? ` ${totalFlags.toLocaleString()} visitors are currently flagged; showing the most recent ${DETAIL_ROW_CAP}.` : null}
       </p>
+      {detailFailures > 0 ? <p className={styles.noticeError} role="alert">Some visitor details could not be loaded right now. Counts or dates shown as 0 or a dash may be missing, not zero.</p> : null}
       {botRules.length ? (
         <section className={styles.section}>
           <div className={styles.sectionHead}><div><h2>Automatic bot filters</h2><p className={styles.rowMeta}>When hundreds of &ldquo;visitors&rdquo; arrive at once with the same time zone and screen size, no referrer and one page each, they are crawlers using real browsers. Street spots that pattern, leaves them out of analytics, and keeps their rows so nothing is lost. Filters switch off by themselves after 30 days.</p></div></div>
