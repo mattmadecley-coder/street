@@ -1,5 +1,6 @@
 import { readAdminState, writeAdminState } from "@/lib/admin-state";
 import { hasSupabaseCatalog, supabaseRest } from "@/lib/supabase-rest";
+import { eq } from "@/lib/postgrest-filter";
 import { cleanCriteria, criteriaToParams, paramsToQuery, isEmptyCriteria, type ProductCriteria } from "@/lib/product-criteria";
 
 /**
@@ -59,13 +60,50 @@ export function diffMembership(current: string[], target: string[]): { add: stri
   return { add, remove, reordered };
 }
 
+const RULES_PREFIX = "smart_collection_rules:";
+
+/**
+ * Rules are stored one row per collection ("smart_collection_rules:<id>") so saving or syncing one collection can
+ * never overwrite another (audit D4: the old single map was read, changed and written back whole, so a long daily
+ * sync or two admins editing at once silently undid each other). The old single "smart_collection_rules" row is still
+ * read, and a per-collection row wins over it.
+ */
 export async function loadSmartRules(): Promise<{ rules: SmartRulesMap; available: boolean }> {
   const { value, available } = await readAdminState<unknown>("smart_collection_rules", {});
-  return { rules: sanitizeSmartRules(value), available };
+  const rules: SmartRulesMap = sanitizeSmartRules(value);
+  if (available) {
+    const rows = await supabaseRest<Array<{ key: string; value: unknown }>>(`admin_state?select=key,value&key=like.${RULES_PREFIX}*`, { noStore: true });
+    for (const row of rows) {
+      const id = row.key.slice(RULES_PREFIX.length);
+      Object.assign(rules, sanitizeSmartRules({ [id]: row.value }));
+    }
+  }
+  return { rules, available };
 }
 
+/** The current rules of one collection (fresh read), or null. */
+export async function loadSmartRule(id: string): Promise<SmartRules | null> {
+  const rows = await supabaseRest<Array<{ value: unknown }>>(`admin_state?select=value&${eq("key", RULES_PREFIX + id)}&limit=1`, { noStore: true }).catch(() => []);
+  if (rows[0]) return sanitizeSmartRules({ [id]: rows[0].value })[id] ?? null;
+  const legacy = await readAdminState<unknown>("smart_collection_rules", {});
+  return sanitizeSmartRules(legacy.value)[id] ?? null;
+}
+
+/** Saves ONE collection's rules (its own row). */
+export async function saveSmartRule(id: string, rules: SmartRules): Promise<void> {
+  await writeAdminState(`${RULES_PREFIX}${id}`, rules);
+}
+
+/** Records a sync on top of the collection's CURRENT rules, so an edit made while the sync ran is kept. */
+export async function recordSmartSync(id: string, nowMs: number, total: number): Promise<void> {
+  const current = await loadSmartRule(id);
+  if (!current) return;
+  await saveSmartRule(id, { ...current, lastSyncAt: new Date(nowMs).toISOString(), lastCount: total });
+}
+
+/** Compatibility wrapper: writes each collection to its own row. */
 export async function saveSmartRules(map: SmartRulesMap): Promise<void> {
-  await writeAdminState("smart_collection_rules", map);
+  for (const [id, rules] of Object.entries(map)) await saveSmartRule(id, rules);
 }
 
 type MatchRow = { id: string; price: string | number; compare_at_price: string | number | null };
@@ -110,17 +148,15 @@ export async function syncAllSmartCollections(nowMs: number = Date.now()): Promi
   if (!available) return { synced: 0, errors: [] };
   const errors: string[] = [];
   let synced = 0;
-  const next: SmartRulesMap = { ...rules };
   for (const [id, entry] of Object.entries(rules)) {
     if (!entry.enabled) continue;
     try {
       const result = await syncSmartCollection(id, entry);
-      next[id] = { ...entry, lastSyncAt: new Date(nowMs).toISOString(), lastCount: result.total };
+      await recordSmartSync(id, nowMs, result.total);
       synced += 1;
     } catch (error) {
       errors.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  if (synced) await saveSmartRules(next);
   return { synced, errors };
 }
