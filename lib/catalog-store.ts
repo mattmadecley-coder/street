@@ -82,7 +82,7 @@ export async function getAllProductSlugs(): Promise<string[]> {
   if (!hasSupabaseCatalog()) return [];
   try {
     type SlugRow = { handle: string; brands: { slug: string } | null };
-    const rows = await supabaseRestAll<SlugRow[]>("products?select=handle,brands(slug)&is_active=eq.true&is_hidden=eq.false");
+    const rows = await supabaseRestAll<SlugRow[]>("products?select=handle,brands(slug)&is_active=eq.true&is_hidden=eq.false&order=id.asc");
     return rows.map((row) => `${row.brands?.slug ?? "brand"}--${row.handle}`);
   } catch {
     return [];
@@ -94,7 +94,7 @@ export async function getAllProductSitemapEntries(): Promise<Array<{ slug: strin
   if (!hasSupabaseCatalog()) return [];
   try {
     type SitemapRow = { handle: string; last_synced_at: string; brands: { slug: string } | null };
-    const rows = await supabaseRestAll<SitemapRow[]>("products?select=handle,last_synced_at,brands(slug)&is_active=eq.true&is_hidden=eq.false&order=last_synced_at.desc");
+    const rows = await supabaseRestAll<SitemapRow[]>("products?select=handle,last_synced_at,brands(slug)&is_active=eq.true&is_hidden=eq.false&order=last_synced_at.desc,id.desc");
     return rows.map((row) => ({ slug: `${row.brands?.slug ?? "brand"}--${row.handle}`, lastSyncedAt: row.last_synced_at }));
   } catch {
     return [];
