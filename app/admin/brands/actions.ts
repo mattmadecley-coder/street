@@ -107,13 +107,14 @@ export async function syncBrandNow(formData: FormData) {
   const brand = await getBrandBySlug(slug);
   if (!brand) throw new Error("Brand not found.");
 
-  const result = await syncSingleBrand(brand);
+  const approveLargeRemoval = String(formData.get("approveLargeRemoval") ?? "") === "yes";
+  const result = await syncSingleBrand(brand, { approveLargeRemoval });
   if (result.ok) {
     revalidateTag(CATALOG_CACHE_TAG, { expire: CATALOG_REVALIDATE_SECONDS });
     await triggerClassificationDrain().catch((error) => console.error("Unable to start Street classification drain", error));
   }
 
-  await recordAudit(actorOf(actor), { action: "brand.sync", summary: `Synced ${brand.name} now`, targetType: "brand", targetId: slug, details: { ok: result.ok, error: result.ok ? undefined : result.error } });
+  await recordAudit(actorOf(actor), { action: "brand.sync", summary: `Synced ${brand.name} now`, targetType: "brand", targetId: slug, details: { ok: result.ok, approveLargeRemoval, error: result.ok ? undefined : result.error } });
   revalidatePath("/admin/brands");
   redirect(`/admin/brands?synced=${encodeURIComponent(slug)}${result.ok ? `&classifying=${encodeURIComponent(slug)}` : `&syncError=${encodeURIComponent(result.error ?? "Sync failed")}`}`);
 }
