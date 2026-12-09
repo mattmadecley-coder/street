@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyzeAudience, buildReturningTrend } from "../lib/analytics-audience";
 import { buildWindowStats, inWindow } from "../lib/analytics-metrics";
-import { BASE_EVENT_SELECT, mergeTabRows, TAB_DETAIL_TYPES } from "../lib/analytics-tab-rows";
+import { BASE_EVENT_SELECT, detailReadSince, mergeTabRows, TAB_DETAIL_TYPES } from "../lib/analytics-tab-rows";
 import { brandPerformance, filterDemand, metadataNumber, productPerformance, retentionSummary, searchOpportunities, sessionsWith, topCounts, unique } from "../lib/analytics-tab-calcs";
 
 const DAY = 86_400_000;
@@ -233,4 +233,34 @@ test("when a read is capped, coverage is uniform: nothing older than the newer c
 test("every drill-down tab is configured and detail types are real, distinct event names", () => {
   assert.deepEqual(Object.keys(TAB_DETAIL_TYPES).sort(), [...TABS].sort());
   for (const types of Object.values(TAB_DETAIL_TYPES)) assert.equal(new Set(types).size, types.length);
+});
+
+test("detailReadSince: uncapped base keeps the requested cut-off; capped base raises it to the base's oldest row", () => {
+  const since = new Date(NOW - 30 * DAY).toISOString();
+  const base = Array.from({ length: 5 }, (_, i) => ({ created_at: new Date(NOW - i * 1000).toISOString() }));
+  assert.equal(detailReadSince(base.slice(0, 4), 5, since), since, "below the cap");
+  assert.equal(detailReadSince([], 5, since), since, "no rows");
+  assert.equal(detailReadSince(base, 5, since), base[4].created_at, "capped: floor is the oldest base row");
+  const old = new Date(NOW - 40 * DAY).toISOString();
+  assert.equal(detailReadSince([{ created_at: old }], 1, since), since, "never earlier than the requested cut-off");
+});
+
+test("limiting the detail read to the base floor gives exactly the same merged rows and tab figures", () => {
+  const { events, clicks } = makeFixture(2);
+  for (const tab of TABS) {
+    const detailTypes = new Set(TAB_DETAIL_TYPES[tab]);
+    for (const cap of [60, 200, 500]) {
+      const baseAll = events.filter((r) => !detailTypes.has(r.event_type)).slice(0, cap).map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => BASE_COLUMNS.has(key))));
+      const detailAll = events.filter((r) => detailTypes.has(r.event_type));
+      const sinceIso = new Date(NOW - 31 * DAY).toISOString();
+      const floor = detailReadSince(baseAll, cap, sinceIso);
+      const wasted = detailAll.slice(0, cap);
+      const limited = detailAll.filter((r) => Date.parse(r.created_at) >= Date.parse(floor)).slice(0, cap);
+      const a = mergeTabRows(baseAll, wasted, cap);
+      const b = mergeTabRows(baseAll, limited, cap);
+      assert.deepEqual(b.events, a.events, `${tab} cap ${cap}`);
+      assert.equal(b.truncated, a.truncated);
+      if (cap === 500) assert.deepEqual(figures(tab, b.events, clicks, 7), figures(tab, a.events, clicks, 7));
+    }
+  }
 });
