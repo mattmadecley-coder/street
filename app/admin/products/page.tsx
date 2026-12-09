@@ -113,7 +113,8 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const extra: ExtraFilters = { group: groupParam, stock: stockParam, min: minParam, max: maxParam };
   const status = statusParam ?? "needs_review";
   const requestedPage = Math.max(1, Math.floor(Number(pageParam) || 1));
-  const [{ products, total, page: currentPage }, brands, savedViews, fallbackCount] = await Promise.all([searchProducts(q, status, brandParam, requestedPage, trashOn, extra), getAllBrands(), loadSavedFilters(), countFallbackProducts()]);
+  const [{ products, total, page: currentPage }, brands, savedViews, fallbackRaw] = await Promise.all([searchProducts(q, status, brandParam, requestedPage, trashOn, extra), getAllBrands(), loadSavedFilters(), countFallbackProducts()]);
+  const fallbackCount = fallbackRaw ?? 0;
   const currentParams = cleanFilterParams({ status: status === "needs_review" ? "" : status, brand: brandParam, q, group: groupParam, stock: stockParam, min: minParam, max: maxParam });
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const returnTo = productsHref(q, status, brandParam, currentPage, extra);
@@ -136,6 +137,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
       {!canWrite ? <Banner tone="info">You have view-only access to products.</Banner> : null}
       {bulkError ? <p className={styles.noticeError} role="alert">{bulkError}</p> : null}
       {requeued ? <Banner tone="success">{Number(requeued) > 0 ? `${Number(requeued).toLocaleString()} products were sent back to the classifier. They will update over the next while.${Number(requeueLeft) > 0 ? ` ${Number(requeueLeft).toLocaleString()} more still have a placeholder; run it again once these have finished.` : ""}` : "Nothing to re-run."}</Banner> : null}
+      {fallbackRaw === null && status !== "trash" ? <Banner tone="warn">Could not check how many products only have a placeholder category right now, so none is shown. Reload to try again.</Banner> : null}
       {fallbackCount > 0 && status !== "trash" ? (
         <Banner tone="warn">
           <strong>{fallbackCount.toLocaleString()} products only have a placeholder category</strong> because the AI service could not be reached when they were classified (most often the OpenRouter account ran out of credits). They were not judged by the AI at all.

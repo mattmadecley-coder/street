@@ -93,7 +93,7 @@ function SupportingSectionsFallback() {
 }
 
 async function SupportingSections() {
-  const [needsReviewRaw, pendingRaw, productsRaw, brandsRaw, syncStatuses, latestEventsRead, aiFallbackCount, uptimeState] = await Promise.all([
+  const [needsReviewRaw, pendingRaw, productsRaw, brandsRaw, syncStatuses, latestEventsRead, aiFallbackRaw, uptimeState] = await Promise.all([
     count("products?select=id&is_active=eq.true&classification_status=eq.needs_review"),
     count("products?select=id&is_active=eq.true&classification_status=eq.pending"),
     count("products?select=id&is_active=eq.true"),
@@ -108,7 +108,8 @@ async function SupportingSections() {
   const pending = pendingRaw ?? 0;
   const products = productsRaw;
   const brands = brandsRaw;
-  const unavailableParts = [needsReviewRaw === null || pendingRaw === null || productsRaw === null || brandsRaw === null ? "catalog totals" : null, latestEventsRead.failed ? "the latest tracking event" : null].filter(Boolean);
+  const aiFallbackCount = aiFallbackRaw ?? 0;
+  const unavailableParts = [aiFallbackRaw === null ? "the placeholder-category count" : null, needsReviewRaw === null || pendingRaw === null || productsRaw === null || brandsRaw === null ? "catalog totals" : null, latestEventsRead.failed ? "the latest tracking event" : null].filter(Boolean);
   const interruptedSyncs = [...syncStatuses.values()].filter((status) => status.lastStatus === "failed" && status.lastFailureKind !== "protected_storefront").length;
   const lastSyncTimes = [...syncStatuses.values()].map((status) => (status.lastSuccessAt ? new Date(status.lastSuccessAt).getTime() : 0)).filter((time) => time > 0);
   const health = evaluateHealth({

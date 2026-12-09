@@ -17,13 +17,15 @@ const PATCH_CHUNK = 100;
 
 const FILTER = `classification_model=eq.${encodeURIComponent(FALLBACK_MODEL)}&classification_status=eq.needs_review&is_active=eq.true`;
 
-export async function countFallbackProducts(): Promise<number> {
+/** Placeholder-classified products, or null when the count could not be read (callers say so instead of showing zero). */
+export async function countFallbackProducts(): Promise<number | null> {
   if (!hasSupabaseCatalog()) return 0;
   try {
     const { total } = await supabaseRestPage<{ id: string }>(`products?select=id&${FILTER}`, { from: 0, to: 0 }, { revalidateSeconds: 60 });
     return total;
-  } catch {
-    return 0;
+  } catch (error) {
+    console.error("Street placeholder-classification count failed", error);
+    return null;
   }
 }
 
