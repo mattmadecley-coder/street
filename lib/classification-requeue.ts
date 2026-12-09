@@ -7,6 +7,14 @@ import { hasSupabaseCatalog, supabaseRest, supabaseRestPage } from "@/lib/supaba
  */
 export const FALLBACK_MODEL = "street/broad-fallback-v2";
 
+/**
+ * Most products one click can send back to the classifier. Every product re-run costs OpenRouter
+ * credits and the worker keeps chaining batches until the queue is empty, so a single click on a
+ * large backlog could spend an unbounded amount. The rest stay flagged and can be sent in the next click.
+ */
+export const REQUEUE_CAP = 500;
+const PATCH_CHUNK = 100;
+
 const FILTER = `classification_model=eq.${encodeURIComponent(FALLBACK_MODEL)}&classification_status=eq.needs_review&is_active=eq.true`;
 
 export async function countFallbackProducts(): Promise<number> {
@@ -19,14 +27,21 @@ export async function countFallbackProducts(): Promise<number> {
   }
 }
 
-/** Puts every placeholder-classified product back in the queue. Returns how many were queued. */
-export async function requeueFallbackProducts(): Promise<number> {
-  const count = await countFallbackProducts();
-  if (!count) return 0;
-  await supabaseRest(`products?${FILTER}`, {
-    method: "PATCH",
-    body: { classification_status: "pending", classification_error: null },
-    prefer: "return=minimal",
-  });
-  return count;
+/**
+ * Puts placeholder-classified products back in the queue, at most REQUEUE_CAP per call.
+ * Returns how many were queued and how many placeholder products are still waiting.
+ */
+export async function requeueFallbackProducts(): Promise<{ queued: number; remaining: number }> {
+  if (!hasSupabaseCatalog()) return { queued: 0, remaining: 0 };
+  const { data, total } = await supabaseRestPage<{ id: string }>(`products?select=id&${FILTER}&order=id.asc`, { from: 0, to: REQUEUE_CAP - 1 });
+  const ids = data.map((row) => row.id);
+  for (let i = 0; i < ids.length; i += PATCH_CHUNK) {
+    const chunk = ids.slice(i, i + PATCH_CHUNK);
+    await supabaseRest(`products?id=in.(${chunk.join(",")})&${FILTER}`, {
+      method: "PATCH",
+      body: { classification_status: "pending", classification_error: null },
+      prefer: "return=minimal",
+    });
+  }
+  return { queued: ids.length, remaining: Math.max(0, total - ids.length) };
 }
