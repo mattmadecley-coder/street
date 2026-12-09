@@ -11,7 +11,7 @@ import { describeChange, describeFractionChange, lowerIsBetter } from "@/lib/ana
 import { timeZoneLabel } from "@/lib/date-range";
 import { evaluateHealth, worstLevel } from "@/lib/system-health";
 import { countFallbackProducts } from "@/lib/classification-requeue";
-import { getRecentSiteEvents } from "@/lib/analytics";
+import { readSiteEvents } from "@/lib/analytics";
 import { requireUser } from "@/lib/admin-guard";
 import { readAdminState } from "@/lib/admin-state";
 
@@ -23,15 +23,19 @@ export const metadata = { title: "Home" };
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const pct = (value: number | null) => (value === null ? "—" : `${(value * 100).toFixed(1)}%`);
 
-async function count(path: string) {
+/** Matching row count, or null when it could not be read (a failure must not show as 0, audit D2). */
+async function count(path: string): Promise<number | null> {
   if (!hasSupabaseCatalog()) return 0;
   try {
     const result = await supabaseRestPage(path, { from: 0, to: 0 }, { revalidateSeconds: 60 });
     return result.total;
-  } catch {
-    return 0;
+  } catch (error) {
+    console.error("Street admin home count failed", error);
+    return null;
   }
 }
+
+const showCount = (value: number | null) => (value === null ? "Unavailable" : value.toLocaleString());
 
 function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current"]) => number) {
   if (!snapshot.compare) return undefined;
@@ -89,16 +93,22 @@ function SupportingSectionsFallback() {
 }
 
 async function SupportingSections() {
-  const [needsReview, pending, products, brands, syncStatuses, latestEvents, aiFallbackCount, uptimeState] = await Promise.all([
+  const [needsReviewRaw, pendingRaw, productsRaw, brandsRaw, syncStatuses, latestEventsRead, aiFallbackCount, uptimeState] = await Promise.all([
     count("products?select=id&is_active=eq.true&classification_status=eq.needs_review"),
     count("products?select=id&is_active=eq.true&classification_status=eq.pending"),
     count("products?select=id&is_active=eq.true"),
     count("brands?select=id&is_active=eq.true"),
     getBrandSyncStatuses(),
-    getRecentSiteEvents(1),
+    readSiteEvents(1),
     countFallbackProducts(),
     readAdminState<UptimeStatus | null>("uptime_status", null).catch(() => ({ value: null, available: false })),
   ]);
+  const latestEvents = latestEventsRead.rows;
+  const needsReview = needsReviewRaw ?? 0;
+  const pending = pendingRaw ?? 0;
+  const products = productsRaw;
+  const brands = brandsRaw;
+  const unavailableParts = [needsReviewRaw === null || pendingRaw === null || productsRaw === null || brandsRaw === null ? "catalog totals" : null, latestEventsRead.failed ? "the latest tracking event" : null].filter(Boolean);
   const interruptedSyncs = [...syncStatuses.values()].filter((status) => status.lastStatus === "failed" && status.lastFailureKind !== "protected_storefront").length;
   const lastSyncTimes = [...syncStatuses.values()].map((status) => (status.lastSuccessAt ? new Date(status.lastSuccessAt).getTime() : 0)).filter((time) => time > 0);
   const health = evaluateHealth({
@@ -142,11 +152,12 @@ async function SupportingSections() {
 
       <section className={styles.section} aria-label="Catalog">
         <div className={styles.sectionHead}><h2>Catalog</h2></div>
+        {unavailableParts.length ? <Banner tone="warn">Unable to load {unavailableParts.join(" and ")} right now. They are shown as unavailable, not zero. Reload in a minute.</Banner> : null}
         <div className="adm-tiles">
-          <StatTile label="Active products" value={products.toLocaleString()} href="/admin/products?status=all" />
-          <StatTile label="Brands" value={brands.toLocaleString()} href="/admin/brands" />
-          <StatTile label="Need review" value={needsReview.toLocaleString()} href="/admin/products?status=needs_review" />
-          <StatTile label="Pending classification" value={pending.toLocaleString()} href="/admin/products?status=pending" />
+          <StatTile label="Active products" value={showCount(products)} href="/admin/products?status=all" />
+          <StatTile label="Brands" value={showCount(brands)} href="/admin/brands" />
+          <StatTile label="Need review" value={showCount(needsReviewRaw)} href="/admin/products?status=needs_review" />
+          <StatTile label="Pending classification" value={showCount(pendingRaw)} href="/admin/products?status=pending" />
         </div>
       </section>
     </>
