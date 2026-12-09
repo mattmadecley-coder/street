@@ -1,5 +1,6 @@
 import { uniqueSlug } from "@/lib/admin-input";
-import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
+import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } from "@/lib/supabase-rest";
+import { eq } from "@/lib/postgrest-filter";
 import type { StreetProduct } from "@/lib/catalog";
 
 type ImageRow = { source_url: string; sort_order: number };
@@ -77,19 +78,28 @@ export type CollectionRow = {
   productCount: number;
 };
 
+/** Number of products in each collection, using a count-only request per collection (bounded concurrency). */
+export async function countCollectionProducts(ids: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const BATCH = 8;
+  for (let start = 0; start < ids.length; start += BATCH) {
+    const batch = ids.slice(start, start + BATCH);
+    const totals = await Promise.all(batch.map((id) => supabaseRestPage<{ collection_id: string }>(`collection_products?${eq("collection_id", id)}&select=collection_id`, { from: 0, to: 0 }, { noStore: true }).then((page) => page.total)));
+    batch.forEach((id, index) => counts.set(id, totals[index]));
+  }
+  return counts;
+}
+
 /** Admin list view: every collection plus how many products are in each. */
 export async function listCollections(): Promise<CollectionRow[]> {
   if (!hasSupabaseCatalog()) return [];
   try {
-    const [collections, links] = await Promise.all([
-      supabaseRest<Array<{ id: string; slug: string; title: string; subtitle: string | null; cover_image_url: string | null; is_active: boolean; sort_order: number; created_at: string }>>(
-        "collections?select=id,slug,title,subtitle,cover_image_url,is_active,sort_order,created_at&order=sort_order.asc,created_at.asc",
-        { noStore: true }
-      ),
-      supabaseRestAll<Array<{ collection_id: string }>>("collection_products?select=collection_id"),
-    ]);
-    const counts = new Map<string, number>();
-    for (const link of links) counts.set(link.collection_id, (counts.get(link.collection_id) ?? 0) + 1);
+    const collections = await supabaseRest<Array<{ id: string; slug: string; title: string; subtitle: string | null; cover_image_url: string | null; is_active: boolean; sort_order: number; created_at: string }>>(
+      "collections?select=id,slug,title,subtitle,cover_image_url,is_active,sort_order,created_at&order=sort_order.asc,created_at.asc",
+      { noStore: true }
+    );
+    // One small count request per collection instead of reading every collection_products row (audit D5).
+    const counts = await countCollectionProducts(collections.map((row) => row.id));
     return collections.map((row) => ({
       id: row.id,
       slug: row.slug,
