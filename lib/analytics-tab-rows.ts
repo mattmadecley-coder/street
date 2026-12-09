@@ -28,6 +28,13 @@ export const TAB_DETAIL_TYPES: Record<Exclude<AnalyticsTabKey, "overview">, stri
  * tiles (buildWindowStats), session/retention/returning logic and the
  * source-component breakdown. Everything else is only read from detail types.
  */
+/**
+ * Tabs whose detail types are the telemetry-noise types (a single runaway browser wrote
+ * 48,000 rows in 50 minutes on 2026-11-27). Their detail read is the big one, so it goes
+ * first and the base read starts at its cut-off instead of the other way round.
+ */
+export const DETAIL_FIRST_TABS: ReadonlyArray<string> = ["health"];
+
 export const BASE_EVENT_SELECT = "event_type,anonymous_user_id,session_id,brand_slug,results_count,path,referrer,source_component,device_type,browser,operating_system,screen_width,landing_path,utm_source,created_at";
 
 const at = (row: { created_at: string }) => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyzeAudience, buildReturningTrend } from "../lib/analytics-audience";
 import { buildWindowStats, inWindow } from "../lib/analytics-metrics";
-import { BASE_EVENT_SELECT, detailReadSince, mergeTabRows, TAB_DETAIL_TYPES } from "../lib/analytics-tab-rows";
+import { BASE_EVENT_SELECT, DETAIL_FIRST_TABS, detailReadSince, mergeTabRows, TAB_DETAIL_TYPES } from "../lib/analytics-tab-rows";
 import { brandPerformance, filterDemand, metadataNumber, productPerformance, retentionSummary, searchOpportunities, sessionsWith, topCounts, unique } from "../lib/analytics-tab-calcs";
 
 const DAY = 86_400_000;
@@ -262,5 +262,24 @@ test("limiting the detail read to the base floor gives exactly the same merged r
       assert.equal(b.truncated, a.truncated);
       if (cap === 500) assert.deepEqual(figures(tab, b.events, clicks, 7), figures(tab, a.events, clicks, 7));
     }
+  }
+});
+
+test("detail-first tabs (health) only name configured tabs, and limiting the base read to the detail floor changes nothing", () => {
+  assert.deepEqual(DETAIL_FIRST_TABS, ["health"]);
+  for (const tab of DETAIL_FIRST_TABS) assert.ok(tab in TAB_DETAIL_TYPES);
+  const { events, clicks } = makeFixture(3);
+  const detailTypes = new Set(TAB_DETAIL_TYPES.health);
+  for (const cap of [40, 150, 450]) {
+    const detail = events.filter((r) => detailTypes.has(r.event_type)).slice(0, cap);
+    const baseAll = events.filter((r) => !detailTypes.has(r.event_type)).slice(0, cap).map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => BASE_COLUMNS.has(key))));
+    const sinceIso = new Date(NOW - 31 * DAY).toISOString();
+    const floor = Date.parse(detailReadSince(detail, cap, sinceIso));
+    const baseLimited = baseAll.filter((r) => Date.parse(r.created_at) >= floor);
+    const a = mergeTabRows(baseAll, detail, cap);
+    const b = mergeTabRows(baseLimited, detail, cap);
+    assert.deepEqual(b.events, a.events, `cap ${cap}`);
+    assert.equal(b.truncated, a.truncated);
+    if (cap === 450) assert.deepEqual(figures("health", b.events, clicks, 30), figures("health", a.events, clicks, 30));
   }
 });
