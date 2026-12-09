@@ -1,4 +1,4 @@
-import { getAnalyticsRowsLight, getRecentSiteEvents } from "@/lib/analytics";
+import { getAnalyticsRowsLight, readSiteEvents } from "@/lib/analytics";
 import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
 import { evaluateAlertRules, type Alert } from "@/lib/admin-alert-rules";
 import { DEFAULT_ALERT_THRESHOLDS, normalizeThresholds, type AlertThresholds } from "@/lib/alert-thresholds";
@@ -12,15 +12,17 @@ import { hasSupabaseCatalog, supabaseRestPage } from "@/lib/supabase-rest";
 
 export type { Alert };
 
-async function countSince(path: string) {
+/** Matching row count, or null when the database could not be read (never 0 for a failure). */
+async function countSince(path: string): Promise<number | null> {
   if (!hasSupabaseCatalog()) return 0;
   try {
     // from/to: {0,0} asks PostgREST for a single row but the Content-Range
     // response header still reports the full matching count.
     const result = await supabaseRestPage(path, { from: 0, to: 0 }, { noStore: true });
     return result.total;
-  } catch {
-    return 0;
+  } catch (error) {
+    console.error("Street alert count failed", error);
+    return null;
   }
 }
 
@@ -41,9 +43,9 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
 
   const sinceIso = new Date(compare.startMs).toISOString();
   const errorTypes = "event_type=in.(javascript_error,unhandled_rejection,broken_image,admin_render_error)";
-  const [{ events, clicks }, latestEvents, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
+  const [{ events, clicks }, latestRead, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
     getAnalyticsRowsLight(sinceIso),
-    getRecentSiteEvents(1),
+    readSiteEvents(1),
     countSince(`site_events?select=id&${errorTypes}&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
     countSince(`site_events?select=id&event_type=eq.broken_image&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
     getBrandDirectory(),
@@ -62,11 +64,12 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
 
   return evaluateAlertRules({
     nowMs,
-    latestEventAtMs: latestEvents[0] ? new Date(latestEvents[0].created_at).getTime() : 0,
+    latestEventAtMs: latestRead.rows[0] ? new Date(latestRead.rows[0].created_at).getTime() : 0,
     current: buildWindowStats(inWindow(events, window.startMs, window.endMs), inWindow(clicks, window.startMs, window.endMs)),
     previous: buildWindowStats(inWindow(events, compare.startMs, compare.endMs), inWindow(clicks, compare.startMs, compare.endMs)),
-    technicalErrors,
-    brokenImages,
+    technicalErrors: technicalErrors ?? 0,
+    brokenImages: brokenImages ?? 0,
+    unavailable: [...(latestRead.failed ? (["events"] as const) : []), ...(technicalErrors === null ? (["errors"] as const) : []), ...(brokenImages === null ? (["images"] as const) : [])],
     staleBrandNames,
   }, thresholds);
 }

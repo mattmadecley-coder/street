@@ -323,6 +323,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const usingRollup = Boolean(rollupCurrent);
   const fallbackRows = rollupOnly && !rollupCurrent ? await getAnalyticsRowsLight(since) : rawRows;
   const { events: allEvents, clicks: allOutboundClicks, truncated } = fallbackRows;
+  // A failed read returns no rows; say so instead of letting the empty result read as "zero traffic" (audit D2).
+  const dataFailed = Boolean((fallbackRows as { failed?: boolean }).failed);
   const notesInRange = annotations.items.filter((note) => note.date >= rangeInfo.startDateInput && note.date <= rangeInfo.endDateInput);
   const rawEvents = allEvents.filter((event) => {
     const at = new Date(event.created_at).getTime();
@@ -454,7 +456,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         {rangeInfo.label} · {rangeInfo.startDateInput === rangeInfo.endDateInput ? rangeInfo.startDateInput : `${rangeInfo.startDateInput} to ${rangeInfo.endDateInput}`} · {timeZoneLabel(rangeInfo.timeZone)}
         {rangeInfo.compare ? ` · vs ${rangeInfo.compare.label}` : ""}. Change the range with the date picker in the top bar.
       </p>
-      {truncated ? <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events are left out and totals for long ranges may be low. {trendFromRollups ? `The day-by-day chart uses the daily summaries for ${trendFromRollups} older day${trendFromRollups === 1 ? "" : "s"}, so it is complete. ` : ""}Pick a shorter range for exact numbers.</Banner> : null}
+      {dataFailed ? <Banner tone="warn">Unable to load analytics data right now. The numbers below are missing, not zero. Reload in a minute; if this keeps happening, check the database connection.</Banner> : null}{truncated ? <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events are left out and totals for long ranges may be low. {trendFromRollups ? `The day-by-day chart uses the daily summaries for ${trendFromRollups} older day${trendFromRollups === 1 ? "" : "s"}, so it is complete. ` : ""}Pick a shorter range for exact numbers.</Banner> : null}
 
       <div className="u-mt-14"><AnalyticsControls range={rangeInfo.key} start={rangeInfo.startDateInput} end={rangeInfo.endDateInput} /></div>
 
