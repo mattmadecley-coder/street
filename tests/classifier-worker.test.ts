@@ -5,7 +5,7 @@ import * as db from "./fakes/supabase-rest.ts";
 import { validateClassification, isAiOutage } from "../lib/ai-product-classifier.ts";
 import { locateTaxonomyName } from "../lib/street-taxonomy.ts";
 import { classifyQueuedProduct } from "../lib/classification-recovery.ts";
-import { countFallbackProducts, requeueFallbackProducts, FALLBACK_MODEL } from "../lib/classification-requeue.ts";
+import { countFallbackProducts, requeueFallbackProducts, FALLBACK_MODEL, REQUEUE_CAP } from "../lib/classification-requeue.ts";
 import { evaluateHealth } from "../lib/system-health.ts";
 
 const realFetch = globalThis.fetch;
@@ -114,13 +114,25 @@ test("re-queue: only placeholder products go back to pending", async () => {
     { id: "c", classification_status: "classified", classification_model: FALLBACK_MODEL, classification_error: null, is_active: true },
   ]);
   assert.equal(await countFallbackProducts(), 1);
-  assert.equal(await requeueFallbackProducts(), 1);
+  assert.deepEqual(await requeueFallbackProducts(), { queued: 1, remaining: 0 });
   const rows = Object.fromEntries(db.__rows("products").map((row) => [row.id, row]));
   assert.equal(rows.a.classification_status, "pending");
   assert.equal(rows.a.classification_error, null);
   assert.equal(rows.b.classification_status, "needs_review");
   assert.equal(rows.c.classification_status, "classified");
-  assert.equal(await requeueFallbackProducts(), 0);
+  assert.deepEqual(await requeueFallbackProducts(), { queued: 0, remaining: 0 });
+});
+
+test("re-queue: one click sends at most REQUEUE_CAP products and reports the rest", async () => {
+  db.__reset();
+  const total = REQUEUE_CAP + 120;
+  db.__table("products", Array.from({ length: total }, (_, i) => ({ id: `p${String(i).padStart(5, "0")}`, classification_status: "needs_review", classification_model: FALLBACK_MODEL, classification_error: "x", is_active: true })));
+  const first = await requeueFallbackProducts();
+  assert.deepEqual(first, { queued: REQUEUE_CAP, remaining: 120 });
+  assert.equal(db.__rows("products").filter((row) => row.classification_status === "pending").length, REQUEUE_CAP);
+  const second = await requeueFallbackProducts();
+  assert.deepEqual(second, { queued: 120, remaining: 0 });
+  assert.equal(db.__rows("products").filter((row) => row.classification_status === "pending").length, total);
 });
 
 test("health: placeholder products raise a red AI classifier item", () => {
