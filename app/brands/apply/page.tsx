@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 
-const initial = { brandName: "", applicantName: "", role: "", website: "", instagram: "", fulfillment: "", directCheckout: "", phone: "", email: "", notes: "" };
+const initial = { brandName: "", applicantName: "", role: "", website: "", instagram: "", fulfillment: "", directCheckout: "", phone: "", email: "", notes: "", internalRef: "" };
 
 export default function BrandApplicationPage() {
   const [form, setForm] = useState(initial);
@@ -36,6 +36,7 @@ export default function BrandApplicationPage() {
         <fieldset><legend>Would you be interested in letting customers buy directly through Street in the future?</legend><p>Direct checkout can reduce the extra step between discovery and purchase. Participation would be optional and discussed with approved brands.</p><label className="radio"><input required type="radio" name="directCheckout" value="yes" onChange={(e) => setForm({ ...form, directCheckout: e.target.value })} /> Yes, I’m interested</label><label className="radio"><input type="radio" name="directCheckout" value="maybe" onChange={(e) => setForm({ ...form, directCheckout: e.target.value })} /> Maybe — send me details</label><label className="radio"><input type="radio" name="directCheckout" value="no" onChange={(e) => setForm({ ...form, directCheckout: e.target.value })} /> Not right now</label></fieldset>
         <div className="form-grid"><label>Phone number<input required type="tel" inputMode="tel" autoComplete="tel" {...field("phone")} /></label><label>Email<input required type="email" inputMode="email" autoComplete="email" autoCapitalize="none" {...field("email")} /></label></div>
         <label>What should shoppers know about your brand? <span className="field-optional">(optional)</span><textarea rows={5} placeholder="Tell us about your story, community, releases, customer, and what makes the label original." {...field("notes")} /></label>
+        <input type="text" name="internal_ref" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, opacity: 0 }} {...field("internalRef")} />
         {status === "error" ? <p className="form-error">We couldn’t submit the application. Please try again.</p> : null}
         <button className="cta" type="submit" disabled={status === "sending"}><span>{status === "sending" ? "Submitting…" : "Submit application"}</span><span>→</span></button>
       </form>
