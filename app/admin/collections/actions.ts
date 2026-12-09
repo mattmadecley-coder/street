@@ -3,6 +3,7 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { slugify } from "@/lib/slug";
+import { cleanHttpsUrl } from "@/lib/admin-input";
 import { uploadSiteAsset } from "@/lib/supabase-storage";
 import { CATALOG_CACHE_TAG, CATALOG_REVALIDATE_SECONDS } from "@/lib/supabase-rest";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
@@ -11,6 +12,7 @@ import { cleanCriteria, describeCriteria } from "@/lib/product-criteria";
 import { cleanSmartRules, loadSmartRules, saveSmartRules, syncSmartCollection, validateSmartRules } from "@/lib/smart-collections";
 import {
   createCollection,
+  uniqueCollectionSlug,
   updateCollection,
   deleteCollection,
   addProductToCollection,
@@ -30,12 +32,12 @@ export async function createCollectionAction(formData: FormData) {
   if (!title) throw new Error("Title is required.");
   const subtitle = String(formData.get("subtitle") ?? "").trim();
 
-  const baseSlug = slugify(title) || `collection-${Date.now()}`;
-  await createCollection({ slug: baseSlug, title, subtitle });
+  const slug = await uniqueCollectionSlug(slugify(title) || `collection-${Date.now()}`);
+  await createCollection({ slug, title, subtitle });
 
-  await recordAudit(actorOf(actor), { action: "collection.create", summary: `Created collection "${title}"`, targetType: "collection", targetId: baseSlug });
+  await recordAudit(actorOf(actor), { action: "collection.create", summary: `Created collection "${title}"`, targetType: "collection", targetId: slug });
   revalidatePath("/admin/collections");
-  redirect(`/admin/collections/${baseSlug}`);
+  redirect(`/admin/collections/${slug}`);
 }
 
 export async function updateCollectionAction(formData: FormData) {
@@ -47,7 +49,7 @@ export async function updateCollectionAction(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const subtitle = String(formData.get("subtitle") ?? "").trim();
   const isActive = formData.get("is_active") === "on";
-  const coverUrlInput = String(formData.get("cover_image_url") ?? "").trim();
+  const coverUrlInput = cleanHttpsUrl(String(formData.get("cover_image_url") ?? ""), "Cover image URL");
   const coverFile = formData.get("cover_file");
 
   let coverImageUrl: string | null | undefined = coverUrlInput || undefined;

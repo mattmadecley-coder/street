@@ -11,6 +11,7 @@ import { refreshBrandContact } from "@/lib/brand-contact-finder";
 import { uploadSiteAsset } from "@/lib/supabase-storage";
 import { supabaseRest, CATALOG_CACHE_TAG, CATALOG_REVALIDATE_SECONDS } from "@/lib/supabase-rest";
 import { slugify, slugFromUrl } from "@/lib/slug";
+import { cleanHttpsUrl } from "@/lib/admin-input";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
 
@@ -95,7 +96,7 @@ export async function runLogoFinder(formData: FormData) {
 export async function approveLogo(formData: FormData) {
   const actor = await requirePermission("catalog.write");
   const slug = String(formData.get("slug") ?? "");
-  const candidate = String(formData.get("candidate") ?? "");
+  const candidate = cleanHttpsUrl(String(formData.get("candidate") ?? ""), "Logo URL");
   const logoInvert = formData.get("logo_invert") === "on";
   if (slug && candidate) {
     await supabaseRest(`brands?slug=eq.${encodeURIComponent(slug)}`, { method: "PATCH", body: { logo_url: candidate, logo_invert: logoInvert }, prefer: "return=minimal" });
@@ -108,7 +109,7 @@ export async function approveLogo(formData: FormData) {
 export async function saveManualLogo(formData: FormData) {
   const actor = await requirePermission("catalog.write");
   const slug = String(formData.get("slug") ?? "");
-  const logoUrlInput = String(formData.get("logo_url") ?? "").trim();
+  const logoUrlInput = cleanHttpsUrl(String(formData.get("logo_url") ?? ""), "Logo URL");
   const logoFile = formData.get("logo_file");
   const logoInvert = formData.get("logo_invert") === "on";
 

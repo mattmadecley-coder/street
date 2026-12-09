@@ -6,6 +6,7 @@ import { getSiteSettings, setSiteSetting } from "@/lib/site-settings";
 import { readAdminState, writeAdminState } from "@/lib/admin-state";
 import { recordReplaced, sanitizeHistory, snapshotsEqual, type HomepageSnapshot } from "@/lib/homepage-history";
 import { uploadSiteAsset } from "@/lib/supabase-storage";
+import { cleanHttpsUrl } from "@/lib/admin-input";
 import { createHomepageFeatureSchedule, deleteHomepageFeatureSchedule, updateHomepageFeatureSchedule } from "@/lib/homepage-feature-schedule";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
@@ -76,8 +77,8 @@ async function rememberReplaced(next: HomepageSnapshot, by: string) {
 
 export async function saveHomepageSettings(formData: FormData) {
   const actor = await requirePermission("homepage.write");
-  const heroVideoUrl = String(formData.get("hero_video_url") ?? "").trim();
-  const heroImageUrlInput = String(formData.get("hero_image_url") ?? "").trim();
+  const heroVideoUrl = cleanHttpsUrl(String(formData.get("hero_video_url") ?? ""), "Hero video URL", { allowSiteRelative: true });
+  const heroImageUrlInput = cleanHttpsUrl(String(formData.get("hero_image_url") ?? ""), "Hero image URL", { allowSiteRelative: true });
   const featuredBrandSlug = String(formData.get("featured_brand_slug") ?? "").trim();
   const ctaLabel = String(formData.get("featured_brand_cta_label") ?? "").trim();
   const heroFile = formData.get("hero_image_file");
@@ -105,8 +106,8 @@ export async function scheduleHomepageFeature(formData: FormData) {
   const actor = await requirePermission("homepage.write");
   const startsAtInput = String(formData.get("starts_at") ?? "").trim();
   const brandSlug = String(formData.get("scheduled_brand_slug") ?? "").trim();
-  const heroVideoUrl = String(formData.get("scheduled_hero_video_url") ?? "").trim();
-  const heroImageUrlInput = String(formData.get("scheduled_hero_image_url") ?? "").trim();
+  const heroVideoUrl = cleanHttpsUrl(String(formData.get("scheduled_hero_video_url") ?? ""), "Hero video URL", { allowSiteRelative: true });
+  const heroImageUrlInput = cleanHttpsUrl(String(formData.get("scheduled_hero_image_url") ?? ""), "Hero image URL", { allowSiteRelative: true });
   const ctaLabel = String(formData.get("scheduled_cta_label") ?? "").trim();
   const heroFile = formData.get("scheduled_hero_image_file");
 
@@ -141,8 +142,8 @@ export async function updateScheduledFeatureAction(formData: FormData) {
   const id = String(formData.get("schedule_id") ?? "").trim();
   const startsAtInput = String(formData.get("starts_at") ?? "").trim();
   const brandSlug = String(formData.get("scheduled_brand_slug") ?? "").trim();
-  const heroVideoUrl = String(formData.get("scheduled_hero_video_url") ?? "").trim();
-  const heroImageUrlInput = String(formData.get("scheduled_hero_image_url") ?? "").trim();
+  const heroVideoUrl = cleanHttpsUrl(String(formData.get("scheduled_hero_video_url") ?? ""), "Hero video URL", { allowSiteRelative: true });
+  const heroImageUrlInput = cleanHttpsUrl(String(formData.get("scheduled_hero_image_url") ?? ""), "Hero image URL", { allowSiteRelative: true });
   const ctaLabel = String(formData.get("scheduled_cta_label") ?? "").trim();
   const heroFile = formData.get("scheduled_hero_image_file");
 

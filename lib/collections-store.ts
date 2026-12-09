@@ -1,3 +1,4 @@
+import { uniqueSlug } from "@/lib/admin-input";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import type { StreetProduct } from "@/lib/catalog";
 
@@ -217,6 +218,12 @@ export async function getPublicCollection(slug: string): Promise<{ title: string
     console.error("Street public collection read failed", error);
     return null;
   }
+}
+
+/** `base`, or `base-2`, `base-3`... the first collection slug not already in use (a repeated title must not collide). */
+export async function uniqueCollectionSlug(base: string): Promise<string> {
+  const rows = await supabaseRest<Array<{ slug: string }>>(`collections?select=slug&slug=like.${encodeURIComponent(base)}*`, { noStore: true });
+  return uniqueSlug(base, rows.map((row) => row.slug));
 }
 
 export async function createCollection(input: { slug: string; title: string; subtitle?: string; coverImageUrl?: string }): Promise<void> {
