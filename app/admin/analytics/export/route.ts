@@ -1,17 +1,9 @@
 import { NextRequest } from "next/server";
-import { getRecentOutboundClicks, getRecentSiteEvents, type SiteEventRow } from "@/lib/analytics";
+import { ANALYTICS_ROW_CAP, getRecentOutboundClicks, getRecentSiteEvents, type SiteEventRow } from "@/lib/analytics";
+import { csv, countOutboundByProduct } from "@/lib/csv-export";
 import { resolveAnalyticsRange } from "@/lib/date-range";
 import { hasPermission } from "@/lib/admin-guard";
 import { getAdminTimeZone } from "@/lib/admin-timezone";
-
-function csvCell(value: unknown) {
-  const text = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
-function csv(headers: string[], rows: unknown[][]) {
-  return [headers.map(csvCell).join(","), ...rows.map((row) => row.map(csvCell).join(","))].join("\n");
-}
 
 function metadataString(event: SiteEventRow, key: string) {
   const value = event.metadata?.[key];
@@ -32,9 +24,13 @@ export async function GET(request: NextRequest) {
   );
   const dataset = request.nextUrl.searchParams.get("dataset") ?? "events";
   const since = new Date(rangeInfo.startMs).toISOString();
-  const [rawEvents, rawOutbound] = await Promise.all([getRecentSiteEvents(50000, since), getRecentOutboundClicks(50000, since)]);
+  const [rawEvents, rawOutbound] = await Promise.all([getRecentSiteEvents(ANALYTICS_ROW_CAP, since), getRecentOutboundClicks(ANALYTICS_ROW_CAP, since)]);
   const events = rawEvents.filter((event) => new Date(event.created_at).getTime() < rangeInfo.endMs);
   const outbound = rawOutbound.filter((click) => new Date(click.created_at).getTime() < rangeInfo.endMs);
+
+  // The newest rows come first, so hitting the cap means the oldest rows in the range are missing.
+  // Say so in the file name and a header instead of handing over a quietly partial file.
+  const truncated = rawEvents.length >= ANALYTICS_ROW_CAP || (dataset === "products" && rawOutbound.length >= ANALYTICS_ROW_CAP);
 
   let output: string;
   if (dataset === "products") {
@@ -47,11 +43,10 @@ export async function GET(request: NextRequest) {
       if (event.event_type === "product_view") row.views += 1;
       rows.set(event.product_id, row);
     }
-    for (const click of outbound) {
-      if (!click.product_slug) continue;
-      const match = [...rows.entries()].find(([, row]) => row.title === click.product_slug);
-      if (match) match[1].outbound += 1;
-    }
+    // Match outbound clicks to products by product id (the old code compared a title with a slug,
+    // which almost never matched, so the outbound column showed 0).
+    const outboundByProduct = countOutboundByProduct(outbound);
+    for (const [id, row] of rows) row.outbound = outboundByProduct.get(id) ?? 0;
     output = csv(["product_id", "title", "brand", "impressions", "clicks", "ctr", "views", "outbound", "view_to_outbound"], [...rows.entries()].map(([id, row]) => [id, row.title, row.brand, row.impressions, row.clicks, row.impressions ? row.clicks / row.impressions : 0, row.views, row.outbound, row.views ? row.outbound / row.views : 0]));
   } else if (dataset === "searches") {
     const searches = new Map<string, { searches: number; zeroResults: number; totalResults: number }>();
@@ -72,8 +67,9 @@ export async function GET(request: NextRequest) {
   return new Response(output, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="street-analytics-${dataset}-${rangeInfo.startDateInput}_to_${rangeInfo.endDateInput}.csv"`,
+      "Content-Disposition": `attachment; filename="street-analytics-${dataset}-${rangeInfo.startDateInput}_to_${rangeInfo.endDateInput}${truncated ? `-PARTIAL-newest-${ANALYTICS_ROW_CAP}-rows` : ""}.csv"`,
       "Cache-Control": "no-store",
+      ...(truncated ? { "X-Export-Truncated": "true", "X-Export-Row-Cap": String(ANALYTICS_ROW_CAP) } : {}),
     },
   });
 }
