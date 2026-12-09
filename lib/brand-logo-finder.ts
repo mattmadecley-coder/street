@@ -1,3 +1,4 @@
+import { safeFetch } from "@/lib/safe-fetch";
 import { fetchBrandMetadata } from "@/lib/brand-metadata";
 import type { StreetBrand } from "@/lib/brands";
 
@@ -28,7 +29,7 @@ export async function findBrandLogo(storeUrl: string): Promise<LogoCandidate | n
   if (!apiKey) return null;
 
   try {
-    const response = await fetch(storeUrl, { headers, signal: AbortSignal.timeout(15_000) });
+    const response = await safeFetch(storeUrl, { headers, signal: AbortSignal.timeout(15_000) });
     if (!response.ok) return null;
     const html = await response.text();
     const imgTags = html.match(/<img\b[^>]*>/gi) ?? [];

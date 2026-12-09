@@ -1,3 +1,4 @@
+import { safeFetch } from "@/lib/safe-fetch";
 export type PublicProduct = {
   id: number | string;
   title: string;
@@ -77,7 +78,7 @@ function normalizeProduct(product: ProductPageResponse): PublicProduct {
 
 export async function fetchPublicProductPages(baseUrl: string): Promise<PublicProduct[]> {
   try {
-    const collection = await fetch(`${baseUrl}/collections/all`, { cache: "no-store", headers });
+    const collection = await safeFetch(`${baseUrl}/collections/all`, { cache: "no-store", headers });
     if (!collection.ok) return [];
 
     const html = await collection.text();
@@ -87,7 +88,7 @@ export async function fetchPublicProductPages(baseUrl: string): Promise<PublicPr
 
     const results = await Promise.all(
       [...handles].slice(0, 60).map(async (handle) => {
-        const response = await fetch(`${baseUrl}/products/${handle}.js`, { cache: "no-store", headers });
+        const response = await safeFetch(`${baseUrl}/products/${handle}.js`, { cache: "no-store", headers });
         if (!response.ok) return null;
         return normalizeProduct(JSON.parse(await response.text()) as ProductPageResponse);
       }),

@@ -1,3 +1,4 @@
+import { safeFetch } from "@/lib/safe-fetch";
 import type { StreetBrand } from "@/lib/brands";
 
 // imageUrl: the one photo (of the product's full set) that best represents
@@ -54,8 +55,8 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean): Importe
 // cron batch until Vercel's own function timeout kills the whole run — this
 // timeout ensures one slow/unresponsive brand only ever costs its own budget.
 const FETCH_TIMEOUT_MS = 15_000;
-async function json<T>(url: string): Promise<T | null> { try { const response = await fetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); return response.ok ? JSON.parse(await response.text()) as T : null; } catch { return null; } }
-async function handles(base: string) { try { const response = await fetch(`${base}/collections/all`, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); if (!response.ok) return []; const items = new Set<string>(); for (const match of (await response.text()).matchAll(/\/products\/([a-z0-9-]+)/gi)) items.add(match[1]); return [...items].slice(0, 120); } catch { return []; } }
+async function json<T>(url: string): Promise<T | null> { try { const response = await safeFetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); return response.ok ? JSON.parse(await response.text()) as T : null; } catch { return null; } }
+async function handles(base: string) { try { const response = await safeFetch(`${base}/collections/all`, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); if (!response.ok) return []; const items = new Set<string>(); for (const match of (await response.text()).matchAll(/\/products\/([a-z0-9-]+)/gi)) items.add(match[1]); return [...items].slice(0, 120); } catch { return []; } }
 
 // ---------------------------------------------------------------------
 // Tier 3: generic fallback for stores tiers 1 & 2 can't read at all.
@@ -93,7 +94,7 @@ async function mapWithConcurrency<T, R>(items: T[], limit: number, callback: (it
 
 async function fetchHtml(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await safeFetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!response.ok) return null;
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.includes("html") && !contentType.includes("xml")) return null;

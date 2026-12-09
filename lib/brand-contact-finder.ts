@@ -4,6 +4,7 @@
 // access control. Shopify stores are required to publish a contact address at
 // /policies/contact-information, so that's usually the best source.
 
+import { safeFetch } from "@/lib/safe-fetch";
 import { supabaseRest } from "@/lib/supabase-rest";
 
 const PAGES = [
@@ -70,9 +71,8 @@ function scoreEmail(email: string, storeRoot: string, page: string) {
 
 async function fetchPage(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url, {
+    const response = await safeFetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; StreetBot/1.0; +https://streetdotcom.com)", Accept: "text/html" },
-      redirect: "follow",
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
     });
