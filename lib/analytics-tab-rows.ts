@@ -51,3 +51,15 @@ export function mergeTabRows<T extends { created_at: string }>(base: T[], detail
   const events = [...base.filter(keep), ...detail.filter(keep)].sort((a, b) => at(b) - at(a));
   return { events, truncated: baseTruncated || detailTruncated };
 }
+
+/**
+ * Lower bound for the detail read. When the base read was capped, its oldest row
+ * is the coverage floor (mergeTabRows drops anything older), so the detail read
+ * starts there instead of fetching up to another cap of rows that are discarded.
+ * Otherwise the detail read uses the requested cut-off.
+ */
+export function detailReadSince<T extends { created_at: string }>(base: T[], cap: number, sinceIso: string): string {
+  if (base.length < cap || !base.length) return sinceIso;
+  const floorMs = at(base[base.length - 1]);
+  return floorMs > Date.parse(sinceIso) ? new Date(floorMs).toISOString() : sinceIso;
+}
