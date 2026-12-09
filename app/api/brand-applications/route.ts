@@ -1,12 +1,22 @@
 import { NextResponse } from "next/server";
 import { supabaseRest } from "@/lib/supabase-rest";
 import { notifyNewBrandApplication } from "@/lib/application-notify";
+import { clientIp, rateLimited } from "@/lib/email-marketing";
 
 const clean = (value: unknown, max = 500) => String(value ?? "").trim().slice(0, max);
 
 export async function POST(request: Request) {
+  // Same protection as the other public form routes: a small per-address limit, checked
+  // before anything is read or written. Five tries in ten minutes is plenty for a real
+  // brand fixing a typo.
+  if (rateLimited(`brand-app:${clientIp(request)}`, 5, 10 * 60_000)) {
+    return NextResponse.json({ error: "Too many tries. Please wait a few minutes and try again." }, { status: 429 });
+  }
+
   try {
     const body = await request.json();
+    // Honeypot: real people never see or fill this field. Pretend success, store nothing.
+    if (clean(body.internalRef)) return NextResponse.json({ ok: true }, { status: 201 });
     const application = {
       brand_name: clean(body.brandName, 140),
       applicant_name: clean(body.applicantName, 140),
