@@ -1,7 +1,7 @@
 import styles from "@/app/admin/admin.module.css";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { EmailTabs } from "@/components/admin/email-tabs";
-import { supabaseRest } from "@/lib/supabase-rest";
+import { loadEmailOverviewData } from "@/lib/email-overview";
 import { reportsConfig } from "@/lib/brand-report";
 import { requireUser } from "@/lib/admin-guard";
 
@@ -23,12 +23,7 @@ function countBy<T>(rows: T[], pick: (row: T) => string) {
 
 export default async function AdminEmailOverviewPage() {
   await requireUser();
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const [contacts, popup, brandEmails] = await Promise.all([
-    supabaseRest<ContactLite[]>("email_contacts?select=status,phone,source,device_type,emails_sent,open_count,click_count,created_at&order=created_at.desc&limit=10000", { revalidateSeconds: 60 }).catch(() => []),
-    supabaseRest<PopupEvent[]>(`email_popup_events?select=type,created_at&created_at=gte.${since30}&limit=20000`, { revalidateSeconds: 60 }).catch(() => []),
-    supabaseRest<{ status: string; open_count: number; first_clicked_at: string | null }[]>("brand_report_emails?select=status,open_count,first_clicked_at&status=eq.sent&limit=5000", { revalidateSeconds: 60 }).catch(() => []),
-  ]);
+  const { contacts, popup, brandEmails, failed: dataFailed, truncated: dataTruncated } = await loadEmailOverviewData();
   const config = reportsConfig();
 
   const day = 86_400_000;
@@ -67,6 +62,8 @@ export default async function AdminEmailOverviewPage() {
       <p className={styles.subtitle}>
         Two audiences: <strong>customers</strong> who sign up on the site, and <strong>brands</strong> we email their daily reports. Sending from <strong>{config.from}</strong>.
       </p>
+      {dataFailed ? <p className={styles.noticeError} role="alert">Some email data could not be loaded right now. Numbers below may be missing, not zero.</p> : null}
+      {dataTruncated ? <p className={styles.rowMeta}>Very large lists: figures cover the newest records only.</p> : null}
       <div className={styles.dashboardIntro}>
         <div>
           <p className="eyebrow">Marketing workspace</p>
