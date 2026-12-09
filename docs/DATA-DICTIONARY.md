@@ -16,6 +16,7 @@ A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migr
 - `homepage_feature_schedule` the featured brand scheduled for the homepage.
 - `site_settings` simple site-wide settings.
 - `classification_worker_state` the lease that stops two classifier workers running at once.
+- `classification_run_budget` and `classification_budget_batches` the per-run AI spend budget (one row of counters, plus one row per reservation so retries are charged once).
 - `brand_applications` brands that applied through the public form.
 - `brand_contacts` contact details for brands.
 - `brand_report_emails` brand performance report emails and their send state.
