@@ -78,7 +78,7 @@ const CONTACT_COLUMNS = "id,email,token,status,phone,tags,created_at,emails_sent
 
 /** Everyone who would receive a campaign to this segment: matching AND currently subscribed. */
 export async function audienceFor(definition: SegmentDefinition, nowMs: number = Date.now(), maxRows = 100000): Promise<ContactForSend[]> {
-  const rows = await supabaseRestAll<ContactForSend[]>(`email_contacts?select=${CONTACT_COLUMNS}&status=eq.subscribed&order=created_at.asc`, 1000, maxRows);
+  const rows = await supabaseRestAll<ContactForSend[]>(`email_contacts?select=${CONTACT_COLUMNS}&status=eq.subscribed&order=created_at.asc,id.asc`, 1000, maxRows);
   return rows.filter((contact) => evaluateSegment(definition, contact, nowMs));
 }
 

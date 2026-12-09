@@ -196,7 +196,7 @@ export async function getCampaignExperience(code: string, includeInactive = fals
 export async function getLeaderboard(campaignId: string, maxRows = 200000): Promise<FitWarsLeaderboardRow[]> {
   const [outfits, votes] = await Promise.all([
     supabaseRest<FitWarsOutfit[]>(`fit_wars_outfits?campaign_id=eq.${encodeURIComponent(campaignId)}&is_active=eq.true&permission_status=eq.approved&select=id,display_name,image_url&order=created_at.asc`, { noStore: true }),
-    supabaseRestAll<Array<{ choice_outfit_id: string }>>(`fit_wars_votes?campaign_id=eq.${encodeURIComponent(campaignId)}&select=choice_outfit_id&order=created_at.asc`, 1000, maxRows),
+    supabaseRestAll<Array<{ choice_outfit_id: string }>>(`fit_wars_votes?campaign_id=eq.${encodeURIComponent(campaignId)}&select=choice_outfit_id&order=created_at.asc,id.asc`, 1000, maxRows),
   ]);
   const counts = new Map<string, number>();
   for (const vote of votes) counts.set(vote.choice_outfit_id, (counts.get(vote.choice_outfit_id) ?? 0) + 1);

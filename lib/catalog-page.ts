@@ -278,7 +278,7 @@ async function getSearchBrands(): Promise<SearchBrand[]> {
 
 async function getProductPopularityScores() {
   try {
-    const rows = await supabaseRestAll<PopularityRow[]>("catalog_product_popularity?select=product_id,popularity_score");
+    const rows = await supabaseRestAll<PopularityRow[]>("catalog_product_popularity?select=product_id,popularity_score&order=product_id.asc");
     return new Map(rows.map((row) => [row.product_id, number(row.popularity_score)]));
   } catch (error) {
     console.error("Street product popularity read failed", error);

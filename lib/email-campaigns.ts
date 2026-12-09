@@ -125,7 +125,7 @@ export function computeStats(rows: SendRow[], unsubscribed = 0): CampaignStats {
 
 export async function loadCampaignSends(campaignId: string, maxRows = 20000): Promise<SendRow[]> {
   if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<SendRow[]>(`email_campaign_sends?campaign_id=eq.${campaignId}&select=id,contact_id,email,status,error,sent_at,delivered_at,first_opened_at,open_count,first_clicked_at,click_count,bounced_at,complained_at&order=created_at.asc`, 1000, maxRows);
+  return supabaseRestAll<SendRow[]>(`email_campaign_sends?campaign_id=eq.${campaignId}&select=id,contact_id,email,status,error,sent_at,delivered_at,first_opened_at,open_count,first_clicked_at,click_count,bounced_at,complained_at&order=created_at.asc,id.asc`, 1000, maxRows);
 }
 
 export async function countUnsubscribes(campaignId: string): Promise<number> {

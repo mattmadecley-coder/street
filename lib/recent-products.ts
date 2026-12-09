@@ -15,7 +15,7 @@ export const getRecentlyAddedProductIds = cache(async (): Promise<Set<string>> =
 
   try {
     const rows = await supabaseRestAll<Array<{ id: string }>>(
-      `products?select=id&is_active=eq.true&is_hidden=eq.false&created_at=gte.${encodeURIComponent(cutoff)}&order=created_at.desc`
+      `products?select=id&is_active=eq.true&is_hidden=eq.false&created_at=gte.${encodeURIComponent(cutoff)}&order=created_at.desc,id.desc`
     );
     return new Set(rows.map((row) => row.id));
   } catch (error) {

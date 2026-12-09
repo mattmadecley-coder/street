@@ -34,9 +34,9 @@ export async function loadEmailOverviewData(nowMs: number = Date.now()): Promise
     }
   };
   const [contacts, popup, brandEmails] = await Promise.all([
-    safe(() => supabaseRestAll<OverviewContact[]>("email_contacts?select=status,phone,source,device_type,emails_sent,open_count,click_count,created_at&order=created_at.desc", 1000, OVERVIEW_CONTACT_CAP, opts)),
-    safe(() => supabaseRestAll<OverviewPopupEvent[]>(`email_popup_events?select=type,created_at&created_at=gte.${encodeURIComponent(since30)}&order=created_at.desc`, 1000, OVERVIEW_POPUP_CAP, opts)),
-    safe(() => supabaseRestAll<OverviewBrandEmail[]>("brand_report_emails?select=status,open_count,first_clicked_at&status=eq.sent&order=created_at.desc", 1000, OVERVIEW_BRAND_EMAIL_CAP, opts)),
+    safe(() => supabaseRestAll<OverviewContact[]>("email_contacts?select=status,phone,source,device_type,emails_sent,open_count,click_count,created_at&order=created_at.desc,id.desc", 1000, OVERVIEW_CONTACT_CAP, opts)),
+    safe(() => supabaseRestAll<OverviewPopupEvent[]>(`email_popup_events?select=type,created_at&created_at=gte.${encodeURIComponent(since30)}&order=created_at.desc,id.desc`, 1000, OVERVIEW_POPUP_CAP, opts)),
+    safe(() => supabaseRestAll<OverviewBrandEmail[]>("brand_report_emails?select=status,open_count,first_clicked_at&status=eq.sent&order=created_at.desc,id.desc", 1000, OVERVIEW_BRAND_EMAIL_CAP, opts)),
   ]);
   const truncated = contacts.length >= OVERVIEW_CONTACT_CAP || popup.length >= OVERVIEW_POPUP_CAP || brandEmails.length >= OVERVIEW_BRAND_EMAIL_CAP;
   return { contacts, popup, brandEmails, failed, truncated };

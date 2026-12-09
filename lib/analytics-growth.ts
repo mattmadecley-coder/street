@@ -52,5 +52,5 @@ export async function getCampaignDaily(since: string): Promise<CampaignDailyRow[
 
 export async function getPositionDaily(since: string): Promise<PositionDailyRow[]> {
   if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<PositionDailyRow[]>(`analytics_position_daily?select=day,source_component,position,impressions,product_clicks,impression_sessions,click_sessions&${sinceFilter(since)}&order=day.desc`, 500);
+  return supabaseRestAll<PositionDailyRow[]>(`analytics_position_daily?select=day,source_component,position,impressions,product_clicks,impression_sessions,click_sessions&${sinceFilter(since)}&order=day.desc,source_component.asc,position.asc`, 500);
 }
