@@ -34,6 +34,12 @@ function requiredId(formData: FormData, name: string) {
   return value;
 }
 
+// Optional id fields (edit vs create): empty means create; anything else must be a real UUID, so it cannot add query filters.
+function optionalId(formData: FormData, name: string) {
+  const value = String(formData.get(name) ?? "").trim();
+  return value ? requiredId(formData, name) : "";
+}
+
 export async function createCampaign(formData: FormData) {
   const actor = await requirePermission("analytics.write");
   const schoolName = cleanFitWarsText(formData.get("school_name"), 120);
@@ -98,7 +104,7 @@ export async function setCampaignStatus(formData: FormData) {
 export async function saveOutfit(formData: FormData) {
   const actor = await requirePermission("analytics.write");
   const campaignId = requiredId(formData, "campaign_id");
-  const id = String(formData.get("outfit_id") ?? "").trim();
+  const id = optionalId(formData, "outfit_id");
   const displayName = cleanFitWarsText(formData.get("display_name"), 100);
   const sourceType = (String(formData.get("source_type") ?? "url") as FitWarsSourceType);
   const permissionStatus = (String(formData.get("permission_status") ?? "pending") as FitWarsPermissionStatus);
@@ -141,7 +147,7 @@ export async function removeOutfit(formData: FormData) {
 export async function saveMatchup(formData: FormData) {
   const actor = await requirePermission("analytics.write");
   const campaignId = requiredId(formData, "campaign_id");
-  const id = String(formData.get("matchup_id") ?? "").trim();
+  const id = optionalId(formData, "matchup_id");
   const left = requiredId(formData, "left_outfit_id");
   const right = requiredId(formData, "right_outfit_id");
   const position = Math.max(1, Number(formData.get("position") ?? 1) || 1);
@@ -174,7 +180,7 @@ export async function saveCommentary(formData: FormData) {
   const actor = await requirePermission("analytics.write");
   const campaignId = requiredId(formData, "campaign_id");
   const matchupId = requiredId(formData, "matchup_id");
-  const id = String(formData.get("commentary_id") ?? "").trim();
+  const id = optionalId(formData, "commentary_id");
   const body = cleanFitWarsText(formData.get("body"), 500);
   if (!body) return back(campaignId, "Add a commentary message.");
   const payload = { matchup_id: matchupId, body, link_label: cleanFitWarsText(formData.get("link_label"), 80) || null, link_url: cleanPublicUrl(formData.get("link_url")) ?? null, position: Math.max(1, Number(formData.get("message_position") ?? 1) || 1), is_active: true, updated_at: new Date().toISOString() };
