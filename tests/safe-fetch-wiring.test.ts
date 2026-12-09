@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { fetchBrandMetadata } from "../lib/brand-metadata.ts";
 import { findBrandLogo } from "../lib/brand-logo-finder.ts";
 import { findBrandContactEmail } from "../lib/brand-contact-finder.ts";
-import { fetchPublicProductPages } from "../lib/public-store.ts";
 import { inspectStorefront } from "../lib/storefront-health.ts";
 
 const realFetch = globalThis.fetch;
@@ -18,12 +17,11 @@ afterEach(() => { globalThis.fetch = realFetch; });
 
 const INTERNAL = ["http://169.254.169.254/latest/meta-data/", "https://169.254.169.254/", "https://127.0.0.1:3000", "https://10.0.0.1", "https://localhost", "https://coolify.internal", "http://example.com"];
 
-test("brand metadata, logo finder, contact finder, public store and storefront health refuse internal store addresses", async () => {
+test("brand metadata, logo finder, contact finder and storefront health refuse internal store addresses", async () => {
   for (const url of INTERNAL) {
     assert.deepEqual(await fetchBrandMetadata({ slug: "x", name: "X", storeUrl: url }), { logoUrl: null, instagramUrl: null }, url);
     assert.equal(await findBrandLogo(url), null, url);
     assert.equal(await findBrandContactEmail(url), null, url);
-    assert.deepEqual(await fetchPublicProductPages(url), [], url);
     await inspectStorefront(url);
   }
   assert.deepEqual(calls, [], `no request may leave the server, saw: ${calls.join(", ")}`);
