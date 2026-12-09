@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { sendGAEvent } from "@next/third-parties/google";
+import { createErrorEventGate } from "@/lib/error-event-gate";
 
 const VISITOR_KEY = "street-visitor-v1";
 const SESSION_KEY = "street-session-v1";
@@ -261,16 +262,21 @@ export function AnalyticsTracker() {
   useEffect(() => {
     if (trackingDisabled()) return;
 
+    // Each distinct error is reported once per page load, with a small cap per type (audit A12).
+    const allowErrorEvent = createErrorEventGate();
     const handleWindowError = (event: ErrorEvent) => {
+      if (!allowErrorEvent("javascript_error", `${event.message}|${event.filename}|${event.lineno}`.slice(0, 300))) return;
       void trackStreetEvent("javascript_error", { sourceComponent: "window", metadata: { message: event.message.slice(0, 500), filename: event.filename, line: event.lineno, column: event.colno } });
     };
     const handleUnhandled = (event: PromiseRejectionEvent) => {
       const reason = event.reason instanceof Error ? event.reason.message : String(event.reason ?? "Unknown rejection");
+      if (!allowErrorEvent("unhandled_rejection", reason.slice(0, 300))) return;
       void trackStreetEvent("unhandled_rejection", { sourceComponent: "window", metadata: { reason: reason.slice(0, 500) } });
     };
     const handleResourceError = (event: Event) => {
       const target = event.target;
       if (target instanceof HTMLImageElement) {
+        if (!allowErrorEvent("broken_image", (target.currentSrc || target.src).slice(0, 300))) return;
         void trackStreetEvent("broken_image", { sourceComponent: "image", metadata: { src: target.currentSrc || target.src, alt: target.alt } });
       }
     };

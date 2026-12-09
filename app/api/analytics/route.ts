@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { payloadMatchesTrackingIdentity, trackingIdentityForRequest } from "@/lib/analytics-request";
 import { logSiteEvent } from "@/lib/analytics";
 import { flagBurstVisitor, trackEventForBurstGuard } from "@/lib/bot-guard";
+import { MAX_ANALYTICS_BODY_CHARS, limitMetadata } from "@/lib/analytics-limits";
 
 const text = (value: unknown, max = 500) => typeof value === "string" ? value.trim().slice(0, max) || undefined : undefined;
 const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -23,7 +24,13 @@ export async function POST(request: NextRequest) {
     const identity = trackingIdentityForRequest(request);
     if (!identity) return NextResponse.json({ ok: true, ignored: true }, { status: 202 });
 
-    const body = await request.json() as Record<string, unknown>;
+    // Size limit (audit A12): real events are under 3 KB. Check the declared length first,
+    // then the actual text, so an oversized or lying request is refused before it is parsed.
+    const declaredLength = Number(request.headers.get("content-length") ?? "0");
+    if (declaredLength > MAX_ANALYTICS_BODY_CHARS) return NextResponse.json({ ok: false, error: "Payload too large" }, { status: 413 });
+    const rawBody = await request.text();
+    if (rawBody.length > MAX_ANALYTICS_BODY_CHARS) return NextResponse.json({ ok: false, error: "Payload too large" }, { status: 413 });
+    const body = JSON.parse(rawBody) as Record<string, unknown>;
     if (!payloadMatchesTrackingIdentity(identity, body.anonymousUserId, body.sessionId)) {
       return NextResponse.json({ ok: true, ignored: true }, { status: 202 });
     }
@@ -74,7 +81,7 @@ export async function POST(request: NextRequest) {
       utmCampaign: text(body.utmCampaign, 240),
       utmContent: text(body.utmContent, 240),
       utmTerm: text(body.utmTerm, 240),
-      metadata: body.metadata && typeof body.metadata === "object" ? body.metadata as Record<string, unknown> : {},
+      metadata: limitMetadata(body.metadata),
     });
     return NextResponse.json({ ok: true }, { status: 202 });
   } catch (error) {
