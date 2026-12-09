@@ -1,5 +1,6 @@
 import { supabaseRest } from "@/lib/supabase-rest";
 import { EMAIL_POPUP_DEFAULTS, mergePopupConfig, type EmailPopupConfig } from "@/lib/email-popup-config";
+import { clientIpFromHeaders } from "@/lib/client-ip";
 
 export type EmailContact = {
   id: string;
@@ -64,7 +65,7 @@ export function rateLimited(key: string, limit = 8, windowMs = 60_000) {
 }
 
 export function clientIp(request: Request) {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  return clientIpFromHeaders(request.headers);
 }
 
 export function deviceFromUserAgent(ua: string | null) {

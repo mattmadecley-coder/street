@@ -14,18 +14,12 @@ import { requiresTwoFactor, twoStepEnabled } from "@/lib/admin-permissions";
 import { getPrincipal, actorOf } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
 import { safeAdminPath } from "@/lib/safe-redirect";
+import { clientIpFromHeaders } from "@/lib/client-ip";
 
 async function clientIp(): Promise<string> {
-  const requestHeaders = await headers();
-  // Never trust the left-most x-forwarded-for entry: it is whatever the client
-  // sent. Prefer the CDN's header, then the right-most entry (the one our own
-  // reverse proxy appended). The global lockout bucket in admin-auth.ts covers
-  // anything spoofed past this.
-  const cdnIp = requestHeaders.get("cf-connecting-ip")?.trim();
-  if (cdnIp) return cdnIp;
-  const forwardedFor = requestHeaders.get("x-forwarded-for");
-  if (forwardedFor) return forwardedFor.split(",").map((part) => part.trim()).filter(Boolean).pop() || "unknown";
-  return requestHeaders.get("x-real-ip") ?? "unknown";
+  // Same rules as every public route (see lib/client-ip.ts). The global lockout bucket in
+  // admin-auth.ts covers anything spoofed past this.
+  return clientIpFromHeaders(await headers());
 }
 
 const COOKIE_BASE = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const;
