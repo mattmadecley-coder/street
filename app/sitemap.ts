@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getAllProductSitemapEntries, getBrandDirectory } from "@/lib/catalog-store";
+import { PRODUCTS_PER_SITEMAP, sitemapPageCount } from "@/lib/sitemap-index";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
@@ -16,11 +17,9 @@ export const revalidate = 3600;
 // effectively can't be indexed. Paginating via generateSitemaps() below
 // removes the cap instead of just raising it, so this doesn't quietly
 // regress again as the catalog keeps growing.
-const PRODUCTS_PER_SITEMAP = 10000;
-
 export async function generateSitemaps() {
   const products = await getAllProductSitemapEntries();
-  const pageCount = Math.max(1, Math.ceil(products.length / PRODUCTS_PER_SITEMAP));
+  const pageCount = sitemapPageCount(products.length);
   return Array.from({ length: pageCount }, (_, id) => ({ id }));
 }
 
