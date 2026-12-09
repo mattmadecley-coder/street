@@ -138,3 +138,38 @@ export async function countUnsubscribes(campaignId: string): Promise<number> {
 }
 
 export const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 1000) / 10}%` : "–");
+
+export type CampaignListStats = { sent: number; opened: number; clicked: number };
+
+/**
+ * Sent / opened / clicked per campaign for the campaigns list, using count-only requests
+ * (3 per campaign, 8 campaigns at a time) instead of downloading every sent row (audit D5).
+ * "Opened" keeps its old meaning: a first-open time, an open count, or any click.
+ * Campaigns with no sent rows are left out, as before. `failed` is true if any count could not be read.
+ */
+export async function loadCampaignListStats(campaignIds: string[]): Promise<{ stats: Map<string, CampaignListStats>; failed: boolean }> {
+  const stats = new Map<string, CampaignListStats>();
+  let failed = false;
+  const count = async (id: string, extra: string): Promise<number> => {
+    const page = await supabaseRestPage<{ campaign_id: string }>(`email_campaign_sends?select=campaign_id&campaign_id=eq.${encodeURIComponent(id)}&status=eq.sent${extra}`, { from: 0, to: 0 }, { revalidateSeconds: 60 });
+    return page.total;
+  };
+  const BATCH = 8;
+  for (let start = 0; start < campaignIds.length; start += BATCH) {
+    const batch = campaignIds.slice(start, start + BATCH);
+    await Promise.all(batch.map(async (id) => {
+      try {
+        const [sent, opened, clicked] = await Promise.all([
+          count(id, ""),
+          count(id, "&or=(first_opened_at.not.is.null,open_count.gt.0,click_count.gt.0)"),
+          count(id, "&click_count=gt.0"),
+        ]);
+        if (sent > 0) stats.set(id, { sent, opened, clicked });
+      } catch (error) {
+        failed = true;
+        console.error("Campaign list stats read failed", error);
+      }
+    }));
+  }
+  return { stats, failed };
+}
