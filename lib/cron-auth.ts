@@ -50,15 +50,41 @@ export async function hasQStashSignature(
 }
 
 /**
- * Combined check for the /api/cron/* routes: accepts either the existing
- * CRON_SECRET bearer token (manual calls, GitHub Actions' workflow_dispatch
- * fallback) or a verified QStash signature (QStash Schedules). Routes that
- * also accept an internal watchdog token check that separately and OR it in.
+ * The URLs QStash may have signed for this request. QStash signs the exact
+ * destination it was given (https://streetdotcom.com/api/cron/...). Behind the
+ * reverse proxy the Request's own url can carry the container's internal host
+ * (the standalone server binds HOSTNAME=0.0.0.0), which never equals what
+ * QStash signed, so a genuine signature was rejected. Try the request's url,
+ * then the public site URL (NEXT_PUBLIC_SITE_URL) plus the same path and query.
+ * Every candidate is still verified against the signature, so this only
+ * changes which host name is compared, never whether a signature is required.
  */
+export function qstashCandidateUrls(requestUrl: string, env: Record<string, string | undefined> = process.env): string[] {
+  const urls = [requestUrl];
+  const site = (env.NEXT_PUBLIC_SITE_URL ?? "").trim().replace(/\/+$/, "");
+  if (site) {
+    try {
+      const parsed = new URL(requestUrl);
+      const publicUrl = `${site}${parsed.pathname}${parsed.search}`;
+      if (!urls.includes(publicUrl)) urls.push(publicUrl);
+    } catch {
+      // unparseable request url: only the request's own url is tried
+    }
+  }
+  return urls;
+}
+
 export async function isAuthorizedCronRequest(request: Request): Promise<boolean> {
   if (hasCronSecretAccess(request.headers.get("authorization"))) return true;
   const signature = request.headers.get("upstash-signature");
   if (!signature) return false;
   const body = await request.text().catch(() => "");
-  return hasQStashSignature(signature, request.url, body);
+  const urls = qstashCandidateUrls(request.url);
+  for (const url of urls) {
+    if (await hasQStashSignature(signature, url, body)) return true;
+  }
+  // A signature was presented but matched none of the candidate urls: leave one
+  // line (no signature or key contents) so a wrong host or rotated key is visible in the logs.
+  console.warn("Street cron QStash signature rejected", { triedUrls: urls.map((u) => { try { const x = new URL(u); return `${x.origin}${x.pathname}`; } catch { return "unparseable"; } }) });
+  return false;
 }
