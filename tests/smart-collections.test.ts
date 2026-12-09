@@ -3,7 +3,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import * as db from "./fakes/supabase-rest.ts";
 import { cleanCriteria, criteriaToParams, paramsToQuery, describeCriteria, isEmptyCriteria } from "../lib/product-criteria.ts";
-import { cleanSmartRules, sanitizeSmartRules, validateSmartRules, diffMembership, syncSmartCollection, syncAllSmartCollections, saveSmartRules, MAX_SMART_LIMIT } from "../lib/smart-collections.ts";
+import { cleanSmartRules, sanitizeSmartRules, validateSmartRules, diffMembership, syncSmartCollection, syncAllSmartCollections, saveSmartRules, saveSmartRule, loadSmartRules, loadSmartRule, recordSmartSync, MAX_SMART_LIMIT } from "../lib/smart-collections.ts";
 import { cleanFilterParams, sanitizeSavedFilters, withSavedFilter, withoutSavedFilter, filterHref, MAX_SAVED_FILTERS } from "../lib/saved-filters.ts";
 
 const NOW = Date.parse("2026-10-13T12:00:00Z");
@@ -106,7 +106,7 @@ test("daily sync: only enabled collections are updated and the time is recorded"
   });
   const outcome = await syncAllSmartCollections(NOW);
   assert.deepEqual(outcome, { synced: 1, errors: [] });
-  const stored = db.__rows("admin_state").find((row) => row.key === "smart_collection_rules").value;
+  const { rules: stored } = await loadSmartRules();
   assert.equal(stored[COLLECTION].lastSyncAt, new Date(NOW).toISOString());
   assert.equal(stored[COLLECTION].lastCount, 2);
   assert.equal(stored["22222222-2222-4222-8222-222222222222"].lastSyncAt, undefined);
@@ -141,4 +141,52 @@ test("saved views: names are required, same name replaces, the list is bounded",
 test("saved views: malformed stored data is ignored", () => {
   assert.deepEqual(sanitizeSavedFilters("nope"), []);
   assert.deepEqual(sanitizeSavedFilters([{ name: "", id: "abcdef" }, { name: "ok", id: "../../x" }, null, { name: "fine", id: "abcdef-12", params: { q: "a" } }]).map((f) => f.name), ["fine"]);
+});
+
+// Audit D4: one row per collection, so saves and syncs can no longer overwrite each other.
+const OTHER = "33333333-3333-4333-8333-333333333333";
+
+test("D4: saving one collection never changes another's stored rules", async () => {
+  await saveSmartRule(COLLECTION, cleanSmartRules({ enabled: true, criteria: { maxPrice: 100 } }));
+  await saveSmartRule(OTHER, cleanSmartRules({ enabled: true, criteria: { maxPrice: 50 }, limit: 7 }));
+  const before = (await loadSmartRules()).rules;
+  await saveSmartRule(COLLECTION, cleanSmartRules({ enabled: false, criteria: { maxPrice: 10 } }));
+  const after = (await loadSmartRules()).rules;
+  assert.deepEqual(after[OTHER], before[OTHER]);
+  assert.equal(after[COLLECTION].enabled, false);
+});
+
+test("D4: an edit made while a sync is running is kept (the old whole-map write lost it)", async () => {
+  await saveSmartRule(COLLECTION, cleanSmartRules({ enabled: true, criteria: { maxPrice: 100 } }));
+  const stale = (await loadSmartRules()).rules[COLLECTION]; // what a long daily sync read at its start
+  await saveSmartRule(COLLECTION, cleanSmartRules({ enabled: true, criteria: { maxPrice: 20 }, limit: 9 })); // admin edit during the sync
+  await recordSmartSync(COLLECTION, NOW, 4); // the sync finishes and records its stamp
+  const final = await loadSmartRule(COLLECTION);
+  assert.equal(final.criteria.maxPrice, 20, "the admin's edit survives");
+  assert.equal(final.limit, 9);
+  assert.equal(final.lastCount, 4);
+  assert.equal(final.lastSyncAt, new Date(NOW).toISOString());
+  assert.equal(stale.criteria.maxPrice, 100);
+});
+
+test("D4: rules still stored in the old single row are read, and a per-collection row wins", async () => {
+  db.__push("admin_state", { key: "smart_collection_rules", value: { [COLLECTION]: cleanSmartRules({ enabled: true, criteria: { maxPrice: 100 } }), [OTHER]: cleanSmartRules({ enabled: true, criteria: { maxPrice: 50 } }) }, updated_at: new Date().toISOString() });
+  let rules = (await loadSmartRules()).rules;
+  assert.equal(rules[COLLECTION].criteria.maxPrice, 100);
+  assert.equal(rules[OTHER].criteria.maxPrice, 50);
+  await saveSmartRule(COLLECTION, cleanSmartRules({ enabled: true, criteria: { maxPrice: 30 } }));
+  rules = (await loadSmartRules()).rules;
+  assert.equal(rules[COLLECTION].criteria.maxPrice, 30);
+  assert.equal(rules[OTHER].criteria.maxPrice, 50, "the other collection is read from the old row, untouched");
+  assert.equal((await loadSmartRule(OTHER)).criteria.maxPrice, 50);
+});
+
+test("D4: the daily sync stamps each collection without touching its rules", async () => {
+  await saveSmartRule(COLLECTION, cleanSmartRules({ enabled: true, criteria: { maxPrice: 100 } }));
+  await saveSmartRule(OTHER, cleanSmartRules({ enabled: false, criteria: { maxPrice: 5 }, limit: 3 }));
+  await syncAllSmartCollections(NOW);
+  const rules = (await loadSmartRules()).rules;
+  assert.equal(rules[OTHER].limit, 3);
+  assert.equal(rules[OTHER].lastSyncAt, undefined);
+  assert.equal(rules[COLLECTION].lastSyncAt, new Date(NOW).toISOString());
 });

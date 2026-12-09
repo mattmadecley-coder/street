@@ -9,7 +9,7 @@ import { CATALOG_CACHE_TAG, CATALOG_REVALIDATE_SECONDS } from "@/lib/supabase-re
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
 import { cleanCriteria, describeCriteria } from "@/lib/product-criteria";
-import { cleanSmartRules, loadSmartRules, saveSmartRules, syncSmartCollection, validateSmartRules } from "@/lib/smart-collections";
+import { cleanSmartRules, loadSmartRules, recordSmartSync, saveSmartRule, syncSmartCollection, validateSmartRules } from "@/lib/smart-collections";
 import {
   createCollection,
   uniqueCollectionSlug,
@@ -154,6 +154,7 @@ export async function saveSmartRulesAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const slug = String(formData.get("slug") ?? "");
   if (!id || !slug) throw new Error("Missing collection.");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error("Missing collection.");
 
   const { rules: stored, available } = await loadSmartRules();
   if (!available) redirect(`/admin/collections/${slug}?smart=unavailable`);
@@ -176,7 +177,7 @@ export async function saveSmartRulesAction(formData: FormData) {
     next = { ...rules, lastSyncAt: new Date().toISOString(), lastCount: result.total };
     outcome = `synced:${result.added}:${result.removed}:${result.total}`;
   }
-  await saveSmartRules({ ...stored, [id]: next });
+  await saveSmartRule(id, next);
   await recordAudit(actorOf(actor), { action: "collection.smart_rules", summary: `${rules.enabled ? "Updated" : "Saved"} automatic rules for collection ${slug}`, targetType: "collection", targetId: id, details: { enabled: rules.enabled, rules: describeCriteria(rules.criteria), outcome } });
   bump();
   revalidatePath("/admin/collections");
@@ -188,11 +189,12 @@ export async function syncSmartNowAction(formData: FormData) {
   const actor = await requirePermission("catalog.write");
   const id = String(formData.get("id") ?? "");
   const slug = String(formData.get("slug") ?? "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) redirect("/admin/collections");
   const { rules: stored, available } = await loadSmartRules();
   const rules = stored[id];
   if (!available || !rules?.enabled) redirect(`/admin/collections/${slug}`);
   const result = await syncSmartCollection(id, rules);
-  await saveSmartRules({ ...stored, [id]: { ...rules, lastSyncAt: new Date().toISOString(), lastCount: result.total } });
+  await recordSmartSync(id, Date.now(), result.total);
   await recordAudit(actorOf(actor), { action: "collection.smart_sync", summary: `Updated collection ${slug} from its rules`, targetType: "collection", targetId: id, details: { ...result } });
   bump();
   revalidatePath("/admin/collections");
