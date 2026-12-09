@@ -9,6 +9,7 @@ import {
   type StreetGroup,
   type StreetTag,
 } from "@/lib/street-taxonomy";
+import { releaseClassificationBudget, reserveClassificationBudget } from "@/lib/classification-budget";
 import { hasSupabaseCatalog, supabaseRest } from "@/lib/supabase-rest";
 
 // One worker invocation must always finish comfortably inside Vercel's 60-second
@@ -231,10 +232,28 @@ export async function recoverQueuedClassifications(requestedLimit = CLASSIFICATI
   if (brandSlug) params.set("brands.slug", `eq.${brandSlug}`);
 
   const queued = await supabaseRest<QueuedProduct[]>(`products?${params.toString()}`, { noStore: true });
+  // Spend guard: nothing goes to the AI unless the database-backed run budget grants it first. If the
+  // budget cannot be read the guard fails closed (grants nothing).
+  const batchId = randomUUID();
+  const grant = queued.length ? await reserveClassificationBudget(batchId, queued.length) : null;
+  const allowed = grant ? queued.slice(0, grant.granted) : queued;
   const startedAt = Date.now();
-  const results = await mapConcurrent(queued, CLASSIFICATION_CONCURRENCY, (product) => classifyOne(product, startedAt));
+  const results = await mapConcurrent(allowed, CLASSIFICATION_CONCURRENCY, (product) => classifyOne(product, startedAt));
   const deferred = results.filter((result) => result.status === "deferred").length;
-  return { limit, found: queued.length, results, fallbackCount: results.filter((result) => result.usedFallback).length, deferred, outage: queued.length > 0 && deferred === queued.length };
+  // Products refused by the AI service (outage) cost nothing, so give those units back.
+  if (grant) await releaseClassificationBudget(batchId, grant.granted - (results.length - deferred));
+  return {
+    limit,
+    found: queued.length,
+    results,
+    fallbackCount: results.filter((result) => result.usedFallback).length,
+    deferred,
+    outage: allowed.length > 0 && deferred === allowed.length,
+    /** True when this run has used its whole budget: callers must not chain another batch. */
+    budgetExhausted: grant?.exhausted ?? false,
+    budgetHeldBack: queued.length - allowed.length,
+    budgetUnavailable: grant?.unavailable ?? false,
+  };
 }
 
 /**
@@ -251,7 +270,7 @@ export async function runClassificationWorkerBatch(requestedLimit = CLASSIFICATI
   });
 
   if (!acquired) {
-    return { limit: Math.min(requestedLimit, CLASSIFICATION_BATCH_MAX), found: 0, results: [] as RecoveryClassificationResult[], fallbackCount: 0, deferred: 0, outage: false, busy: true };
+    return { limit: Math.min(requestedLimit, CLASSIFICATION_BATCH_MAX), found: 0, results: [] as RecoveryClassificationResult[], fallbackCount: 0, deferred: 0, outage: false, budgetExhausted: false, budgetHeldBack: 0, budgetUnavailable: false, busy: true };
   }
 
   let processed = 0;

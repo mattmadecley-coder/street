@@ -26,7 +26,7 @@
 
 ## How data flows
 
-- **Catalog:** the daily sync (`/api/cron/catalog`) reads each brand's public Shopify-style `products.json`, writes `products`, `product_images`, `product_variants`, and records a row in `catalog_sync_runs`. New products are `pending` until the classifier (`/api/cron/classify`, batches of 8, chained until the queue is empty) assigns a category, or a placeholder when the AI is unreachable.
+- **Catalog:** the daily sync (`/api/cron/catalog`) reads each brand's public Shopify-style `products.json`, writes `products`, `product_images`, `product_variants`, and records a row in `catalog_sync_runs`. New products are `pending` until the classifier (`/api/cron/classify`, batches of 8, chained until the queue is empty) assigns a category, or a placeholder when the AI is unreachable. Every batch first reserves units from the database-backed per-run budget (`lib/classification-budget.ts`); no budget, no AI call.
 - **Public pages** are cached (hourly) and revalidated when a sync or admin edit writes data.
 - **Analytics:** browsers post to `site_events` and `outbound_clicks`; daily rollups land in the `analytics_*` tables; admin pages read both.
 - **Email:** contacts and campaigns live in `email_*` tables; sending is `/api/cron/email-send`; delivery events come back through the Resend webhook.

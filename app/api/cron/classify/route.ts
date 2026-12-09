@@ -42,7 +42,7 @@ async function drainOneBatch(brandSlug?: string) {
     // Continuations are global so older queued products cannot be stranded by
     // a stream of newer brand-specific imports.
     // Never chain while the AI service is refusing requests: it would loop on the same products.
-    const shouldContinue = run.found >= run.limit && !run.outage;
+    const shouldContinue = run.found >= run.limit && !run.outage && !run.budgetExhausted;
     if (shouldContinue) {
       await triggerClassificationDrain();
     }
@@ -54,6 +54,9 @@ async function drainOneBatch(brandSlug?: string) {
       fallbackCount: run.fallbackCount,
       deferred: run.deferred,
       outage: run.outage,
+      budgetExhausted: run.budgetExhausted,
+      budgetHeldBack: run.budgetHeldBack,
+      budgetUnavailable: run.budgetUnavailable,
       continued: shouldContinue,
     });
   } catch (error) {
