@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 type Row = Record<string, any>;
 const tables = new Map<string, Row[]>();
 let identity = 0;
+export const LIVE_MAX_ROWS = 1000;
 
 export const CATALOG_CACHE_TAG = "street-catalog";
 export const CATALOG_REVALIDATE_SECONDS = 3600;
@@ -81,7 +82,7 @@ function matchesFilter(value: any, spec: string): boolean {
     case "gte": return typeof value === "number" ? value >= Number(operand) : String(value) >= operand;
     case "lt": return typeof value === "number" ? value < Number(operand) : String(value) < operand;
     case "lte": return typeof value === "number" ? value <= Number(operand) : String(value) <= operand;
-    case "in": return operand.replace(/^\(|\)$/g, "").split(",").includes(String(value));
+    case "in": return operand.replace(/^\(|\)$/g, "").split(",").map((item) => item.replace(/^"|"$/g, "")).includes(String(value));
     case "like":
     case "ilike": {
       const pattern = new RegExp(`^${operand.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`, op === "ilike" ? "i" : "");
@@ -130,7 +131,8 @@ export async function supabaseRest<T>(path: string, options: { method?: string; 
   const method = options.method ?? "GET";
   const minimal = (options.prefer ?? "").includes("return=minimal");
 
-  if (method === "GET") return select(rows, params).map((row) => ({ ...row })) as T;
+  // The live API silently caps an unpaged read at 1,000 rows (max-rows); mirror that so tests catch code that forgot to page.
+  if (method === "GET") return select(rows, params).slice(0, LIVE_MAX_ROWS).map((row) => ({ ...row })) as T;
 
   if (method === "POST") {
     const conflict = params.find(([key]) => key === "on_conflict")?.[1];
@@ -175,6 +177,12 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
   return { data: all.slice(range.from, range.to + 1).map((row) => ({ ...row })) as T[], total: all.length };
 }
 
-export async function supabaseRestAll<T>(path: string): Promise<T> {
-  return (await supabaseRest<any[]>(path)) as unknown as T;
+export async function supabaseRestAll<T>(path: string, pageSize = 500, maxItems?: number): Promise<T> {
+  const all: any[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const page = await supabaseRestPage<any>(path, { from, to: from + pageSize - 1 });
+    all.push(...page.data);
+    if (page.data.length < pageSize || (maxItems && all.length >= maxItems)) break;
+  }
+  return (maxItems ? all.slice(0, maxItems) : all) as unknown as T;
 }
