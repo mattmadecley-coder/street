@@ -1,5 +1,5 @@
 import { LIGHT_EVENT_TYPES } from "@/lib/analytics-event-types";
-import { BASE_EVENT_SELECT, detailReadSince, mergeTabRows, TAB_DETAIL_TYPES, type AnalyticsTabKey } from "@/lib/analytics-tab-rows";
+import { BASE_EVENT_SELECT, DETAIL_FIRST_TABS, detailReadSince, mergeTabRows, TAB_DETAIL_TYPES, type AnalyticsTabKey } from "@/lib/analytics-tab-rows";
 import { ANALYTICS_CACHE_TAG, ANALYTICS_REVALIDATE_SECONDS, hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import { cache } from "react";
 
@@ -321,14 +321,22 @@ export const getAnalyticsRowsForTab = cache(async (sinceIso: string, tab: Exclud
   const cached = { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS };
   const baseFilter = detailTypes.length ? `&event_type=not.in.(${detailTypes.join(",")})` : "";
   try {
-    // Base first: when it hits the cap its oldest row is the coverage floor, and
-    // detail rows older than that are discarded by the merge anyway, so do not fetch them.
-    const [base, clickResult] = await Promise.all([
-      recentRows<SiteEventRow>("site_events", BASE_EVENT_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, baseFilter, cached),
-      readOutboundClicks(ANALYTICS_ROW_CAP, sinceIso),
-    ]);
-    const detailSince = detailReadSince(base, ANALYTICS_ROW_CAP, sinceIso);
-    const detail = detailTypes.length ? await recentRows<SiteEventRow>("site_events", FULL_EVENT_SELECT, ANALYTICS_ROW_CAP, detailSince, undefined, `&event_type=in.(${detailTypes.join(",")})`, cached) : [];
+    // One side is read first and, when it hits the cap, its oldest row is the coverage floor:
+    // rows older than that are discarded by the merge anyway, so the second read starts there
+    // instead of fetching up to another cap of rows. Health reads its (noisy) detail types first.
+    const readBase = (since: string) => recentRows<SiteEventRow>("site_events", BASE_EVENT_SELECT, ANALYTICS_ROW_CAP, since, undefined, baseFilter, cached);
+    const readDetail = (since: string) => detailTypes.length ? recentRows<SiteEventRow>("site_events", FULL_EVENT_SELECT, ANALYTICS_ROW_CAP, since, undefined, `&event_type=in.(${detailTypes.join(",")})`, cached) : Promise.resolve([] as SiteEventRow[]);
+    const clicksPromise = readOutboundClicks(ANALYTICS_ROW_CAP, sinceIso);
+    let base: SiteEventRow[];
+    let detail: SiteEventRow[];
+    if (DETAIL_FIRST_TABS.includes(tab)) {
+      detail = await readDetail(sinceIso);
+      base = await readBase(detailReadSince(detail, ANALYTICS_ROW_CAP, sinceIso));
+    } else {
+      base = await readBase(sinceIso);
+      detail = await readDetail(detailReadSince(base, ANALYTICS_ROW_CAP, sinceIso));
+    }
+    const clickResult = await clicksPromise;
     const merged = mergeTabRows(base, detail, ANALYTICS_ROW_CAP);
     const truncated = merged.truncated || clickResult.rows.length >= ANALYTICS_ROW_CAP;
     const durationMs = Date.now() - startedAt;
