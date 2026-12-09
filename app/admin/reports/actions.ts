@@ -8,21 +8,27 @@ import { runDailyBrandReports, runBrandRecaps, sendBrandReport, sendTestBrandRep
 import { refreshBrandContact } from "@/lib/brand-contact-finder";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
+import { cleanUuid, isCalendarDate } from "@/lib/admin-input";
 
 const back = (params: Record<string, string>) => redirect(`/admin/reports?${new URLSearchParams(params).toString()}`);
-const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isDate = isCalendarDate;
+/** A form-supplied id goes into a query string, so anything that is not a plain UUID is refused before any query. */
+const idOrBack = (value: FormDataEntryValue | null, label = "report") => {
+  try { return cleanUuid(String(value ?? ""), label); } catch { return back({ error: `That ${label} id is not valid.` }); }
+};
 
 export async function sendReportAction(formData: FormData) {
   const actor = await requirePermission("reports.send");
-  const result = await sendBrandReport(String(formData.get("id") ?? ""));
-  await recordAudit(actorOf(actor), { action: "report.send", summary: `Sent a brand report email`, targetType: "report", targetId: String(formData.get("id") ?? ""), details: { ok: result.ok, error: result.error } });
+  const id = idOrBack(formData.get("id"));
+  const result = await sendBrandReport(id);
+  await recordAudit(actorOf(actor), { action: "report.send", summary: `Sent a brand report email`, targetType: "report", targetId: id, details: { ok: result.ok, error: result.error } });
   revalidatePath("/admin/reports");
   back(result.ok ? { sent: "1" } : { error: result.error ?? "Send failed" });
 }
 
 export async function sendTestAction(formData: FormData) {
   const actor = await requirePermission("reports.manage");
-  const result = await sendTestBrandReport(String(formData.get("id") ?? ""));
+  const result = await sendTestBrandReport(idOrBack(formData.get("id")));
   back(result.ok ? { tested: "1" } : { error: result.error ?? "Test send failed" });
 }
 
@@ -31,6 +37,7 @@ export async function sendAllDraftsAction(formData: FormData) {
   const actor = await requirePermission("reports.send");
   const date = String(formData.get("date") ?? "");
   const kind = formData.get("kind") === "recap" ? "recap" : "daily";
+  if (!isDate(date)) back({ error: "Pick a valid date" });
   const drafts = await supabaseRest<Array<{ id: string }>>(`brand_report_emails?status=eq.draft&report_date=eq.${date}&kind=eq.${kind}&select=id`, { noStore: true });
   const errors: string[] = [];
   let sent = 0;
@@ -45,7 +52,7 @@ export async function sendAllDraftsAction(formData: FormData) {
 
 export async function skipReportAction(formData: FormData) {
   const actor = await requirePermission("reports.manage");
-  const id = String(formData.get("id") ?? "");
+  const id = idOrBack(formData.get("id"));
   await supabaseRest(`brand_report_emails?id=eq.${id}&status=neq.sent`, { method: "PATCH", body: { status: "skipped", error: "Skipped by admin" }, prefer: "return=minimal" });
   await recordAudit(actorOf(actor), { action: "report.skip", summary: `Skipped a brand report`, targetType: "report", targetId: id });
   revalidatePath("/admin/reports");
@@ -80,7 +87,7 @@ export async function generateRecapAction(formData: FormData) {
 /** Set a brand's contact email by hand (wins over the automatic finder from then on). Blank clears it. */
 export async function saveContactAction(formData: FormData) {
   const actor = await requirePermission("reports.manage");
-  const brandId = String(formData.get("brand_id") ?? "");
+  const brandId = idOrBack(formData.get("brand_id"), "brand");
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) back({ error: `"${email}" doesn't look like an email address` });
   const now = new Date().toISOString();

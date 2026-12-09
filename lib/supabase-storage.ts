@@ -12,10 +12,7 @@ function getConfig() {
   return { url, serviceKey };
 }
 
-function safeFileName(name: string) {
-  const cleaned = name.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-  return cleaned || "upload";
-}
+import { AdminInputError, detectImageType, safeFileStem, safeStoragePrefix } from "@/lib/admin-input";
 
 export async function uploadSiteAsset(file: File, pathPrefix: string): Promise<string> {
   const config = getConfig();
@@ -23,15 +20,20 @@ export async function uploadSiteAsset(file: File, pathPrefix: string): Promise<s
   if (!file.size) throw new Error("No file was uploaded.");
   if (file.size > 8 * 1024 * 1024) throw new Error("Images must be 8MB or smaller.");
 
-  const path = `${pathPrefix}/${Date.now()}-${safeFileName(file.name)}`;
   const bytes = await file.arrayBuffer();
+  // The browser-supplied type and file name are not trusted: the bytes decide what this is, and only
+  // plain images are stored (an SVG or HTML file in a public bucket would be served as active content).
+  const detected = detectImageType(new Uint8Array(bytes));
+  if (!detected) throw new AdminInputError("Upload a PNG, JPEG, WebP or GIF image.");
+
+  const path = `${safeStoragePrefix(pathPrefix)}/${Date.now()}-${safeFileStem(file.name)}.${detected.ext}`;
 
   const response = await fetch(`${config.url}/storage/v1/object/site-assets/${path}`, {
     method: "POST",
     headers: {
       apikey: config.serviceKey,
       Authorization: `Bearer ${config.serviceKey}`,
-      "Content-Type": file.type || "application/octet-stream",
+      "Content-Type": detected.mime,
       "x-upsert": "true",
       "Cache-Control": "31536000",
     },

@@ -11,6 +11,7 @@ import { AdminStateUnavailableError, readAdminState, writeAdminState } from "@/l
 import { cleanBrandMeta, sanitizeStoredMeta, withBrandMeta } from "@/lib/brand-meta";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
+import { cleanHttpsUrl } from "@/lib/admin-input";
 
 export async function updateBrand(formData: FormData) {
   const actor = await requirePermission("catalog.write");
@@ -18,7 +19,7 @@ export async function updateBrand(formData: FormData) {
   if (!slug) throw new Error("Missing brand slug.");
 
   const storeUrl = String(formData.get("store_url") ?? "").trim();
-  const logoUrlInput = String(formData.get("logo_url") ?? "").trim();
+  const logoUrlInput = cleanHttpsUrl(String(formData.get("logo_url") ?? ""), "Logo URL");
   const featured = formData.get("is_featured") === "on";
   const catalogEnabled = formData.get("catalog_enabled") === "on";
   const logoInvert = formData.get("logo_invert") === "on";
