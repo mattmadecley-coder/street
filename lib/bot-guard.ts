@@ -76,7 +76,20 @@ const EVENT_FLAG_THRESHOLD = 250; // any session this chatty in the window isn't
 const SESSION_WINDOW_MS = 30 * 60_000; // 30 minutes
 const MAX_TRACKED_SESSIONS = 20_000; // bounds the map so a huge wave can't grow it without limit
 
-type SessionCounters = { total: number; brokenImage: number; firstSeen: number; flagged: boolean };
+// Audit A12: the guard used to drop only broken_image, so one browser looping an
+// error (48,214 unhandled_rejection rows from one session on 2026-11-27) was never
+// stopped, and the flag at 250 events did not stop the writing either. Caps are per
+// session within SESSION_WINDOW_MS. They sit far above real traffic: in 7 days of live
+// data the 99.9th percentile session had 218 events, and no session sent more than 9
+// errors or 8 page_performance events. Events past a cap are dropped, not stored.
+export const PER_TYPE_SESSION_CAPS: Readonly<Record<string, number>> = {
+  unhandled_rejection: 10,
+  javascript_error: 20,
+  page_performance: 20,
+};
+export const HARD_SESSION_EVENT_CAP = 1000; // no session stores more than this many events in one window (dropped noise does not count toward it)
+
+type SessionCounters = { total: number; stored: number; brokenImage: number; typed: Map<string, number>; firstSeen: number; flagged: boolean };
 const sessionCounters = new Map<string, SessionCounters>();
 
 function pruneSessionCounters(now: number) {
@@ -94,18 +107,29 @@ export function trackEventForBurstGuard(sessionId: string, eventType: string): B
   let counters = sessionCounters.get(sessionId);
   if (!counters || now - counters.firstSeen > SESSION_WINDOW_MS) {
     pruneSessionCounters(now);
-    counters = { total: 0, brokenImage: 0, firstSeen: now, flagged: false };
+    counters = { total: 0, stored: 0, brokenImage: 0, typed: new Map(), firstSeen: now, flagged: false };
     sessionCounters.set(sessionId, counters);
   }
   counters.total += 1;
   if (eventType === "broken_image") counters.brokenImage += 1;
+  // Only the fixed set of capped types is counted per type, so a client inventing
+  // event-type names cannot grow this map.
+  const typeCap = PER_TYPE_SESSION_CAPS[eventType];
+  const typeCount = typeCap === undefined ? 0 : (counters.typed.get(eventType) ?? 0) + 1;
+  if (typeCap !== undefined) counters.typed.set(eventType, typeCount);
 
   const brokenImageBurst = counters.brokenImage > BROKEN_IMAGE_FLAG_THRESHOLD;
   const chatterBurst = counters.total > EVENT_FLAG_THRESHOLD;
   const shouldFlag = (brokenImageBurst || chatterBurst) && !counters.flagged;
   if (shouldFlag) counters.flagged = true;
 
-  const drop = eventType === "broken_image" && counters.brokenImage > BROKEN_IMAGE_DROP_THRESHOLD;
+  const noiseDrop =
+    (eventType === "broken_image" && counters.brokenImage > BROKEN_IMAGE_DROP_THRESHOLD) ||
+    (typeCap !== undefined && typeCount > typeCap);
+  // The hard cap counts only events that are really stored, so a looping error (already dropped
+  // above) can never use up a shopper's budget and cause their real events to be lost.
+  const drop = noiseDrop || counters.stored >= HARD_SESSION_EVENT_CAP;
+  if (!drop) counters.stored += 1;
   return {
     drop,
     flagging: shouldFlag,

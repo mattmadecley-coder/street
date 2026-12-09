@@ -9,6 +9,8 @@ let identity = 0;
 
 export const CATALOG_CACHE_TAG = "street-catalog";
 export const CATALOG_REVALIDATE_SECONDS = 3600;
+export const ANALYTICS_CACHE_TAG = "street-analytics";
+export const ANALYTICS_REVALIDATE_SECONDS = 300;
 
 export function __reset() {
   tables.clear();
