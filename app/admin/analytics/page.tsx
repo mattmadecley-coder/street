@@ -563,7 +563,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <div><h2>Purchase intent</h2><p className={styles.rowMeta}>Intent value adds a product's captured listed price once per shopper session and product. It is not confirmed revenue.</p></div>
+          <div><h2>Purchase intent</h2><p className={styles.rowMeta}>Intent value adds a product&apos;s captured listed price once per shopper session and product. It is not confirmed revenue.</p></div>
         </div>
         <div className={styles.analyticsDetailGrid}>
           <Metric label="Outbound click rows (before de-duplication, product and brand links only)" value={intent.outboundClicks} />
@@ -663,7 +663,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         <>
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <div><h2>StreetBag funnel</h2><p className={styles.rowMeta}>Shoppers who save items to their bag across brands before checking out, separate from a direct "Buy Now" click. Checkout clicks are higher intent than any other action Street measures.</p></div>
+          <div><h2>StreetBag funnel</h2><p className={styles.rowMeta}>Shoppers who save items to their bag across brands before checking out, separate from a direct &quot;Buy Now&quot; click. Checkout clicks are higher intent than any other action Street measures.</p></div>
         </div>
         <div className={styles.analyticsDetailGrid}>
           <Metric label="Added to StreetBag" value={addToCartEvents.length} note={`${addToCartSessions.toLocaleString()} sessions`} />

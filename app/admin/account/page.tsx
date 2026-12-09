@@ -96,7 +96,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <div className={styles.field}><label htmlFor="code">Code from the app</label><input id="code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} placeholder="123456" required /></div>
               <SubmitButton pendingText="Checking…" className={styles.button}>Turn on two-step sign-in</SubmitButton>
             </form>
-            <p className={styles.rowMeta}>If the code is refused, check that your phone's date and time are set to automatic, then try the next code. Afterwards, sign in with your password and then the code from the same app.</p>
+            <p className={styles.rowMeta}>If the code is refused, check that your phone&apos;s date and time are set to automatic, then try the next code. Afterwards, sign in with your password and then the code from the same app.</p>
           </div>
         ) : (
           <form action={startTotpSetup}><SubmitButton pendingText="Starting…" className={styles.button}>Set up two-step sign-in</SubmitButton></form>
