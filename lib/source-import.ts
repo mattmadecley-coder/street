@@ -56,6 +56,67 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean): Importe
 // timeout ensures one slow/unresponsive brand only ever costs its own budget.
 const FETCH_TIMEOUT_MS = 15_000;
 async function json<T>(url: string): Promise<T | null> { try { const response = await safeFetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); return response.ok ? JSON.parse(await response.text()) as T : null; } catch { return null; } }
+type PageResult<T> = { ok: true; data: T } | { ok: false; retryable: boolean };
+
+/** Like json(), but says why it failed: a timeout, a 429 or a 5xx is worth retrying; a 404/403 or a non-JSON page is not. */
+async function jsonPage<T>(url: string): Promise<PageResult<T>> {
+  let text: string;
+  try {
+    const response = await safeFetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!response.ok) return { ok: false, retryable: response.status === 429 || response.status >= 500 };
+    text = await response.text();
+  } catch {
+    return { ok: false, retryable: true };
+  }
+  try {
+    return { ok: true, data: JSON.parse(text) as T };
+  } catch {
+    return { ok: false, retryable: false };
+  }
+}
+
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Reads a Shopify products.json feed page by page. A failed FIRST page returns [] (the caller falls back
+ * to the other import tiers, as before). A failed LATER page is retried and then throws: it used to be
+ * treated as the end of the feed, which silently cut a large catalog down to its first page(s) and let the
+ * sync hide the rest (seen in production: brands cut to exactly 250 products).
+ */
+export async function collectFeedProducts(
+  fetchPage: (page: number) => Promise<PageResult<{ products?: RawProduct[] }>>,
+  options: { maxPages?: number; retryDelaysMs?: number[]; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<RawProduct[]> {
+  const maxPages = options.maxPages ?? MAX_FEED_PAGES;
+  const delays = options.retryDelaysMs ?? [1000, 3000];
+  const wait = options.sleep ?? sleepMs;
+  const feedProducts: RawProduct[] = [];
+  const seenIds = new Set<string>();
+  for (let page = 1; page <= maxPages; page++) {
+    let result = await fetchPage(page);
+    for (let attempt = 0; !result.ok && result.retryable && attempt < delays.length; attempt++) {
+      await wait(delays[attempt]);
+      result = await fetchPage(page);
+    }
+    if (!result.ok) {
+      if (page === 1) return [];
+      throw new Error(`The product feed stopped responding on page ${page} after ${feedProducts.length} products were read, so this sync was not applied.`);
+    }
+    const batch = result.data?.products ?? [];
+    if (!batch.length) break;
+    let added = 0;
+    for (const product of batch) {
+      const id = String((product as { id?: unknown }).id ?? (product as { handle?: unknown }).handle ?? "");
+      if (id && seenIds.has(id)) continue;
+      if (id) seenIds.add(id);
+      feedProducts.push(product);
+      added++;
+    }
+    if (batch.length < 250 || added === 0) break;
+  }
+  return feedProducts;
+}
+
 async function handles(base: string) { try { const response = await safeFetch(`${base}/collections/all`, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); if (!response.ok) return []; const items = new Set<string>(); for (const match of (await response.text()).matchAll(/\/products\/([a-z0-9-]+)/gi)) items.add(match[1]); return [...items].slice(0, 120); } catch { return []; } }
 
 // ---------------------------------------------------------------------
@@ -370,22 +431,7 @@ export async function importBrandCatalog(brand: StreetBrand): Promise<ImportedPr
   const base = brand.storeUrl.replace(/\/$/, "");
   // Shopify caps products.json at 250 per page, so walk every page. (Reading only the first page
   // silently capped each brand at 250 products.) Stops on a short/empty page or a repeated page.
-  const feedProducts: RawProduct[] = [];
-  const seenIds = new Set<string>();
-  for (let page = 1; page <= MAX_FEED_PAGES; page++) {
-    const feed = await json<{ products?: RawProduct[] }>(`${base}/products.json?limit=250&page=${page}`);
-    const batch = feed?.products ?? [];
-    if (!batch.length) break;
-    let added = 0;
-    for (const product of batch) {
-      const id = String((product as { id?: unknown }).id ?? (product as { handle?: unknown }).handle ?? "");
-      if (id && seenIds.has(id)) continue;
-      if (id) seenIds.add(id);
-      feedProducts.push(product);
-      added++;
-    }
-    if (batch.length < 250 || added === 0) break;
-  }
+  const feedProducts = await collectFeedProducts((page) => jsonPage<{ products?: RawProduct[] }>(`${base}/products.json?limit=250&page=${page}`));
   if (feedProducts.length) return feedProducts.map((product) => normalize(product, brand, false));
 
   const productHandles = await handles(base);
