@@ -227,16 +227,6 @@ export const readSiteEvents = cache(async (limit = 5000, since?: string, brandSl
 
 export const getRecentSiteEvents = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<SiteEventRow[]> => (await readSiteEvents(limit, since, brandSlug)).rows);
 
-export const getRecentSiteEventsLight = cache(async (limit = ANALYTICS_ROW_CAP, since?: string): Promise<SiteEventRow[]> => {
-  if (!hasSupabaseCatalog()) return [];
-  try {
-    return await recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, limit, since, undefined, LIGHT_EVENT_TYPE_FILTER, { tags: [ANALYTICS_CACHE_TAG], revalidateSeconds: ANALYTICS_REVALIDATE_SECONDS });
-  } catch (error) {
-    console.error("Street light analytics read failed", error);
-    return [];
-  }
-});
-
 export const readOutboundClicks = cache(async (limit = 5000, since?: string, brandSlug?: string): Promise<ReadResult<OutboundClickRow>> => {
   if (!hasSupabaseCatalog()) return { rows: [], failed: false };
   try {
