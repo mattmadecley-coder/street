@@ -1,6 +1,6 @@
 import { getAnalyticsRowsLight, getEarliestEventMs } from "@/lib/analytics";
 import { buildAnalyticsTrend, buildReturningTrend } from "@/lib/analytics-audience";
-import { mapAudience, mapSummary, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
+import { mapAudience, mapFunnel, mapSummary, type OverviewFunnel, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
 import { buildVisitorDayRows, type VisitorDayDim, type VisitorDayRow } from "@/lib/analytics-visitor-day";
 import { inWindow } from "@/lib/analytics-metrics";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
@@ -103,7 +103,7 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
  * for hourly ranges, when the roll-up functions are not deployed, or when a completed day in the 90-day
  * history window is not stored yet.
  */
-export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup };
+export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup; funnel: OverviewFunnel };
 
 const audienceCache = new Map<string, { at: number; value: AudienceLoad | null }>();
 
@@ -146,7 +146,7 @@ async function computeAudience(range: RollupRange, nowMs: number): Promise<Audie
       extraDim = built.dims;
     }
 
-    const [summary, audienceSummary, mix] = await Promise.all([
+    const [summary, audienceSummary, mix, funnelRaw] = await Promise.all([
       supabaseRest<Summary>("rpc/analytics_range_summary", {
         method: "POST",
         body: { p_tz: tz, p_from: range.startDateInput, p_to: lastStored < range.startDateInput ? range.startDateInput : lastStored, p_extra: extra, p_extra_dim: extraDim },
@@ -162,11 +162,16 @@ async function computeAudience(range: RollupRange, nowMs: number): Promise<Audie
         body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
         noStore: true,
       }),
+      supabaseRest<Record<string, unknown>>("rpc/analytics_overview_funnel", {
+        method: "POST",
+        body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
+        noStore: true,
+      }),
     ]);
     const window = { startMs: range.startMs, endMs: range.endMs, hourly: false };
     const skeleton = buildAnalyticsTrend([], [], window, new Set(), tz);
     const returningSkeleton = buildReturningTrend([], window, new Set(), tz).points;
-    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton) };
+    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton), funnel: mapFunnel(funnelRaw) };
   } catch (error) {
     console.warn("Street audience roll-up unavailable, falling back to raw events", error instanceof Error ? error.message : error);
     return null;
