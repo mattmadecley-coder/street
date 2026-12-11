@@ -208,7 +208,8 @@ test("row-count reduction: heavy columns and noise types leave the tab payloads"
   // Detail rows are only the tab's own types, so the heavy-column rows shrink a lot.
   const discovery = project(events, "discovery").events.filter((r) => "metadata" in r);
   assert.ok(discovery.length < events.length * 0.6);
-  assert.equal(project(events, "audience").events.filter((r) => "metadata" in r).length, 0);
+  // Audience stays light: the only rows that keep metadata are the rare bag-add and checkout rows the Estimated value reads.
+  assert.equal(project(events, "audience").events.filter((r) => "metadata" in r && !["add_to_cart", "cart_checkout_click"].includes(r.event_type)).length, 0);
 });
 
 test("a tab's own event types are not crowded out by noise when a read hits the cap", () => {

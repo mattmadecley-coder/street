@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mapDiscovery } from "../lib/analytics-range-map.ts";
+import { TAB_DETAIL_TYPES } from "../lib/analytics-tab-rows.ts";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -62,4 +63,10 @@ test("roll-up functions carry their own 30 s statement timeout so a cold run is 
     assert.ok(timeouts.includes(`'${name}'`), name);
   }
   assert.match(timeouts, /statement_timeout = %L', r\.sig, '30s'/);
+});
+test("tabs that draw the Estimated value tile read bag adds and checkout starts in full (single-day raw path)", () => {
+  for (const tab of ["audience", "discovery", "catalog", "health", "commerce"]) {
+    assert.ok(TAB_DETAIL_TYPES[tab].includes("add_to_cart"), `${tab} add_to_cart`);
+    assert.ok(TAB_DETAIL_TYPES[tab].includes("cart_checkout_click"), `${tab} cart_checkout_click`);
+  }
 });
