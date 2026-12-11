@@ -45,8 +45,8 @@ test("the discovery function filters by date and event type first, then likely-h
 
 test("the Discovery tab reads the roll-up and only falls back to raw events when it is unavailable", () => {
   const page = read("app/admin/analytics/page.tsx");
-  assert.match(page, /\(needsAudience \|\| needsOverview \|\| needsDiscovery\) && !rangeInfo\.hourly/);
-  assert.match(page, /loadAudienceRollup\(rangeInfo, now, \{ discovery: needsDiscovery \}\)/);
+  assert.match(page, /\(needsAudience \|\| needsOverview \|\| needsDiscovery\) && !audienceRange\.hourly/);
+  assert.match(page, /loadAudienceRollup\(audienceRange, now, \{ discovery: needsDiscovery \}\)/);
   for (const name of ["topSearches", "zeroSearches", "topCategories", "topComponents", "sorts", "filters", "products", "searchGaps"]) {
     assert.match(page, new RegExp(`const ${name} = discovery \\? discovery\\.${name}`), name);
   }
@@ -69,4 +69,10 @@ test("tabs that draw the Estimated value tile read bag adds and checkout starts 
     assert.ok(TAB_DETAIL_TYPES[tab].includes("add_to_cart"), `${tab} add_to_cart`);
     assert.ok(TAB_DETAIL_TYPES[tab].includes("cart_checkout_click"), `${tab} cart_checkout_click`);
   }
+});
+test("Audience reads the SQL roll-up for single-day ranges too, so Yesterday and Today are not cut off by the raw 90-day read", () => {
+  const page = read("app/admin/analytics/page.tsx");
+  assert.match(page, /const audienceRange = needsAudience && rangeInfo\.hourly \? \{ \.\.\.rangeInfo, hourly: false \} : rangeInfo;/);
+  assert.match(page, /loadRangeRollup\(\{ \.\.\.audienceRange, startMs: audienceRange\.compare\.startMs/);
+  assert.match(page, /unit=\{rangeInfo\.hourly && !audienceLoad \? "hour" : "day"\}/);
 });

@@ -26,7 +26,7 @@ test("the funnel function is date-bounded first, human-filtered second, and serv
 
 test("Overview reads the roll-up for every non-hourly range and only falls back to raw events when it cannot", () => {
   const page = read("app/admin/analytics/page.tsx");
-  assert.match(page, /\(needsAudience \|\| needsOverview \|\| needsDiscovery\) && !rangeInfo\.hourly/);
+  assert.match(page, /\(needsAudience \|\| needsOverview \|\| needsDiscovery\) && !audienceRange\.hourly/);
   assert.match(page, /const rollupOnly = needsOverview && !audienceLoad/);
   assert.match(page, /let trend = audienceLoad \? audienceLoad\.range\.trend/);
   assert.match(page, /const sqlFunnel = audienceLoad \? audienceLoad\.funnel : null/);

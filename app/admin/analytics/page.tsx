@@ -137,10 +137,14 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // request time. Detailed tabs continue to use the raw loader.
   // Audience reads the per-visitor daily roll-up in SQL (one small query per panel) instead of up to 90 days of raw
   // events cut off at 50,000 rows. It falls back to the raw read when the roll-up cannot answer exactly.
-  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery) && !rangeInfo.hourly
+  // Yesterday and Today on Audience used to read 90 days of raw events just to find returning visitors and retention, which
+  // hit the 50,000-row cap (banner, a 90-day panel far too low, comparison hidden). The SQL roll-up answers a single day
+  // exactly, so Audience uses it for single-day ranges too; its per-hour chart becomes one daily bar.
+  const audienceRange = needsAudience && rangeInfo.hourly ? { ...rangeInfo, hourly: false } : rangeInfo;
+  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery) && !audienceRange.hourly
     ? await Promise.all([
-        loadAudienceRollup(rangeInfo, now, { discovery: needsDiscovery }),
-        rangeInfo.compare ? loadRangeRollup({ ...rangeInfo, startMs: rangeInfo.compare.startMs, endMs: rangeInfo.compare.endMs, startDateInput: rangeInfo.compare.startDateInput, endDateInput: rangeInfo.compare.endDateInput }, now, true) : Promise.resolve(null),
+        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery }),
+        audienceRange.compare ? loadRangeRollup({ ...audienceRange, startMs: audienceRange.compare.startMs, endMs: audienceRange.compare.endMs, startDateInput: audienceRange.compare.startDateInput, endDateInput: audienceRange.compare.endDateInput }, now, true) : Promise.resolve(null),
       ])
     : [null, null];
   // Real sales exist only once orders are recorded; until then this is null and the pre-sale tiles stay as they are.
@@ -449,7 +453,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
           <Metric label="Returning" value={returningRange.rangeReturning} note={`${percent(returningRange.rangeReturning, returningRange.rangeNew + returningRange.rangeReturning)} had visited before`} />
           <Metric label="First-time" value={returningRange.rangeNew} note={`${percent(returningRange.rangeNew, returningRange.rangeNew + returningRange.rangeReturning)} are new`} />
         </div>
-        <RetentionChart points={returningRange.points} unit={rangeInfo.hourly ? "hour" : "day"} />
+        <RetentionChart points={returningRange.points} unit={rangeInfo.hourly && !audienceLoad ? "hour" : "day"} />
         <h3 style={{ margin: "26px 0 4px", fontSize: 16 }}>Last 90 days, all visitors</h3>
         <p className={styles.rowMeta}>How many of the {retention.total.toLocaleString()} visitors in the last 90 days came back. This part ignores the date range above.</p>
         <div className={styles.analyticsDetailGrid}>
