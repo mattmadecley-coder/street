@@ -141,9 +141,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // hit the 50,000-row cap (banner, a 90-day panel far too low, comparison hidden). The SQL roll-up answers a single day
   // exactly, so Audience uses it for single-day ranges too; its per-hour chart becomes one daily bar.
   const audienceRange = needsAudience && rangeInfo.hourly ? { ...rangeInfo, hourly: false } : rangeInfo;
-  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery || needsCommerce) && !audienceRange.hourly
+  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery || needsCommerce || needsCatalog) && !audienceRange.hourly
     ? await Promise.all([
-        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery, commerce: needsCommerce }),
+        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery, commerce: needsCommerce, catalog: needsCatalog }),
         audienceRange.compare ? loadRangeRollup({ ...audienceRange, startMs: audienceRange.compare.startMs, endMs: audienceRange.compare.endMs, startDateInput: audienceRange.compare.startDateInput, endDateInput: audienceRange.compare.endDateInput }, now, true) : Promise.resolve(null),
       ])
     : [null, null];
@@ -255,8 +255,9 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
   const devices = audienceLoad ? audienceLoad.audience.devices : needsOverview || needsAudience ? topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5) : [];
   const sorts = discovery ? discovery.sorts : needsDiscovery ? topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10) : [];
   const filters = discovery ? discovery.filters : needsDiscovery ? filterDemand(events) : [];
-  const products = discovery ? discovery.products : needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
-  const brands = needsCatalog ? brandPerformance(events, outboundClicks) : [];
+  const catalog = audienceLoad?.catalog ?? null;
+  const products = discovery ? discovery.products : catalog ? catalog.products : needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
+  const brands = catalog ? catalog.brands : needsCatalog ? brandPerformance(events, outboundClicks) : [];
   const retention = audienceLoad ? audienceLoad.audience.retention : needsAudience ? retentionSummary(allQualifiedEvents) : { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [] as Array<[string, { visitors: number; returned: number }]> };
   const returningRange = audienceLoad ? audienceLoad.audience.returning : needsAudience
     ? buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
