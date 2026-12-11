@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ProductVariantSummary } from "@/lib/catalog";
 import { useProductVariantFocus } from "@/components/product-variant-context";
+import { autoSelections, missingOptionMessage } from "@/lib/variant-selection";
 
 type OptionGroup = { index: 0 | 1 | 2; label: string; values: string[] };
 
@@ -34,6 +35,16 @@ export function VariantPicker({ variants, colors = [], sizes = [] }: { variants:
     });
   }, [variants, colors, sizes]);
 
+  // Single-value options (Style: Black) are chosen for the shopper; derived, not stored.
+  const effective = useMemo(() => ({ ...autoSelections(groups), ...selected }), [groups, selected]);
+  const autoKey = JSON.stringify(autoSelections(groups));
+  useEffect(() => {
+    const auto = JSON.parse(autoKey) as Record<number, string>;
+    if (Object.keys(auto).length) resolveSelection(auto);
+    // resolveSelection only reads props and context setters that do not change between renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoKey]);
+
   if (variants.length < 2) return null;
 
   function optionValue(variant: ProductVariantSummary, index: number) {
@@ -43,20 +54,19 @@ export function VariantPicker({ variants, colors = [], sizes = [] }: { variants:
   function isPossible(index: number, value: string) {
     return variants.some((variant) => variant.available && groups.every((group) => {
       if (group.index === index) return optionValue(variant, group.index) === value;
-      const chosen = selected[group.index];
+      const chosen = effective[group.index];
       return !chosen || optionValue(variant, group.index) === chosen;
     }));
   }
 
-  function choose(index: number, value: string) {
-    const next = { ...selected, [index]: value };
-    setSelected(next);
-    setNeedsSelection(false);
+  function resolveSelection(next: Record<number, string>, changedIndex?: number, changedValue?: string) {
     const exact = variants.find((variant) => groups.every((group) => optionValue(variant, group.index) === next[group.index]));
     if (!exact) {
       setSelectedVariant(undefined);
-      const imageMatch = variants.find((variant) => optionValue(variant, index) === value && variant.imageUrl);
-      setFocusImage(imageMatch?.imageUrl);
+      if (changedIndex !== undefined) {
+        const imageMatch = variants.find((variant) => optionValue(variant, changedIndex) === changedValue && variant.imageUrl);
+        setFocusImage(imageMatch?.imageUrl);
+      }
       return;
     }
     const label = groups.map((group) => next[group.index]).filter(Boolean).join(" / ") || exact.title || "Selected option";
@@ -65,21 +75,29 @@ export function VariantPicker({ variants, colors = [], sizes = [] }: { variants:
     window.dispatchEvent(new CustomEvent("street:variant-selected", { detail: { label, available: exact.available } }));
   }
 
+  function choose(index: number, value: string) {
+    setSelected({ ...selected, [index]: value });
+    setNeedsSelection(false);
+    resolveSelection({ ...effective, [index]: value }, index, value);
+  }
+
+  const missing = missingOptionMessage(groups, effective);
+
   return (
     <div className={`product-option-block${needsSelection ? " variant-selection-needed" : ""}`} id="product-option-select" tabIndex={-1}>
       {groups.map((group) => (
         <fieldset className="product-option-group" key={group.index}>
-          <legend>{group.label}{selected[group.index] ? <span>{selected[group.index]}</span> : null}</legend>
+          <legend>{group.label}{effective[group.index] ? <span>{effective[group.index]}</span> : null}</legend>
           <div className="variant-list">
             {group.values.map((value) => {
               const possible = isPossible(group.index, value);
-              const active = selected[group.index] === value;
+              const active = effective[group.index] === value;
               return <button key={value} type="button" className={`variant-chip${active ? " variant-chip-selected" : ""}${!possible ? " variant-chip-sold-out" : ""}`} aria-pressed={active} disabled={!possible} onClick={() => choose(group.index, value)}>{value}</button>;
             })}
           </div>
         </fieldset>
       ))}
-      {needsSelection ? <p className="variant-help">Select the available options above before saving this item.</p> : null}
+      <p className="variant-help" role="status" aria-live="polite">{needsSelection && missing ? missing : ""}</p>
     </div>
   );
 }

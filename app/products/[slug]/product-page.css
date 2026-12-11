@@ -22,8 +22,8 @@
 .product-option-group legend span { float: right; font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(16,16,16,.55); }
 .variant-chip { min-width: 44px; min-height: 38px; padding: 8px 11px; }
 .variant-chip:disabled { cursor: not-allowed; opacity: .45; }
-.variant-selection-needed { border: 1px solid #b42318; padding: 14px; }
-.variant-help { margin: 10px 0 0; color: #b42318; font-size: 12px; font-weight: 700; }
+.variant-selection-needed { outline: 1px solid #b42318; outline-offset: 8px; }
+.variant-help { margin: 10px 0 0; min-height: 18px; color: #b42318; font-size: 12px; font-weight: 700; }
 .purchase-actions { display: grid; gap: 9px; margin-top: 4px; }
 .purchase-actions .cta { margin-top: 0; }
 .purchase-actions .cta-secondary { border: 1px solid #101010; background: transparent; color: #101010; }
