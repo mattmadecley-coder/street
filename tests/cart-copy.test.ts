@@ -12,7 +12,7 @@ test("the handoff note says whether the items carry over", () => {
 
 test("cart page uses the note, labels the per-item link plainly, names the number of brands", () => {
   const cart = readFileSync(new URL("../app/cart/page.tsx", import.meta.url), "utf8");
-  assert.match(cart, /brandHandoffNote\(group\.brandName, group\.items\.length, group\.transfersCart\)/);
+  assert.match(cart, /brandHandoffNote\(group\.brandName, group\.buyableCount, group\.transfersCart\)/);
   assert.match(cart, />Buy this item ↗<\/a>/);
   assert.match(cart, /check out separately with each of the \$\{groups\.length\} brands/);
   assert.doesNotMatch(cart, /cart will transfer|Open brand website/);
