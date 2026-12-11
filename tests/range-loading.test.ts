@@ -23,9 +23,9 @@ test("the picker marks the navigation as a transition and shows a busy state", (
 const page = readFileSync(new URL("../app/admin/analytics/page.tsx", import.meta.url), "utf8");
 
 test("Estimated value is the featured first tile and Intent value is muted", () => {
-  const estimated = page.indexOf('label="Estimated value"');
+  const estimated = page.indexOf('"Estimated value (pre-sale)"');
   const visitors = page.indexOf('label="Visitors"');
   assert.ok(estimated > 0 && visitors > 0 && estimated < visitors, "Estimated value comes before Visitors");
-  assert.match(page, /<StatTile emphasis="primary" label="Estimated value"/);
+  assert.match(page, /<StatTile emphasis=\{liveSales \? "muted" : "primary"\} label=\{liveSales \? "Estimated value \(pre-sale\)" : "Estimated value"\}/);
   assert.match(page, /<StatTile emphasis="muted" label="Intent value/);
 });

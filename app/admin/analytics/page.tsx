@@ -7,6 +7,7 @@ import { shouldShowComparison } from "@/lib/comparison-trust";
 import { getAnalyticsRowsForTab, getAnalyticsRowsLight, type SiteEventRow, type OutboundClickRow } from "@/lib/analytics";
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
 import { loadAudienceRollup, loadRangeRollup } from "@/lib/analytics-range";
+import { loadLiveSalesForRange } from "@/lib/sales";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
 import { getAdminRange } from "@/lib/admin-range";
 import { buildWindowStats, EMPTY_STATS, inWindow, type WindowStats } from "@/lib/analytics-metrics";
@@ -142,6 +143,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         rangeInfo.compare ? loadRangeRollup({ ...rangeInfo, startMs: rangeInfo.compare.startMs, endMs: rangeInfo.compare.endMs, startDateInput: rangeInfo.compare.startDateInput, endDateInput: rangeInfo.compare.endDateInput }, now, true) : Promise.resolve(null),
       ])
     : [null, null];
+  // Real sales exist only once orders are recorded; until then this is null and the pre-sale tiles stay as they are.
+  const liveSales = await loadLiveSalesForRange(rangeInfo);
   const rollupOnly = needsOverview && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
   const rollupPromise = rollupOnly
     ? Promise.all([
@@ -302,7 +305,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
       <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Summary</p><h2>Performance at a glance</h2></div><span className={styles.sectionHint}>Qualified traffic only</span></div>
       <div className="adm-tiles u-my-18">
-        <StatTile emphasis="primary" label="Estimated value" value={money.format(estimatedValue)} note={<>Expected purchase value sent to brands: outbound clicks, bag adds and checkout starts, each weighted by how often it becomes a sale. An estimate, not revenue. {weightsNote}</>} />
+        {liveSales ? <StatTile emphasis="primary" label="Net sales" value={money.format(liveSales.netSales)} note={`${liveSales.orders.toLocaleString()} orders · average order ${money.format(liveSales.averageOrderValue)} · gross ${money.format(liveSales.grossSales)}`} /> : null}
+        <StatTile emphasis={liveSales ? "muted" : "primary"} label={liveSales ? "Estimated value (pre-sale)" : "Estimated value"} value={money.format(estimatedValue)} note={<>Expected purchase value sent to brands: outbound clicks, bag adds and checkout starts, each weighted by how often it becomes a sale. An estimate, not revenue. {weightsNote}</>} />
         <StatTile label="Visitors" metric="visitors" value={stats.visitors.toLocaleString()} change={compareChange((v) => v.visitors)} note={`${stats.recordedVisitors.toLocaleString()} raw browser IDs`} />
         <StatTile label="Sessions" metric="sessions" value={stats.sessions.toLocaleString()} change={compareChange((v) => v.sessions)} note={`${percent(stats.engagedSessions, stats.sessions)} engaged`} />
           <StatTile label="Outbound clicks" metric="outboundClicks" value={stats.handoffs.total.toLocaleString()} change={compareChange((v) => v.handoffs.total)} note={`${stats.shoppers.toLocaleString()} unique shoppers · ${stats.handoffs.highIntent.toLocaleString()} high-intent · ${stats.handoffs.rawTotal.toLocaleString()} before de-duplication`} />
