@@ -179,3 +179,16 @@ export function mapCommerce(raw: Record<string, unknown> | null | undefined): Co
     addByBrand: pairs(raw?.addByBrand), checkoutByBrand: pairs(raw?.checkoutByBrand), outboundByBrand: pairs(raw?.outboundByBrand),
   };
 }
+export type CatalogBrandRow = { brand: string; impressions: number; clicks: number; views: number; outbound: number; uniqueSessions: number; intentValue: number };
+export type CatalogRollup = { products: DiscoveryProduct[]; brands: CatalogBrandRow[] };
+
+/** Products & brands tab tables from analytics_catalog_summary (top 30 each; pre-sale intent, real orders are in sales_summary). */
+export function mapCatalog(raw: Record<string, unknown> | null | undefined): CatalogRollup {
+  const n = (value: unknown) => { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : 0; };
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
+  const brands = list(raw?.brands).map((row) => row as Record<string, unknown>).filter((row) => typeof row.brand === "string").map((row) => ({
+    brand: row.brand as string, impressions: n(row.impressions), clicks: n(row.clicks), views: n(row.views), outbound: n(row.outbound),
+    uniqueSessions: n(row.uniqueSessions), intentValue: n(row.intentValue),
+  }));
+  return { products: mapDiscovery({ products: raw?.products }).products, brands };
+}
