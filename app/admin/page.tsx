@@ -39,6 +39,8 @@ const showCount = (value: number | null) => (value === null ? "Unavailable" : va
 
 function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current"]) => number) {
   if (!snapshot.compare) return undefined;
+  // The previous period is the part cut off when the row cap is hit, so a percentage would be meaningless (it showed +4231%).
+  if (snapshot.truncated) return undefined;
   if (compareHasNoHistory(snapshot)) return { text: "No prior data", tone: "none" as const };
   return describeChange(pick(snapshot.current), pick(snapshot.compare));
 }

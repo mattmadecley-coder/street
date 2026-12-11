@@ -265,11 +265,12 @@ export async function getHomepageCategoryShowcase(limit = 8): Promise<CategorySh
   }
 }
 
+// Short cache on purpose: this feeds the admin health items ("Last successful sync"), which showed 20-hour-old data against a fresh 05:00 run when it used the 1-hour catalog cache.
 /** Most recent catalog_sync_runs row per brand, keyed by brand slug — powers the "last updated" column in /admin/brands. */
 export const getBrandSyncStatuses = cache(async (): Promise<Map<string, BrandSyncStatus>> => {
   if (!hasSupabaseCatalog()) return new Map();
   try {
-    const rows = await supabaseRest<SyncRunHistoryRow[]>("catalog_sync_runs?select=brand_id,started_at,completed_at,status,product_count,error_message,brands(slug)&order=started_at.desc&limit=300");
+    const rows = await supabaseRest<SyncRunHistoryRow[]>("catalog_sync_runs?select=brand_id,started_at,completed_at,status,product_count,error_message,brands(slug)&order=started_at.desc&limit=300", { revalidateSeconds: 60 });
     const map = new Map<string, BrandSyncStatus>();
     const successSeen = new Set<string>();
     for (const row of rows) {
