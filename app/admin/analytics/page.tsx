@@ -3,6 +3,7 @@ import { estimateWeightedValue, ESTIMATE_WEIGHTS } from "@/lib/analytics-estimat
 import styles from "@/app/admin/admin.module.css";
 import { AnalyticsControls } from "@/components/admin/analytics-controls";
 import { AnalyticsOverviewChart } from "@/components/admin/analytics-overview-chart";
+import { shouldShowComparison } from "@/lib/comparison-trust";
 import { getAnalyticsRowsForTab, getAnalyticsRowsLight, type SiteEventRow, type OutboundClickRow } from "@/lib/analytics";
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
@@ -224,7 +225,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     trend = filled.points;
     trendFromRollups = filled.filled;
   }
-  const compareChange = (pick: (value: typeof stats) => number) => (compareStats ? describeChange(pick(stats), pick(compareStats)) : undefined);
+  // When the raw rows were cut at the cap, the oldest rows (the comparison period) are the ones missing, so a percentage against them would be wildly wrong. Hide it instead.
+  const compareTrusted = shouldShowComparison({ truncated, usingRollup: Boolean(rollupCompare) });
+  const compareChange = (pick: (value: typeof stats) => number) => (compareStats && compareTrusted ? describeChange(pick(stats), pick(compareStats)) : undefined);
   const topSources = needsOverview ? topCounts(events.filter((event) => event.event_type === "page_view").map(sourceLabel), 12) : [];
   const topSearches = needsDiscovery ? topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12) : [];
   const zeroSearches = needsDiscovery ? topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12) : [];
@@ -284,7 +287,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         {rangeInfo.label} · {rangeInfo.startDateInput === rangeInfo.endDateInput ? rangeInfo.startDateInput : `${rangeInfo.startDateInput} to ${rangeInfo.endDateInput}`} · {timeZoneLabel(rangeInfo.timeZone)}
         {rangeInfo.compare ? ` · vs ${rangeInfo.compare.label}` : ""}. Change the range with the date picker in the top bar.
       </p>
-      {dataFailed ? <Banner tone="warn">Unable to load analytics data right now. The numbers below are missing, not zero. Reload in a minute; if this keeps happening, check the database connection.</Banner> : null}{truncated ? <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events are left out and totals for long ranges may be low. {trendFromRollups ? `The day-by-day chart uses the daily summaries for ${trendFromRollups} older day${trendFromRollups === 1 ? "" : "s"}, so it is complete. ` : ""}Pick a shorter range for exact numbers.</Banner> : null}
+      {dataFailed ? <Banner tone="warn">Unable to load analytics data right now. The numbers below are missing, not zero. Reload in a minute; if this keeps happening, check the database connection.</Banner> : null}{truncated ? <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events are left out and totals for long ranges may be low. {trendFromRollups ? `The day-by-day chart uses the daily summaries for ${trendFromRollups} older day${trendFromRollups === 1 ? "" : "s"}, so it is complete. ` : ""}{rangeInfo.compare && !compareTrusted ? "Change versus the previous period is hidden because that period is not fully loaded. " : ""}Pick a shorter range for exact numbers.</Banner> : null}
 
       <div className="u-mt-14"><AnalyticsControls range={rangeInfo.key} start={rangeInfo.startDateInput} end={rangeInfo.endDateInput} /></div>
 
