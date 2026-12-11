@@ -56,7 +56,7 @@ test("mapAudience merges source tuples that share a label and sorts by count; de
 
 test("the Audience tab reads the roll-up, skips the raw 90-day read, and no longer shows mojibake", () => {
   const page = read("app/admin/analytics/page.tsx");
-  assert.match(page, /loadAudienceRollup\(audienceRange, now, \{ discovery: needsDiscovery \}\)/);
+  assert.match(page, /loadAudienceRollup\(audienceRange, now, \{ discovery: needsDiscovery, commerce: needsCommerce \}\)/);
   assert.match(page, /rollupOnly \|\| audienceLoad \? Promise\.resolve/);
   assert.match(page, /audienceLoad \? audienceLoad\.range\.estimatedValue/);
   assert.match(page, /audienceLoad \? audienceLoad\.audience\.retention/);

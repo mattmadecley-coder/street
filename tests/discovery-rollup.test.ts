@@ -45,8 +45,8 @@ test("the discovery function filters by date and event type first, then likely-h
 
 test("the Discovery tab reads the roll-up and only falls back to raw events when it is unavailable", () => {
   const page = read("app/admin/analytics/page.tsx");
-  assert.match(page, /\(needsAudience \|\| needsOverview \|\| needsDiscovery\) && !audienceRange\.hourly/);
-  assert.match(page, /loadAudienceRollup\(audienceRange, now, \{ discovery: needsDiscovery \}\)/);
+  assert.match(page, /\(needsAudience \|\| needsOverview \|\| needsDiscovery \|\| needsCommerce\) && !audienceRange\.hourly/);
+  assert.match(page, /loadAudienceRollup\(audienceRange, now, \{ discovery: needsDiscovery, commerce: needsCommerce \}\)/);
   for (const name of ["topSearches", "zeroSearches", "topCategories", "topComponents", "sorts", "filters", "products", "searchGaps"]) {
     assert.match(page, new RegExp(`const ${name} = discovery \\? discovery\\.${name}`), name);
   }

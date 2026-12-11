@@ -141,9 +141,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // hit the 50,000-row cap (banner, a 90-day panel far too low, comparison hidden). The SQL roll-up answers a single day
   // exactly, so Audience uses it for single-day ranges too; its per-hour chart becomes one daily bar.
   const audienceRange = needsAudience && rangeInfo.hourly ? { ...rangeInfo, hourly: false } : rangeInfo;
-  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery) && !audienceRange.hourly
+  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery || needsCommerce) && !audienceRange.hourly
     ? await Promise.all([
-        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery }),
+        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery, commerce: needsCommerce }),
         audienceRange.compare ? loadRangeRollup({ ...audienceRange, startMs: audienceRange.compare.startMs, endMs: audienceRange.compare.endMs, startDateInput: audienceRange.compare.startDateInput, endDateInput: audienceRange.compare.endDateInput }, now, true) : Promise.resolve(null),
       ])
     : [null, null];
@@ -208,12 +208,13 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
   const intent = audienceLoad ? { ...summarizePurchaseIntent([]), intentValue: audienceLoad.range.stats.intentValue, uniqueShoppers: audienceLoad.range.stats.shoppers, uniqueSessions: audienceLoad.discovery?.outboundSessions ?? 0 } : rollupCurrent ? intentFromDailySnapshot(rollupCurrent) : summarizePurchaseIntent(outboundClicks);
   const estimatedValue = audienceLoad ? audienceLoad.range.estimatedValue : rollupCurrent ? rollupCurrent.estimatedValue : estimateWeightedValue(events, outboundClicks);
   const weightsNote = `Weighted: click ${ESTIMATE_WEIGHTS.click * 100}% · bag ${ESTIMATE_WEIGHTS.bag * 100}% · checkout ${ESTIMATE_WEIGHTS.checkout * 100}%`;
-  const addToCartEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart") : [];
-  const addToCartBlockedEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart_blocked") : [];
-  const checkoutClickEvents = needsCommerce ? events.filter((event) => event.event_type === "cart_checkout_click") : [];
-  const addToCartSessions = needsCommerce ? sessionsWith(events, (event) => event.event_type === "add_to_cart") : 0;
-  const checkoutClickSessions = needsCommerce ? sessionsWith(events, (event) => event.event_type === "cart_checkout_click") : 0;
-  const checkoutClickShoppers = unique(checkoutClickEvents.map((event) => event.anonymous_user_id));
+  const commerce = audienceLoad?.commerce ?? null;
+  const addToCartEvents = needsCommerce && !commerce ? events.filter((event) => event.event_type === "add_to_cart") : [];
+  const addToCartBlockedEvents = needsCommerce && !commerce ? events.filter((event) => event.event_type === "add_to_cart_blocked") : [];
+  const checkoutClickEvents = needsCommerce && !commerce ? events.filter((event) => event.event_type === "cart_checkout_click") : [];
+  const addToCartSessions = commerce ? commerce.bagAddSessions : needsCommerce ? sessionsWith(events, (event) => event.event_type === "add_to_cart") : 0;
+  const checkoutClickSessions = commerce ? commerce.checkoutSessions : needsCommerce ? sessionsWith(events, (event) => event.event_type === "cart_checkout_click") : 0;
+  const checkoutClickShoppers = commerce ? commerce.checkoutShoppers : unique(checkoutClickEvents.map((event) => event.anonymous_user_id));
   const checkoutValuedIntent = new Set<string>();
   let checkoutIntentValue = 0;
   for (const event of checkoutClickEvents) {
@@ -224,8 +225,8 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
       checkoutIntentValue += subtotal;
     }
   }
-  const checkoutByBrand = needsCommerce ? topCounts(checkoutClickEvents.map((event) => event.brand_slug), 12) : [];
-  const addToCartByBrand = needsCommerce ? topCounts(addToCartEvents.map((event) => event.brand_slug), 12) : [];
+  const checkoutByBrand = commerce ? commerce.checkoutByBrand : needsCommerce ? topCounts(checkoutClickEvents.map((event) => event.brand_slug), 12) : [];
+  const addToCartByBrand = commerce ? commerce.addByBrand : needsCommerce ? topCounts(addToCartEvents.map((event) => event.brand_slug), 12) : [];
   // Only Overview renders the time-series chart. The other tabs should not
   // spend CPU building chart points they will immediately discard.
   let trend = audienceLoad ? audienceLoad.range.trend : rollupCurrent
@@ -249,7 +250,7 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
   const topSearches = discovery ? discovery.topSearches : needsDiscovery ? topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12) : [];
   const zeroSearches = discovery ? discovery.zeroSearches : needsDiscovery ? topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12) : [];
   const topCategories = discovery ? discovery.topCategories : needsDiscovery ? topCounts(events.filter((event) => event.event_type === "category_view" || event.event_type === "product_view").map((event) => event.street_category ?? event.street_group), 12) : [];
-  const topBrands = needsCommerce ? topCounts(outboundClicks.map((click) => click.brand_slug), 12) : [];
+  const topBrands = commerce ? commerce.outboundByBrand : needsCommerce ? topCounts(outboundClicks.map((click) => click.brand_slug), 12) : [];
   const topComponents = discovery ? discovery.topComponents : needsDiscovery ? topCounts([...events.map((event) => event.source_component), ...outboundClicks.map((click) => click.source_component)], 12) : [];
   const devices = audienceLoad ? audienceLoad.audience.devices : needsOverview || needsAudience ? topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5) : [];
   const sorts = discovery ? discovery.sorts : needsDiscovery ? topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10) : [];
@@ -516,12 +517,12 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
           <div><h2>StreetBag funnel</h2><p className={styles.rowMeta}>Shoppers who save items to their bag across brands before checking out, separate from a direct &quot;Buy Now&quot; click. Checkout clicks are higher intent than any other action Street measures.</p></div>
         </div>
         <div className={styles.analyticsDetailGrid}>
-          <Metric label="Added to StreetBag" value={addToCartEvents.length} note={`${addToCartSessions.toLocaleString()} sessions`} />
-          <Metric label="Blocked (needs variant)" value={addToCartBlockedEvents.length} />
-          <Metric label="Checkout clicks" value={checkoutClickEvents.length} note={`${checkoutClickSessions.toLocaleString()} sessions`} featured />
+          <Metric label="Added to StreetBag" value={commerce ? commerce.bagAdds : addToCartEvents.length} note={`${addToCartSessions.toLocaleString()} sessions`} />
+          <Metric label="Blocked (needs variant)" value={commerce ? commerce.blocked : addToCartBlockedEvents.length} />
+          <Metric label="Checkout clicks" value={commerce ? commerce.checkoutClicks : checkoutClickEvents.length} note={`${checkoutClickSessions.toLocaleString()} sessions`} featured />
           <Metric label="Unique checkout shoppers" value={checkoutClickShoppers} />
           <Metric label="Bag → checkout rate" value={percent(checkoutClickSessions, addToCartSessions)} note="Sessions that added a bag item and then clicked checkout" />
-          <Metric label="Checkout intent value" value={money.format(checkoutIntentValue)} note="Bag subtotal at click, once per session/brand" />
+          <Metric label="Checkout intent value" value={money.format(commerce ? commerce.checkoutIntentValue : checkoutIntentValue)} note="Bag subtotal at click, once per session/brand" />
         </div>
         <div className="u-cards-300 u-mt-18">
           <CountTable title="Added to StreetBag by brand" rows={addToCartByBrand} first="Brand" second="Add to bag" />
