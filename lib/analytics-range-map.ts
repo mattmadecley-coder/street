@@ -140,3 +140,26 @@ export function mapFunnel(raw: Record<string, unknown> | null | undefined): Over
   };
   return { visitors: read("visitors"), productViewers: read("productViewers"), bagAdders: read("bagAdders"), buyNow: read("buyNow"), bagCheckout: read("bagCheckout"), brandVisit: read("brandVisit"), otherOutbound: read("otherOutbound"), shoppers: read("shoppers") };
 }
+
+export type DiscoveryProduct = { slug: string; title: string; brand: string; impressions: number; clicks: number; views: number; outbound: number; intentValue: number };
+export type DiscoverySearchGap = { query: string; searches: number; totalResults: number; zero: number; averageResults: number };
+/** Discovery & search tab data from analytics_discovery_summary (likely-human visitors only). */
+export type DiscoveryRollup = {
+  searchSessions: number; productViewSessions: number; outboundSessions: number;
+  topSearches: Array<[string, number]>; zeroSearches: Array<[string, number]>; topCategories: Array<[string, number]>;
+  topComponents: Array<[string, number]>; sorts: Array<[string, number]>; filters: Array<[string, number]>;
+  searchGaps: DiscoverySearchGap[]; products: DiscoveryProduct[];
+};
+
+export function mapDiscovery(raw: Record<string, unknown> | null | undefined): DiscoveryRollup {
+  const n = (value: unknown) => { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : 0; };
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
+  const pairs = (value: unknown): Array<[string, number]> => list(value).filter((row): row is unknown[] => Array.isArray(row) && typeof row[0] === "string").map((row) => [row[0] as string, n(row[1])]);
+  return {
+    searchSessions: n(raw?.searchSessions), productViewSessions: n(raw?.productViewSessions), outboundSessions: n(raw?.outboundSessions),
+    topSearches: pairs(raw?.topSearches), zeroSearches: pairs(raw?.zeroSearches), topCategories: pairs(raw?.topCategories),
+    topComponents: pairs(raw?.topComponents), sorts: pairs(raw?.sorts), filters: pairs(raw?.filters),
+    searchGaps: list(raw?.searchGaps).map((row) => row as Record<string, unknown>).filter((row) => typeof row.query === "string").map((row) => ({ query: row.query as string, searches: n(row.searches), totalResults: n(row.totalResults), zero: n(row.zero), averageResults: n(row.averageResults) })),
+    products: list(raw?.products).map((row) => row as Record<string, unknown>).filter((row) => typeof row.slug === "string").map((row) => ({ slug: row.slug as string, title: typeof row.title === "string" ? row.title : (row.slug as string), brand: typeof row.brand === "string" ? row.brand : "Unknown", impressions: n(row.impressions), clicks: n(row.clicks), views: n(row.views), outbound: n(row.outbound), intentValue: n(row.intentValue) })),
+  };
+}

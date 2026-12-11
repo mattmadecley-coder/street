@@ -137,9 +137,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // request time. Detailed tabs continue to use the raw loader.
   // Audience reads the per-visitor daily roll-up in SQL (one small query per panel) instead of up to 90 days of raw
   // events cut off at 50,000 rows. It falls back to the raw read when the roll-up cannot answer exactly.
-  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview) && !rangeInfo.hourly
+  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery) && !rangeInfo.hourly
     ? await Promise.all([
-        loadAudienceRollup(rangeInfo),
+        loadAudienceRollup(rangeInfo, now, { discovery: needsDiscovery }),
         rangeInfo.compare ? loadRangeRollup({ ...rangeInfo, startMs: rangeInfo.compare.startMs, endMs: rangeInfo.compare.endMs, startDateInput: rangeInfo.compare.startDateInput, endDateInput: rangeInfo.compare.endDateInput }, now, true) : Promise.resolve(null),
       ])
     : [null, null];
@@ -186,21 +186,22 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const outboundClicks = rawOutboundClicks.filter((click) => Boolean(click.anonymous_user_id && audience.likelyHumanIds.has(click.anonymous_user_id)));
   const allQualifiedEvents = allAudience ? allEvents.filter((event) => Boolean(event.anonymous_user_id && allAudience.likelyHumanIds.has(event.anonymous_user_id))) : [];
 
-  const sessions = unique(events.map((event) => event.session_id));
+  const discovery = audienceLoad?.discovery ?? null;
+const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(events.map((event) => event.session_id));
   const visitors = audience.likelyHumanVisitors;
   const productViews = events.filter((event) => event.event_type === "product_view").length;
-  const impressions = events.filter((event) => event.event_type === "product_impression").length;
-  const productClicks = events.filter((event) => event.event_type === "product_click").length;
+  const impressions = audienceLoad ? audienceLoad.range.stats.impressions : events.filter((event) => event.event_type === "product_impression").length;
+  const productClicks = audienceLoad ? audienceLoad.range.stats.productClicks : events.filter((event) => event.event_type === "product_click").length;
   const searches = events.filter((event) => event.event_type === "search");
-  const zeroResultSearches = searches.filter((event) => event.results_count === 0).length;
-  const productViewSessions = sessionsWith(events, (event) => event.event_type === "product_view");
-  const searchSessions = sessionsWith(events, (event) => event.event_type === "search");
+  const zeroResultSearches = audienceLoad ? audienceLoad.range.stats.zeroResultSearches : searches.filter((event) => event.results_count === 0).length;
+  const productViewSessions = discovery ? discovery.productViewSessions : sessionsWith(events, (event) => event.event_type === "product_view");
+  const searchSessions = discovery ? discovery.searchSessions : sessionsWith(events, (event) => event.event_type === "search");
   const engagedSessions = new Set([
     ...events.filter((event) => ["search", "filter_applied", "product_view"].includes(event.event_type)).map((event) => event.session_id).filter(Boolean),
     ...outboundClicks.map((click) => click.session_id).filter(Boolean),
   ]).size;
 
-  const intent = audienceLoad ? { ...summarizePurchaseIntent([]), intentValue: audienceLoad.range.stats.intentValue, uniqueShoppers: audienceLoad.range.stats.shoppers } : rollupCurrent ? intentFromDailySnapshot(rollupCurrent) : summarizePurchaseIntent(outboundClicks);
+  const intent = audienceLoad ? { ...summarizePurchaseIntent([]), intentValue: audienceLoad.range.stats.intentValue, uniqueShoppers: audienceLoad.range.stats.shoppers, uniqueSessions: audienceLoad.discovery?.outboundSessions ?? 0 } : rollupCurrent ? intentFromDailySnapshot(rollupCurrent) : summarizePurchaseIntent(outboundClicks);
   const estimatedValue = audienceLoad ? audienceLoad.range.estimatedValue : rollupCurrent ? rollupCurrent.estimatedValue : estimateWeightedValue(events, outboundClicks);
   const weightsNote = `Weighted: click ${ESTIMATE_WEIGHTS.click * 100}% · bag ${ESTIMATE_WEIGHTS.bag * 100}% · checkout ${ESTIMATE_WEIGHTS.checkout * 100}%`;
   const addToCartEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart") : [];
@@ -241,21 +242,21 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const compareTrusted = shouldShowComparison({ truncated, usingRollup: Boolean(rollupCompare || audienceCompare) });
   const compareChange = (pick: (value: typeof stats) => number) => (compareStats && compareTrusted ? describeChange(pick(stats), pick(compareStats)) : undefined);
   const topSources = audienceLoad ? audienceLoad.audience.sources : needsOverview || needsAudience ? topCounts(events.filter((event) => event.event_type === "page_view").map(sourceLabel), 12) : [];
-  const topSearches = needsDiscovery ? topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12) : [];
-  const zeroSearches = needsDiscovery ? topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12) : [];
-  const topCategories = needsDiscovery ? topCounts(events.filter((event) => event.event_type === "category_view" || event.event_type === "product_view").map((event) => event.street_category ?? event.street_group), 12) : [];
+  const topSearches = discovery ? discovery.topSearches : needsDiscovery ? topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12) : [];
+  const zeroSearches = discovery ? discovery.zeroSearches : needsDiscovery ? topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12) : [];
+  const topCategories = discovery ? discovery.topCategories : needsDiscovery ? topCounts(events.filter((event) => event.event_type === "category_view" || event.event_type === "product_view").map((event) => event.street_category ?? event.street_group), 12) : [];
   const topBrands = needsCommerce ? topCounts(outboundClicks.map((click) => click.brand_slug), 12) : [];
-  const topComponents = needsDiscovery ? topCounts([...events.map((event) => event.source_component), ...outboundClicks.map((click) => click.source_component)], 12) : [];
+  const topComponents = discovery ? discovery.topComponents : needsDiscovery ? topCounts([...events.map((event) => event.source_component), ...outboundClicks.map((click) => click.source_component)], 12) : [];
   const devices = audienceLoad ? audienceLoad.audience.devices : needsOverview || needsAudience ? topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5) : [];
-  const sorts = needsDiscovery ? topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10) : [];
-  const filters = needsDiscovery ? filterDemand(events) : [];
-  const products = needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
+  const sorts = discovery ? discovery.sorts : needsDiscovery ? topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10) : [];
+  const filters = discovery ? discovery.filters : needsDiscovery ? filterDemand(events) : [];
+  const products = discovery ? discovery.products : needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
   const brands = needsCatalog ? brandPerformance(events, outboundClicks) : [];
   const retention = audienceLoad ? audienceLoad.audience.retention : needsAudience ? retentionSummary(allQualifiedEvents) : { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [] as Array<[string, { visitors: number; returned: number }]> };
   const returningRange = audienceLoad ? audienceLoad.audience.returning : needsAudience
     ? buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
     : { rangeNew: 0, rangeReturning: 0, points: [] };
-  const searchGaps = needsDiscovery ? searchOpportunities(events) : [];
+  const searchGaps = discovery ? discovery.searchGaps : needsDiscovery ? searchOpportunities(events) : [];
   const weakDiscovery = products.filter((row) => row.impressions >= 10 && row.clicks / row.impressions < 0.05).slice(0, 15);
   const weakConversion = products.filter((row) => row.views >= 3 && row.outbound === 0).sort((a, b) => b.views - a.views).slice(0, 15);
   const technicalEvents = needsHealth ? events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error"].includes(event.event_type)) : [];
