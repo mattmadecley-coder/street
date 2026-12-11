@@ -33,6 +33,8 @@ export type AlertInput = {
   staleBrandNames: string[];
   /** Inputs that could not be read (database error). Rules that depend on them are skipped, and a notice is shown instead of a false alarm or an "all clear". */
   unavailable?: Array<"events" | "errors" | "images">;
+  /** True when the event read hit the row cap, so the two weeks cannot be compared (the older week is cut off first). */
+  truncated?: boolean;
 };
 
 const percent = (value: number, total: number) => (total ? (value / total) * 100 : 0);
@@ -42,6 +44,8 @@ export function evaluateAlertRules(input: AlertInput, thresholds: AlertThreshold
   const { nowMs, latestEventAtMs, current, previous, technicalErrors, brokenImages, staleBrandNames } = input;
   const unavailable = input.unavailable ?? [];
   const noEvents = unavailable.includes("events");
+  // A capped read keeps the newest rows and drops the oldest, so a week-over-week drop would be a read artifact, not real.
+  const noCompare = noEvents || Boolean(input.truncated);
   const noErrors = unavailable.includes("errors");
   const noImages = unavailable.includes("images");
   const t = thresholds;
@@ -50,10 +54,10 @@ export function evaluateAlertRules(input: AlertInput, thresholds: AlertThreshold
   if (!noEvents && (!latestEventAtMs || nowMs - latestEventAtMs > t.silenceHours * 3600000)) {
     alerts.push({ key: "analytics-stopped", severity: "critical", title: "Analytics may have stopped", detail: latestEventAtMs ? `No event received in ${Math.floor((nowMs - latestEventAtMs) / 3600000)} hours.` : "No analytics events have been received.", href: "/admin?range=today", action: "Open today's dashboard" });
   }
-  if (!noEvents && previous.sessions >= t.trafficMinPrevious && current.sessions < previous.sessions * (1 - t.trafficDropPercent / 100)) {
+  if (!noCompare && previous.sessions >= t.trafficMinPrevious && current.sessions < previous.sessions * (1 - t.trafficDropPercent / 100)) {
     alerts.push({ key: "traffic-drop", severity: "warning", title: "Traffic dropped sharply", detail: `Sessions are down ${Math.round(100 - percent(current.sessions, previous.sessions))}% versus the previous seven days.`, href: "/admin/analytics/comparison?range=7", action: "Compare periods" });
   }
-  if (!noEvents && previous.handoffs.total >= t.outboundMinPrevious && current.handoffs.total < previous.handoffs.total * (1 - t.outboundDropPercent / 100)) {
+  if (!noCompare && previous.handoffs.total >= t.outboundMinPrevious && current.handoffs.total < previous.handoffs.total * (1 - t.outboundDropPercent / 100)) {
     alerts.push({ key: "outbound-drop", severity: "warning", title: "Outbound traffic dropped", detail: `Outbound clicks fell from ${previous.handoffs.total} to ${current.handoffs.total}.`, href: "/admin/analytics/comparison?range=7", action: "Compare periods" });
   }
   if (noErrors) {
