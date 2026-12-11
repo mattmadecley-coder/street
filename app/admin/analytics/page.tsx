@@ -290,13 +290,13 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
 
       <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Summary</p><h2>Performance at a glance</h2></div><span className={styles.sectionHint}>Qualified traffic only</span></div>
       <div className="adm-tiles u-my-18">
+        <StatTile emphasis="primary" label="Estimated value" value={money.format(estimatedValue)} note={<>Expected purchase value sent to brands: outbound clicks, bag adds and checkout starts, each weighted by how often it becomes a sale. An estimate, not revenue. {weightsNote}</>} />
         <StatTile label="Visitors" metric="visitors" value={stats.visitors.toLocaleString()} change={compareChange((v) => v.visitors)} note={`${stats.recordedVisitors.toLocaleString()} raw browser IDs`} />
         <StatTile label="Sessions" metric="sessions" value={stats.sessions.toLocaleString()} change={compareChange((v) => v.sessions)} note={`${percent(stats.engagedSessions, stats.sessions)} engaged`} />
           <StatTile label="Outbound clicks" metric="outboundClicks" value={stats.handoffs.total.toLocaleString()} change={compareChange((v) => v.handoffs.total)} note={`${stats.shoppers.toLocaleString()} unique shoppers · ${stats.handoffs.highIntent.toLocaleString()} high-intent · ${stats.handoffs.rawTotal.toLocaleString()} before de-duplication`} />
         <StatTile label="Outbound shoppers" metric="shoppers" value={stats.shoppers.toLocaleString()} change={compareChange((v) => v.shoppers)} note="Unique likely-human visitors" />
         <StatTile label="Bounce rate" metric="bounceRate" value={stats.bounceRate === null ? "—" : `${(stats.bounceRate * 100).toFixed(1)}%`} change={compareStats ? lowerIsBetter(describeFractionChange(stats.bounceRate, compareStats.bounceRate)) : undefined} />
-        <StatTile label="Intent value" value={money.format(intent.intentValue)} change={compareChange((v) => v.intentValue)} note="Full listed price of clicked items, not sales" />
-        <StatTile label="Estimated value" value={money.format(estimatedValue)} note={weightsNote} />
+        <StatTile emphasis="muted" label="Intent value (listed price)" value={money.format(intent.intentValue)} change={compareChange((v) => v.intentValue)} note="Full price of every clicked item. Not an estimate of sales: see Estimated value." />
         <StatTile label="Visitor → outbound" value={percent(stats.shoppers, stats.visitors)} note={`${intent.uniqueProducts} products received intent`} />
       </div>
 
