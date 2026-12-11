@@ -21,6 +21,29 @@ export function keysetFilter(cursor: KeysetCursor | null): string {
   return `&created_at=lte.${at}&or=(created_at.lt.${at},and(created_at.eq.${at},id.lt.${id}))`;
 }
 
+/** True for the database's "canceling statement due to statement timeout" (SQLSTATE 57014). */
+export function isStatementTimeout(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /statement timeout|57014/i.test(message);
+}
+
+/**
+ * Runs one page read and retries it when the database cancels it for the statement timeout.
+ * On the small production server a single page occasionally stalls past the 8 s limit while the box is busy
+ * (page medians are about 0.4 s); the next attempt normally succeeds, so one stalled page should not fail a
+ * whole dashboard load. Any other error, and a third consecutive timeout, is thrown unchanged.
+ */
+export async function retryOnStatementTimeout<T>(run: () => Promise<T>, attempts = 3, delayMs = 400): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= attempts || !isStatementTimeout(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+    }
+  }
+}
+
 /** Pulls pages until a short page or `maxItems`; `fetchPage` gets the cursor of the last row seen. */
 export async function collectKeyset<T extends KeysetCursor>(fetchPage: (cursor: KeysetCursor | null) => Promise<T[]>, pageSize: number, maxItems?: number): Promise<T[]> {
   const all: T[] = [];
@@ -42,7 +65,7 @@ export async function collectKeyset<T extends KeysetCursor>(fetchPage: (cursor: 
 export async function supabaseRestKeyset<T>(path: string, pageSize = 1000, maxItems?: number, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[] } = {}): Promise<T[]> {
   const withId = path.replace("select=", "select=id,");
   const rows = await collectKeyset<KeysetCursor & Record<string, unknown>>(async (cursor) => {
-    const { data } = await supabaseRestPage<KeysetCursor & Record<string, unknown>>(`${withId}&order=created_at.desc,id.desc${keysetFilter(cursor)}`, { from: 0, to: pageSize - 1 }, { ...restOptions, count: false });
+    const { data } = await retryOnStatementTimeout(() => supabaseRestPage<KeysetCursor & Record<string, unknown>>(`${withId}&order=created_at.desc,id.desc${keysetFilter(cursor)}`, { from: 0, to: pageSize - 1 }, { ...restOptions, count: false }));
     return data;
   }, pageSize, maxItems);
   for (const row of rows) delete (row as Record<string, unknown>).id;

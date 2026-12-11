@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { collectKeyset, keysetFilter } from "../lib/supabase-keyset";
+import { collectKeyset, isStatementTimeout, keysetFilter, retryOnStatementTimeout } from "../lib/supabase-keyset";
 
 /** The database side of keyset paging: rows strictly after the cursor in (created_at desc, id desc) order. */
 function fakeDb(rows, pageSize) {
@@ -66,4 +66,26 @@ test("the analytics loaders use keyset paging and no longer page analytics table
   assert.equal((source.match(/supabaseRestKeyset</g) ?? []).length, 3, "recentRows, readSiteEvents, readOutboundClicks");
   assert.equal(/site_events\?select[^`]*order=created_at\.desc/.test(source), false);
   assert.equal(/outbound_clicks\?select[^`]*order=created_at\.desc/.test(source), false);
+});
+
+test("retryOnStatementTimeout retries a timed-out page and returns the later success", async () => {
+  let calls = 0;
+  const result = await retryOnStatementTimeout(async () => {
+    calls += 1;
+    if (calls < 3) throw new Error("canceling statement due to statement timeout");
+    return "ok";
+  }, 3, 1);
+  assert.equal(result, "ok");
+  assert.equal(calls, 3);
+});
+
+test("retryOnStatementTimeout gives up after the last attempt and never retries other errors", async () => {
+  let timeouts = 0;
+  await assert.rejects(retryOnStatementTimeout(async () => { timeouts += 1; throw new Error("canceling statement due to statement timeout"); }, 3, 1), /statement timeout/);
+  assert.equal(timeouts, 3);
+  let others = 0;
+  await assert.rejects(retryOnStatementTimeout(async () => { others += 1; throw new Error("permission denied"); }, 3, 1), /permission denied/);
+  assert.equal(others, 1);
+  assert.equal(isStatementTimeout(new Error("code 57014")), true);
+  assert.equal(isStatementTimeout(new Error("fetch failed")), false);
 });
