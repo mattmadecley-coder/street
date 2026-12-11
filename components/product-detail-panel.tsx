@@ -6,6 +6,7 @@ import { useProductVariantFocus } from "@/components/product-variant-context";
 import { VariantPicker } from "@/components/variant-picker";
 import { ProductPurchaseActions } from "@/components/product-purchase-actions";
 import { useSaved } from "@/components/saved-context";
+import { buyNowTarget } from "@/lib/brand-cart-link";
 
 export function ProductDetailPanel({ product, recentlyAdded, sourceMessage }: { product: { id: string; slug: string; title: string; brandName: string; brandSlug: string; price: number; compareAtPrice?: number; primaryImage: string; sourceUrl: string; stockStatus: "in_stock" | "sold_out"; isPreorder: boolean; variantCount: number; variants: ProductVariantSummary[]; colors: string[]; sizes: string[]; description: string; category: string; streetCategory?: string; tags: string[]; lastSyncedAt: string }; recentlyAdded: boolean; sourceMessage: string }) {
   const { selectedVariant } = useProductVariantFocus();
@@ -48,6 +49,6 @@ export function ProductDetailPanel({ product, recentlyAdded, sourceMessage }: { 
       <details><summary>Shipping & returns</summary><p>Shipping, returns, taxes, and payment are handled directly by {product.brandName}. Confirm final terms before purchasing.</p></details>
       <details><summary>About the listing</summary><p>{sourceMessage} Last checked {new Date(product.lastSyncedAt).toLocaleDateString()}.</p></details>
     </div>
-    <div className="mobile-purchase-bar"><div><span>{selectedVariant?.label || product.brandName}</span><strong>${price.toFixed(2)}</strong></div><a href={`/api/out?to=${encodeURIComponent(product.sourceUrl)}&brand=${encodeURIComponent(product.brandSlug)}&product=${encodeURIComponent(product.slug)}&source=product_mobile_bar`} target="_blank" rel="noreferrer" aria-label={`Buy ${product.title} now`}>Buy Now</a></div>
+    <div className="mobile-purchase-bar"><div><span>{selectedVariant?.label || product.brandName}</span><strong>${price.toFixed(2)}</strong></div><a href={`/api/out?to=${encodeURIComponent(buyNowTarget(product.sourceUrl, selectedVariant?.externalId))}&brand=${encodeURIComponent(product.brandSlug)}&product=${encodeURIComponent(product.slug)}&source=product_mobile_bar`} target="_blank" rel="noreferrer" aria-label={`Buy ${product.title} now`}>Buy Now</a></div>
   </aside>;
 }
