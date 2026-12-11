@@ -1,56 +1,51 @@
-import { hasSupabaseCatalog, supabaseRestAll } from "@/lib/supabase-rest";
+import { hasSupabaseCatalog, supabaseRest } from "@/lib/supabase-rest";
 
 export type SearchDailyRow = {
-  day: string;
   query: string;
   searches: number | string;
   zero_result_searches: number | string;
   total_results: number | string;
   search_clicks: number | string;
   outbound_clicks: number | string;
-  outbound_sessions: number | string;
 };
 
 export type CampaignDailyRow = {
-  day: string;
   utm_source: string;
   utm_medium: string;
   utm_campaign: string;
   utm_content: string;
   visitors: number | string;
   sessions: number | string;
-  page_views: number | string;
   product_views: number | string;
-  searches: number | string;
   outbound_clicks: number | string;
   outbound_sessions: number | string;
 };
 
 export type PositionDailyRow = {
-  day: string;
   source_component: string;
   position: number | string;
   impressions: number | string;
   product_clicks: number | string;
-  impression_sessions: number | string;
-  click_sessions: number | string;
 };
 
-function sinceFilter(since: string) {
-  return `day=gte.${encodeURIComponent(since.slice(0, 10))}`;
+/**
+ * Growth panels, aggregated in the database (supabase/migrations/20261211_growth_range_functions.sql).
+ * `fromDay` is the first UTC day, `untilDay` the day after the last one (exclusive). One query per panel,
+ * a few rows each, bounded by the created_at index: the old daily views were recomputed on every 500-row page.
+ */
+async function growthRpc<T>(name: string, fromDay: string, untilDay: string): Promise<T[]> {
+  if (!hasSupabaseCatalog()) return [];
+  return supabaseRest<T[]>(`rpc/${name}`, { method: "POST", body: { p_from: fromDay, p_until: untilDay }, revalidateSeconds: 300 });
 }
 
-export async function getSearchDaily(since: string): Promise<SearchDailyRow[]> {
-  if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<SearchDailyRow[]>(`analytics_search_daily?select=day,query,searches,zero_result_searches,total_results,search_clicks,outbound_clicks,outbound_sessions&${sinceFilter(since)}&order=day.desc`, 500);
+export function getSearchDaily(fromDay: string, untilDay: string): Promise<SearchDailyRow[]> {
+  return growthRpc<SearchDailyRow>("analytics_growth_searches", fromDay, untilDay);
 }
 
-export async function getCampaignDaily(since: string): Promise<CampaignDailyRow[]> {
-  if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<CampaignDailyRow[]>(`analytics_campaign_daily?select=day,utm_source,utm_medium,utm_campaign,utm_content,visitors,sessions,page_views,product_views,searches,outbound_clicks,outbound_sessions&${sinceFilter(since)}&order=day.desc`, 500);
+export function getCampaignDaily(fromDay: string, untilDay: string): Promise<CampaignDailyRow[]> {
+  return growthRpc<CampaignDailyRow>("analytics_growth_campaigns", fromDay, untilDay);
 }
 
-export async function getPositionDaily(since: string): Promise<PositionDailyRow[]> {
-  if (!hasSupabaseCatalog()) return [];
-  return supabaseRestAll<PositionDailyRow[]>(`analytics_position_daily?select=day,source_component,position,impressions,product_clicks,impression_sessions,click_sessions&${sinceFilter(since)}&order=day.desc,source_component.asc,position.asc`, 500);
+export function getPositionDaily(fromDay: string, untilDay: string): Promise<PositionDailyRow[]> {
+  return growthRpc<PositionDailyRow>("analytics_growth_positions", fromDay, untilDay);
 }
