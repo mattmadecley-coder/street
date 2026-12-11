@@ -1,6 +1,6 @@
 import { getAnalyticsRowsLight, getEarliestEventMs } from "@/lib/analytics";
 import { buildAnalyticsTrend, buildReturningTrend } from "@/lib/analytics-audience";
-import { mapAudience, mapDiscovery, mapFunnel, mapSummary, type DiscoveryRollup, type OverviewFunnel, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
+import { mapAudience, mapCommerce, mapDiscovery, mapFunnel, mapSummary, type CommerceRollup, type DiscoveryRollup, type OverviewFunnel, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
 import { buildVisitorDayRows, type VisitorDayDim, type VisitorDayRow } from "@/lib/analytics-visitor-day";
 import { inWindow } from "@/lib/analytics-metrics";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
@@ -103,22 +103,22 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
  * for hourly ranges, when the roll-up functions are not deployed, or when a completed day in the 90-day
  * history window is not stored yet.
  */
-export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup; funnel: OverviewFunnel; discovery?: DiscoveryRollup };
+export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup; funnel: OverviewFunnel; discovery?: DiscoveryRollup; commerce?: CommerceRollup };
 
 const audienceCache = new Map<string, { at: number; value: AudienceLoad | null }>();
 
-export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now(), wants: { discovery?: boolean } = {}): Promise<AudienceLoad | null> {
+export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now(), wants: { discovery?: boolean; commerce?: boolean } = {}): Promise<AudienceLoad | null> {
   if (!hasSupabaseCatalog() || range.hourly) return null;
-  const key = `${wants.discovery ? "d|" : ""}${range.timeZone}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
+  const key = `${wants.discovery ? "d|" : ""}${wants.commerce ? "c|" : ""}${range.timeZone}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
   const hit = audienceCache.get(key);
   if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
-  const value = await computeAudience(range, nowMs, Boolean(wants.discovery));
+  const value = await computeAudience(range, nowMs, Boolean(wants.discovery), Boolean(wants.commerce));
   audienceCache.set(key, { at: nowMs, value });
   if (audienceCache.size > 50) audienceCache.delete(audienceCache.keys().next().value as string);
   return value;
 }
 
-async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery: boolean): Promise<AudienceLoad | null> {
+async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery: boolean, wantCommerce = false): Promise<AudienceLoad | null> {
   const tz = range.timeZone;
   const todayYmd = easternYmdOf(nowMs, tz);
   const today = ymdToInputValue(todayYmd);
@@ -146,7 +146,7 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
       extraDim = built.dims;
     }
 
-    const [summary, audienceSummary, mix, funnelRaw, discoveryRaw] = await Promise.all([
+    const [summary, audienceSummary, mix, funnelRaw, discoveryRaw, commerceRaw] = await Promise.all([
       supabaseRest<Summary>("rpc/analytics_range_summary", {
         method: "POST",
         body: { p_tz: tz, p_from: range.startDateInput, p_to: lastStored < range.startDateInput ? range.startDateInput : lastStored, p_extra: extra, p_extra_dim: extraDim },
@@ -174,11 +174,18 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
             noStore: true,
           })
         : Promise.resolve(null),
+      wantCommerce
+        ? supabaseRest<Record<string, unknown>>("rpc/analytics_commerce_summary", {
+            method: "POST",
+            body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
+            noStore: true,
+          })
+        : Promise.resolve(null),
     ]);
     const window = { startMs: range.startMs, endMs: range.endMs, hourly: false };
     const skeleton = buildAnalyticsTrend([], [], window, new Set(), tz);
     const returningSkeleton = buildReturningTrend([], window, new Set(), tz).points;
-    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton), funnel: mapFunnel(funnelRaw), ...(wantDiscovery ? { discovery: mapDiscovery(discoveryRaw) } : {}) };
+    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton), funnel: mapFunnel(funnelRaw), ...(wantDiscovery ? { discovery: mapDiscovery(discoveryRaw) } : {}), ...(wantCommerce ? { commerce: mapCommerce(commerceRaw) } : {}) };
   } catch (error) {
     console.warn("Street audience roll-up unavailable, falling back to raw events", error instanceof Error ? error.message : error);
     return null;

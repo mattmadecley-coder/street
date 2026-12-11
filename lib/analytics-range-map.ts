@@ -163,3 +163,19 @@ export function mapDiscovery(raw: Record<string, unknown> | null | undefined): D
     products: list(raw?.products).map((row) => row as Record<string, unknown>).filter((row) => typeof row.slug === "string").map((row) => ({ slug: row.slug as string, title: typeof row.title === "string" ? row.title : (row.slug as string), brand: typeof row.brand === "string" ? row.brand : "Unknown", impressions: n(row.impressions), clicks: n(row.clicks), views: n(row.views), outbound: n(row.outbound), intentValue: n(row.intentValue) })),
   };
 }
+
+export type CommerceRollup = {
+  bagAdds: number; bagAddSessions: number; blocked: number; checkoutClicks: number; checkoutSessions: number; checkoutShoppers: number;
+  checkoutIntentValue: number; addByBrand: Array<[string, number]>; checkoutByBrand: Array<[string, number]>; outboundByBrand: Array<[string, number]>;
+};
+
+/** Bag & checkout tab figures from analytics_commerce_summary (pre-sale intent; real orders are in sales_summary). */
+export function mapCommerce(raw: Record<string, unknown> | null | undefined): CommerceRollup {
+  const n = (value: unknown) => { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : 0; };
+  const pairs = (value: unknown): Array<[string, number]> => (Array.isArray(value) ? (value as unknown[]) : []).filter((row): row is unknown[] => Array.isArray(row) && typeof row[0] === "string").map((row) => [row[0] as string, n(row[1])]);
+  return {
+    bagAdds: n(raw?.bagAdds), bagAddSessions: n(raw?.bagAddSessions), blocked: n(raw?.blocked), checkoutClicks: n(raw?.checkoutClicks),
+    checkoutSessions: n(raw?.checkoutSessions), checkoutShoppers: n(raw?.checkoutShoppers), checkoutIntentValue: n(raw?.checkoutIntentValue),
+    addByBrand: pairs(raw?.addByBrand), checkoutByBrand: pairs(raw?.checkoutByBrand), outboundByBrand: pairs(raw?.outboundByBrand),
+  };
+}
