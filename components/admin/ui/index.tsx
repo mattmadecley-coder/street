@@ -66,6 +66,7 @@ export function StatTile({
   note,
   href,
   spark,
+  emphasis,
 }: {
   label: string;
   value: ReactNode;
@@ -74,6 +75,8 @@ export function StatTile({
   note?: ReactNode;
   href?: string;
   spark?: number[];
+  /** "primary": the one headline number (larger, spans two columns). "muted": a supporting number (smaller, quieter). */
+  emphasis?: "primary" | "muted";
 }) {
   const body = (
     <>
@@ -88,7 +91,7 @@ export function StatTile({
       ) : null}
     </>
   );
-  return href ? <Link href={href} className="adm-tile">{body}</Link> : <div className="adm-tile">{body}</div>;
+  return href ? <Link href={href} className="adm-tile" data-emphasis={emphasis}>{body}</Link> : <div className="adm-tile" data-emphasis={emphasis}>{body}</div>;
 }
 
 export function Badge({ tone, children }: { tone?: "success" | "warn" | "danger" | "info"; children: ReactNode }) {

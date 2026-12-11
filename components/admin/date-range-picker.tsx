@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { rangeLoadingMessage } from "@/lib/range-loading";
 import { RANGE_PRESETS, resolveDateRange, timeZoneLabel, DEFAULT_COMPARE_MODE, isCompareMode, type CompareMode, type RangeKey } from "@/lib/date-range";
 
 const COOKIE = "adm_range";
@@ -44,6 +45,18 @@ export function DateRangePicker({ timeZone }: { timeZone: string }) {
   const [customEnd, setCustomEnd] = useState("");
   const [saved, setSaved] = useState<URLSearchParams | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const [pending, startTransition] = useTransition();
+  const [target, setTarget] = useState<string | null>(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  // While the new range loads, say so everywhere: bar, button, status line, dimmed (not blank) old content.
+  useEffect(() => {
+    if (!pending) return;
+    document.body.setAttribute("data-range-loading", "true");
+    const started = Date.now();
+    const timer = window.setInterval(() => setElapsedMs(Date.now() - started), 1000);
+    return () => { window.clearInterval(timer); setElapsedMs(0); document.body.removeAttribute("data-range-loading"); };
+  }, [pending]);
 
   useEffect(() => { setSaved(readSavedCookie()); }, [pathname]);
 
@@ -91,7 +104,10 @@ export function DateRangePicker({ timeZone }: { timeZone: string }) {
     setSaved(remember);
 
     setOpen(false);
-    router.push(`${pathname}?${query.toString()}`);
+    setTarget(resolveDateRange({ range: next.range, start: next.start, end: next.end, compare: "none" }, { timeZone }).label);
+    startTransition(() => {
+      router.push(`${pathname}?${query.toString()}`);
+    });
   }
 
   const zoneName = timeZoneLabel(timeZone);
@@ -99,10 +115,14 @@ export function DateRangePicker({ timeZone }: { timeZone: string }) {
 
   return (
     <div className="adm-range" ref={rootRef}>
-      <button type="button" className="adm-range-btn" onClick={() => setOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={open}>
+      {pending ? <div className="adm-range-bar" aria-hidden="true" /> : null}
+      <div className="adm-range-status" role="status" aria-live="polite">
+        {pending && target ? (<><span className="adm-range-spinner" aria-hidden="true" />{rangeLoadingMessage(target, elapsedMs)}</>) : null}
+      </div>
+      <button type="button" className="adm-range-btn" onClick={() => setOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={open} aria-busy={pending}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
         <span className="adm-range-text">
-          <strong>{current.label}</strong>
+          <strong>{pending && target ? target : current.label}</strong>
           {compareMode !== "none" && current.compare ? <small>vs {compareMode === "year" ? "last year" : "previous period"}</small> : null}
         </span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
