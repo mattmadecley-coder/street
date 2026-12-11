@@ -118,7 +118,7 @@ export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now(),
   return value;
 }
 
-async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery: boolean, wantCommerce = false, wantCatalog = false): Promise<AudienceLoad | null> {
+async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery: boolean, wantCommerce = false, wantCatalog = false, attempt = 0): Promise<AudienceLoad | null> {
   const tz = range.timeZone;
   const todayYmd = easternYmdOf(nowMs, tz);
   const today = ymdToInputValue(todayYmd);
@@ -194,7 +194,13 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
     const returningSkeleton = buildReturningTrend([], window, new Set(), tz).points;
     return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton), funnel: mapFunnel(funnelRaw), ...(wantDiscovery ? { discovery: mapDiscovery(discoveryRaw) } : {}), ...(wantCommerce ? { commerce: mapCommerce(commerceRaw) } : {}), ...(wantCatalog ? { catalog: mapCatalog(catalogRaw) } : {}) };
   } catch (error) {
-    console.warn("Street audience roll-up unavailable, falling back to raw events", error instanceof Error ? error.message : error);
+    const message = error instanceof Error ? error.message : String(error);
+    // One bounded retry on an API statement timeout: the first attempt has already pulled the roll-up pages into cache, so a stall (memory or disk pressure on the host) usually clears, and the retry is far cheaper than the truncated raw-event fallback.
+    if (attempt === 0 && /statement timeout/i.test(message)) {
+      console.warn("Street audience roll-up statement timeout, retrying once", message);
+      return computeAudience(range, nowMs, wantDiscovery, wantCommerce, wantCatalog, 1);
+    }
+    console.warn("Street audience roll-up unavailable, falling back to raw events", message);
     return null;
   }
 }
