@@ -30,7 +30,7 @@ test("the migration uses custom plans per call and the UTM index, and grants onl
 
 test("every function orders totally, so the cut-off rows are the same on every call", () => {
   const sql = read("supabase/migrations/20261211_growth_range_functions.sql");
-  assert.match(sql, /order by 3 desc, 2 asc, 1 asc\n  limit 40/);
-  assert.match(sql, /order by 2 desc, 1 asc\n  limit 1000/);
-  assert.match(sql, /order by 8 desc, 6 desc, 1 asc, 2 asc, 3 asc, 4 asc\n  limit 30/);
+  assert.match(sql, /order by 3 desc, 2 asc, 1 asc\r?\n  limit 40/);
+  assert.match(sql, /order by 2 desc, 1 asc\r?\n  limit 1000/);
+  assert.match(sql, /order by 8 desc, 6 desc, 1 asc, 2 asc, 3 asc, 4 asc\r?\n  limit 30/);
 });

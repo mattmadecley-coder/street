@@ -1,5 +1,6 @@
 import { getAnalyticsRowsLight, readSiteEvents } from "@/lib/analytics";
 import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
+import { loadRangeRollup, type RollupRange } from "@/lib/analytics-range";
 import { evaluateAlertRules, type Alert } from "@/lib/admin-alert-rules";
 import { DEFAULT_ALERT_THRESHOLDS, normalizeThresholds, type AlertThresholds } from "@/lib/alert-thresholds";
 import { splitAlerts, type AlertState, type AlertStates } from "@/lib/alert-states";
@@ -44,8 +45,14 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
 
   const sinceIso = new Date(compare.startMs).toISOString();
   const errorTypes = "event_type=in.(javascript_error,unhandled_rejection,broken_image,admin_render_error)";
+  // Both seven-day windows come from the per-visitor daily roll-up in SQL (the same likely-human rules as the
+  // dashboard) instead of reading up to 14 days of raw events. The raw read is only the fallback when a completed
+  // day is not stored yet or the roll-up is unavailable.
+  const rollupRange = (r: { startMs: number; endMs: number; startDateInput: string; endDateInput: string }): RollupRange => ({ startMs: r.startMs, endMs: r.endMs, hourly: false, timeZone, startDateInput: r.startDateInput, endDateInput: r.endDateInput });
+  const [currentRollup, previousRollup] = await Promise.all([loadRangeRollup(rollupRange(window), nowMs), loadRangeRollup(rollupRange(compare), nowMs)]);
+  const useRollup = Boolean(currentRollup && previousRollup);
   const [{ events, clicks, truncated }, latestRead, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
-    getAnalyticsRowsLight(sinceIso),
+    useRollup ? Promise.resolve({ events: [], clicks: [], truncated: false }) : getAnalyticsRowsLight(sinceIso),
     readSiteEvents(1),
     countSince(`site_events?select=id&${errorTypes}&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
     countSince(`site_events?select=id&event_type=eq.broken_image&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
@@ -66,8 +73,8 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
   return evaluateAlertRules({
     nowMs,
     latestEventAtMs: latestRead.rows[0] ? new Date(latestRead.rows[0].created_at).getTime() : 0,
-    current: buildWindowStats(inWindow(events, window.startMs, window.endMs), inWindow(clicks, window.startMs, window.endMs)),
-    previous: buildWindowStats(inWindow(events, compare.startMs, compare.endMs), inWindow(clicks, compare.startMs, compare.endMs)),
+    current: currentRollup && previousRollup ? currentRollup.stats : buildWindowStats(inWindow(events, window.startMs, window.endMs), inWindow(clicks, window.startMs, window.endMs)),
+    previous: currentRollup && previousRollup ? previousRollup.stats : buildWindowStats(inWindow(events, compare.startMs, compare.endMs), inWindow(clicks, compare.startMs, compare.endMs)),
     technicalErrors: technicalErrors ?? 0,
     brokenImages: brokenImages ?? 0,
     unavailable: [...(latestRead.failed ? (["events"] as const) : []), ...(technicalErrors === null ? (["errors"] as const) : []), ...(brokenImages === null ? (["images"] as const) : [])],

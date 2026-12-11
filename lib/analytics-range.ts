@@ -1,6 +1,6 @@
 import { getAnalyticsRowsLight, getEarliestEventMs } from "@/lib/analytics";
-import { buildAnalyticsTrend } from "@/lib/analytics-audience";
-import { mapSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
+import { buildAnalyticsTrend, buildReturningTrend } from "@/lib/analytics-audience";
+import { mapAudience, mapSummary, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
 import { buildVisitorDayRows, type VisitorDayDim, type VisitorDayRow } from "@/lib/analytics-visitor-day";
 import { inWindow } from "@/lib/analytics-metrics";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
@@ -16,7 +16,7 @@ import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabas
  * completed day not stored yet), and callers fall back to the raw-event path they already have.
  */
 export { mapSummary } from "@/lib/analytics-range-map";
-export type { RankedRow, RangeRollup, RollupRange } from "@/lib/analytics-range-map";
+export type { AudienceRollup, RankedRow, RangeRollup, RollupRange } from "@/lib/analytics-range-map";
 
 function daysBetween(from: string, to: string): string[] {
   const out: string[] = [];
@@ -46,10 +46,10 @@ async function completedDaysCovered(tz: string, from: string, to: string, earlie
 const cache = new Map<string, { at: number; value: RangeRollup | null }>();
 const CACHE_MS = 60_000;
 
-export async function loadRangeRollup(range: RollupRange, nowMs = Date.now()): Promise<RangeRollup | null> {
-  if (!hasSupabaseCatalog() || range.hourly || range.startDateInput === range.endDateInput) return null;
+export async function loadRangeRollup(range: RollupRange, nowMs = Date.now(), allowSingleDay = false): Promise<RangeRollup | null> {
+  if (!hasSupabaseCatalog() || range.hourly || (!allowSingleDay && range.startDateInput === range.endDateInput)) return null;
   const tz = range.timeZone;
-  const key = `${tz}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
+  const key = `${allowSingleDay ? "s|" : ""}${tz}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
   const hit = cache.get(key);
   if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
   const value = await compute(range, nowMs);
@@ -92,6 +92,83 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
   } catch (error) {
     // Missing function or table (migration not applied yet) or a transient failure: use the raw path.
     console.warn("Street range roll-up unavailable, falling back to raw events", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/**
+ * Audience tab data from the same roll-up: headline numbers for the range (single days included), returning vs
+ * first-time visitors, the 90-day retention panel, traffic sources and devices. Each piece is one small SQL
+ * query, so nothing depends on how many raw events there are. Returns null (callers use the raw-event path)
+ * for hourly ranges, when the roll-up functions are not deployed, or when a completed day in the 90-day
+ * history window is not stored yet.
+ */
+export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup };
+
+const audienceCache = new Map<string, { at: number; value: AudienceLoad | null }>();
+
+export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now()): Promise<AudienceLoad | null> {
+  if (!hasSupabaseCatalog() || range.hourly) return null;
+  const key = `${range.timeZone}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
+  const hit = audienceCache.get(key);
+  if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
+  const value = await computeAudience(range, nowMs);
+  audienceCache.set(key, { at: nowMs, value });
+  if (audienceCache.size > 50) audienceCache.delete(audienceCache.keys().next().value as string);
+  return value;
+}
+
+async function computeAudience(range: RollupRange, nowMs: number): Promise<AudienceLoad | null> {
+  const tz = range.timeZone;
+  const todayYmd = easternYmdOf(nowMs, tz);
+  const today = ymdToInputValue(todayYmd);
+  const yesterday = ymdToInputValue(addDaysToYmd(todayYmd, -1));
+  const lastStored = range.endDateInput < today ? range.endDateInput : yesterday;
+  const includesToday = range.endDateInput >= today && range.startDateInput <= today;
+  const rangeTo = range.endDateInput > today ? today : range.endDateInput;
+  const histFloor = ymdToInputValue(addDaysToYmd(todayYmd, -90));
+  const histFrom = range.startDateInput < histFloor ? range.startDateInput : histFloor;
+
+  try {
+    const earliestMs = await getEarliestEventMs();
+    const earliestDay = earliestMs === null ? null : ymdToInputValue(easternYmdOf(earliestMs, tz));
+    if (!(await completedDaysCovered(tz, histFrom, lastStored, earliestDay))) return null;
+
+    let extra: VisitorDayRow[] = [];
+    let extraDim: VisitorDayDim[] = [];
+    let todayTruncated = false;
+    if (includesToday) {
+      const startMs = zonedMidnightToUtcMs(todayYmd, tz);
+      const live = await getAnalyticsRowsLight(new Date(startMs).toISOString());
+      todayTruncated = live.truncated;
+      const built = buildVisitorDayRows(today, tz, inWindow(live.events, startMs, nowMs + 1), inWindow(live.clicks, startMs, nowMs + 1));
+      extra = built.rows;
+      extraDim = built.dims;
+    }
+
+    const [summary, audienceSummary, mix] = await Promise.all([
+      supabaseRest<Summary>("rpc/analytics_range_summary", {
+        method: "POST",
+        body: { p_tz: tz, p_from: range.startDateInput, p_to: lastStored < range.startDateInput ? range.startDateInput : lastStored, p_extra: extra, p_extra_dim: extraDim },
+        noStore: true,
+      }),
+      supabaseRest<AudienceSummary>("rpc/analytics_audience_summary", {
+        method: "POST",
+        body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_hist_from: histFrom, p_extra: extra },
+        noStore: true,
+      }),
+      supabaseRest<AudienceMix>("rpc/analytics_audience_mix", {
+        method: "POST",
+        body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
+        noStore: true,
+      }),
+    ]);
+    const window = { startMs: range.startMs, endMs: range.endMs, hourly: false };
+    const skeleton = buildAnalyticsTrend([], [], window, new Set(), tz);
+    const returningSkeleton = buildReturningTrend([], window, new Set(), tz).points;
+    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton) };
+  } catch (error) {
+    console.warn("Street audience roll-up unavailable, falling back to raw events", error instanceof Error ? error.message : error);
     return null;
   }
 }
