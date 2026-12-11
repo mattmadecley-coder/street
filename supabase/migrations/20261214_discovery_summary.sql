@@ -18,6 +18,7 @@ language sql
 stable
 security invoker
 set search_path = public
+set statement_timeout = '30s'
 as $$
   with h as materialized (
     select vid from public.analytics_human_visitors(p_tz, p_from, p_to, p_extra)
