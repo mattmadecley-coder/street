@@ -27,3 +27,9 @@ export function buyNowTarget(productUrl: string, variantId?: string | null, quan
   if (!origin || !id) return productUrl;
   return `${origin}/cart/${id}:${Math.max(1, Math.floor(quantity) || 1)}`;
 }
+
+/** The small line under "Checkout on {brand}": says what the shopper will find on the brand's site. */
+export function brandHandoffNote(brandName: string, itemCount: number, transfersCart: boolean): string {
+  if (transfersCart) return `${itemCount} item${itemCount === 1 ? "" : "s"} will be in ${brandName}'s cart \u00b7 opens in a new tab`;
+  return `Your items will not carry over: opens ${brandName}'s site in a new tab, add them there again`;
+}
