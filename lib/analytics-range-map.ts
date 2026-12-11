@@ -80,4 +80,52 @@ export function mapSummary(summary: Summary, skeleton: AnalyticsTrendPoint[]): O
     estimatedValue: num(summary.estimatedValue),
   };
 }
+export type AudienceSummary = {
+  total: number; returning: number; day1: number; day7: number; day30: number;
+  cohorts: Array<{ day: string; visitors: number; returned: number }>;
+  rangeNew: number; rangeReturning: number;
+  points: Array<{ day: string; new: number; total: number }>;
+};
+export type AudienceMix = {
+  sources: Array<{ s: string | null; c: string | null; h: string | null; n: number }>;
+  devices: Array<{ d: string | null; n: number }>;
+};
+export type ReturningSkeletonPoint = { key: string; label: string; newVisitors: number; returningVisitors: number };
+export type AudienceRollup = {
+  returning: { rangeNew: number; rangeReturning: number; points: ReturningSkeletonPoint[] };
+  retention: { total: number; returning: number; day1: number; day7: number; day30: number; cohorts: Array<[string, { visitors: number; returned: number }]> };
+  sources: Array<[string, number]>;
+  devices: Array<[string, number]>;
+};
 
+/** Same labels the Overview uses: "source · campaign", else the referrer host, else "Direct / unknown". */
+export function sourceLabelFromParts(source: string | null, campaign: string | null, host: string | null): string {
+  if (source) return campaign ? `${source} \u00b7 ${campaign}` : source;
+  return host ? host : "Direct / unknown";
+}
+
+/** Maps analytics_audience_summary and analytics_audience_mix onto what the Audience tab renders. Exported for tests. */
+export function mapAudience(summary: AudienceSummary, mix: AudienceMix, skeleton: ReturningSkeletonPoint[]): AudienceRollup {
+  const byDay = new Map(summary.points.map((point) => [point.day, point]));
+  const points = skeleton.map((point) => {
+    const row = byDay.get(point.key);
+    if (!row) return point;
+    const total = num(row.total);
+    const fresh = num(row.new);
+    return { ...point, newVisitors: fresh, returningVisitors: Math.max(0, total - fresh) };
+  });
+  const sourceCounts = new Map<string, number>();
+  for (const row of mix.sources) {
+    const label = sourceLabelFromParts(row.s || null, row.c || null, row.h || null);
+    sourceCounts.set(label, (sourceCounts.get(label) ?? 0) + num(row.n));
+  }
+  return {
+    returning: { rangeNew: num(summary.rangeNew), rangeReturning: num(summary.rangeReturning), points },
+    retention: {
+      total: num(summary.total), returning: num(summary.returning), day1: num(summary.day1), day7: num(summary.day7), day30: num(summary.day30),
+      cohorts: summary.cohorts.map((row): [string, { visitors: number; returned: number }] => [row.day, { visitors: num(row.visitors), returned: num(row.returned) }]),
+    },
+    sources: [...sourceCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12),
+    devices: mix.devices.map((row): [string, number] => [row.d || "unknown", num(row.n)]).slice(0, 5),
+  };
+}

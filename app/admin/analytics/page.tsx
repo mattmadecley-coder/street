@@ -6,6 +6,7 @@ import { AnalyticsOverviewChart } from "@/components/admin/analytics-overview-ch
 import { shouldShowComparison } from "@/lib/comparison-trust";
 import { getAnalyticsRowsForTab, getAnalyticsRowsLight, type SiteEventRow, type OutboundClickRow } from "@/lib/analytics";
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
+import { loadAudienceRollup, loadRangeRollup } from "@/lib/analytics-range";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
 import { getAdminRange } from "@/lib/admin-range";
 import { buildWindowStats, EMPTY_STATS, inWindow, type WindowStats } from "@/lib/analytics-metrics";
@@ -133,6 +134,14 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // A completed one-day Overview can be served entirely from the compact daily
   // rollup. This is the common Yesterday view and avoids loading raw events at
   // request time. Detailed tabs continue to use the raw loader.
+  // Audience reads the per-visitor daily roll-up in SQL (one small query per panel) instead of up to 90 days of raw
+  // events cut off at 50,000 rows. It falls back to the raw read when the roll-up cannot answer exactly.
+  const [audienceLoad, audienceCompare] = needsAudience && !rangeInfo.hourly
+    ? await Promise.all([
+        loadAudienceRollup(rangeInfo),
+        rangeInfo.compare ? loadRangeRollup({ ...rangeInfo, startMs: rangeInfo.compare.startMs, endMs: rangeInfo.compare.endMs, startDateInput: rangeInfo.compare.startDateInput, endDateInput: rangeInfo.compare.endDateInput }, now, true) : Promise.resolve(null),
+      ])
+    : [null, null];
   const rollupOnly = needsOverview && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
   const rollupPromise = rollupOnly
     ? Promise.all([
@@ -145,7 +154,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const annotationsPromise = needsOverview ? loadAnnotations() : Promise.resolve({ items: [], available: false });
   // Overview only needs the compact projection used by Home. Detailed tabs
   // retain the full row shape for metadata-heavy tables and diagnostics.
-  const rowsPromise = rollupOnly ? Promise.resolve({ events: [] as SiteEventRow[], clicks: [] as OutboundClickRow[], truncated: false }) : needsOverview ? getAnalyticsRowsLight(since) : getAnalyticsRowsForTab(since, tab as Exclude<AnalyticsTab, "overview">);
+  const rowsPromise = rollupOnly || audienceLoad ? Promise.resolve({ events: [] as SiteEventRow[], clicks: [] as OutboundClickRow[], truncated: false }) : needsOverview ? getAnalyticsRowsLight(since) : getAnalyticsRowsForTab(since, tab as Exclude<AnalyticsTab, "overview">);
   const [[{ snapshots: rollupRows, available: rollupsAvailable }, compareRollup], rawRows, annotations] = await Promise.all([rollupPromise, rowsPromise, annotationsPromise]);
   const rollupCurrent = rollupsAvailable && rollupRows.length === 1 ? rollupRows[0] : null;
   const rollupCompare = compareRollup.available && compareRollup.snapshots.length === 1 ? compareRollup.snapshots[0] : null;
@@ -164,12 +173,12 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     return at >= rangeInfo.startMs && at < rangeInfo.endMs;
   });
 
-  const stats = rollupCurrent ? statsFromDailySnapshot(rollupCurrent) : buildWindowStats(rawEvents, rawOutboundClicks);
-  const compareStats = rollupCompare ? statsFromDailySnapshot(rollupCompare) : rangeInfo.compare
+  const stats = audienceLoad ? audienceLoad.range.stats : rollupCurrent ? statsFromDailySnapshot(rollupCurrent) : buildWindowStats(rawEvents, rawOutboundClicks);
+  const compareStats = audienceLoad ? (audienceCompare ? audienceCompare.stats : null) : rollupCompare ? statsFromDailySnapshot(rollupCompare) : rangeInfo.compare
     ? buildWindowStats(inWindow(allEvents, rangeInfo.compare.startMs, rangeInfo.compare.endMs), inWindow(allOutboundClicks, rangeInfo.compare.startMs, rangeInfo.compare.endMs))
     : null;
-  const audience = rollupCurrent ? { recordedVisitors: rollupCurrent.recordedVisitors, likelyHumanVisitors: rollupCurrent.visitors, socialVisitors: 0, engagedVisitors: rollupCurrent.engagedVisitors, suspectedAutomatedVisitors: 0, unqualifiedBounces: 0, likelyHumanIds: new Set<string>(), suspectedIds: new Set<string>() } : analyzeAudience(rawEvents, rawOutboundClicks);
-  const allAudience = needsAudience ? analyzeAudience(allEvents, allOutboundClicks) : null;
+  const audience = audienceLoad ? { ...audienceLoad.range.audience, likelyHumanIds: new Set<string>(), suspectedIds: new Set<string>() } : rollupCurrent ? { recordedVisitors: rollupCurrent.recordedVisitors, likelyHumanVisitors: rollupCurrent.visitors, socialVisitors: 0, engagedVisitors: rollupCurrent.engagedVisitors, suspectedAutomatedVisitors: 0, unqualifiedBounces: 0, likelyHumanIds: new Set<string>(), suspectedIds: new Set<string>() } : analyzeAudience(rawEvents, rawOutboundClicks);
+  const allAudience = needsAudience && !audienceLoad ? analyzeAudience(allEvents, allOutboundClicks) : null;
   const events = rawEvents.filter((event) => Boolean(event.anonymous_user_id && audience.likelyHumanIds.has(event.anonymous_user_id)));
   const outboundClicks = rawOutboundClicks.filter((click) => Boolean(click.anonymous_user_id && audience.likelyHumanIds.has(click.anonymous_user_id)));
   const allQualifiedEvents = allAudience ? allEvents.filter((event) => Boolean(event.anonymous_user_id && allAudience.likelyHumanIds.has(event.anonymous_user_id))) : [];
@@ -188,8 +197,8 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     ...outboundClicks.map((click) => click.session_id).filter(Boolean),
   ]).size;
 
-  const intent = rollupCurrent ? intentFromDailySnapshot(rollupCurrent) : summarizePurchaseIntent(outboundClicks);
-  const estimatedValue = rollupCurrent ? rollupCurrent.estimatedValue : estimateWeightedValue(events, outboundClicks);
+  const intent = audienceLoad ? { ...summarizePurchaseIntent([]), intentValue: audienceLoad.range.stats.intentValue, uniqueShoppers: audienceLoad.range.stats.shoppers } : rollupCurrent ? intentFromDailySnapshot(rollupCurrent) : summarizePurchaseIntent(outboundClicks);
+  const estimatedValue = audienceLoad ? audienceLoad.range.estimatedValue : rollupCurrent ? rollupCurrent.estimatedValue : estimateWeightedValue(events, outboundClicks);
   const weightsNote = `Weighted: click ${ESTIMATE_WEIGHTS.click * 100}% · bag ${ESTIMATE_WEIGHTS.bag * 100}% · checkout ${ESTIMATE_WEIGHTS.checkout * 100}%`;
   const addToCartEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart") : [];
   const addToCartBlockedEvents = needsCommerce ? events.filter((event) => event.event_type === "add_to_cart_blocked") : [];
@@ -226,21 +235,21 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     trendFromRollups = filled.filled;
   }
   // When the raw rows were cut at the cap, the oldest rows (the comparison period) are the ones missing, so a percentage against them would be wildly wrong. Hide it instead.
-  const compareTrusted = shouldShowComparison({ truncated, usingRollup: Boolean(rollupCompare) });
+  const compareTrusted = shouldShowComparison({ truncated, usingRollup: Boolean(rollupCompare || audienceCompare) });
   const compareChange = (pick: (value: typeof stats) => number) => (compareStats && compareTrusted ? describeChange(pick(stats), pick(compareStats)) : undefined);
-  const topSources = needsOverview ? topCounts(events.filter((event) => event.event_type === "page_view").map(sourceLabel), 12) : [];
+  const topSources = audienceLoad ? audienceLoad.audience.sources : needsOverview || needsAudience ? topCounts(events.filter((event) => event.event_type === "page_view").map(sourceLabel), 12) : [];
   const topSearches = needsDiscovery ? topCounts(searches.map((event) => event.query?.toLowerCase().trim()), 12) : [];
   const zeroSearches = needsDiscovery ? topCounts(searches.filter((event) => event.results_count === 0).map((event) => event.query?.toLowerCase().trim()), 12) : [];
   const topCategories = needsDiscovery ? topCounts(events.filter((event) => event.event_type === "category_view" || event.event_type === "product_view").map((event) => event.street_category ?? event.street_group), 12) : [];
   const topBrands = needsCommerce ? topCounts(outboundClicks.map((click) => click.brand_slug), 12) : [];
   const topComponents = needsDiscovery ? topCounts([...events.map((event) => event.source_component), ...outboundClicks.map((click) => click.source_component)], 12) : [];
-  const devices = needsOverview ? topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5) : [];
+  const devices = audienceLoad ? audienceLoad.audience.devices : needsOverview || needsAudience ? topCounts(events.filter((event) => event.event_type === "page_view").map((event) => event.device_type), 5) : [];
   const sorts = needsDiscovery ? topCounts(events.filter((event) => event.event_type === "sort_changed").map((event) => typeof event.metadata?.sort === "string" ? event.metadata.sort : null), 10) : [];
   const filters = needsDiscovery ? filterDemand(events) : [];
   const products = needsDiscovery || needsCatalog ? productPerformance(events, outboundClicks) : [];
   const brands = needsCatalog ? brandPerformance(events, outboundClicks) : [];
-  const retention = needsAudience ? retentionSummary(allQualifiedEvents) : { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [] as Array<[string, { visitors: number; returned: number }]> };
-  const returningRange = needsAudience
+  const retention = audienceLoad ? audienceLoad.audience.retention : needsAudience ? retentionSummary(allQualifiedEvents) : { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [] as Array<[string, { visitors: number; returned: number }]> };
+  const returningRange = audienceLoad ? audienceLoad.audience.returning : needsAudience
     ? buildReturningTrend(allEvents, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
     : { rangeNew: 0, rangeReturning: 0, points: [] };
   const searchGaps = needsDiscovery ? searchOpportunities(events) : [];
@@ -300,7 +309,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         <StatTile label="Outbound shoppers" metric="shoppers" value={stats.shoppers.toLocaleString()} change={compareChange((v) => v.shoppers)} note="Unique likely-human visitors" />
         <StatTile label="Bounce rate" metric="bounceRate" value={stats.bounceRate === null ? "—" : `${(stats.bounceRate * 100).toFixed(1)}%`} change={compareStats ? lowerIsBetter(describeFractionChange(stats.bounceRate, compareStats.bounceRate)) : undefined} />
         <StatTile emphasis="muted" label="Intent value (listed price)" value={money.format(intent.intentValue)} change={compareChange((v) => v.intentValue)} note="Full price of every clicked item. Not an estimate of sales: see Estimated value." />
-        <StatTile label="Visitor → outbound" value={percent(stats.shoppers, stats.visitors)} note={`${intent.uniqueProducts} products received intent`} />
+        <StatTile label="Visitor → outbound" value={percent(stats.shoppers, stats.visitors)} note={audienceLoad ? undefined : `${intent.uniqueProducts} products received intent`} />
       </div>
 
 
@@ -426,7 +435,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
         <div className={styles.sectionHead}>
           <div>
             <h2>Returning visitors</h2>
-            <p className={styles.rowMeta}>{rangeInfo.label} Â· Eastern Time. A visitor counts as returning if we had also seen their browser before the start of this range (history goes back about 90 days).</p>
+            <p className={styles.rowMeta}>{rangeInfo.label} · Eastern Time. A visitor counts as returning if we had also seen their browser before the start of this range (history goes back about 90 days).</p>
           </div>
         </div>
         <div className={styles.analyticsDetailGrid}>
