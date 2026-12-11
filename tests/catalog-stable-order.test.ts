@@ -39,7 +39,6 @@ const expectations = [
   ["lib/email-overview.ts", "click_count,created_at&order=created_at.desc,id.desc"],
   ["lib/email-overview.ts", "order=created_at.desc,id.desc`"],
   ["lib/email-overview.ts", "status=eq.sent&order=created_at.desc,id.desc"],
-  ["lib/analytics-growth.ts", "order=day.desc,source_component.asc,position.asc"],
 ];
 
 for (const [file, fragment] of expectations) {

@@ -22,15 +22,11 @@ export default async function GrowthAnalyticsPage({ searchParams }: { searchPara
   const { startDay, endDay } = rangeUtcDays(range);
   // These tables are per UTC day. Include the current day when the range runs up to now.
   const untilDay = range.inProgress ? nextDay(endDay) : endDay;
-  const within = <T extends { day: string }>(rows: T[]) => rows.filter((row) => row.day < untilDay);
-  const [rawSearchRows, rawCampaignRows, rawPositionRows] = await Promise.all([
-    getSearchDaily(startDay),
-    getCampaignDaily(startDay),
-    getPositionDaily(startDay),
+  const [searchRows, campaignRows, positionRows] = await Promise.all([
+    getSearchDaily(startDay, untilDay),
+    getCampaignDaily(startDay, untilDay),
+    getPositionDaily(startDay, untilDay),
   ]);
-  const searchRows = within(rawSearchRows);
-  const campaignRows = within(rawCampaignRows);
-  const positionRows = within(rawPositionRows);
 
   const searchMap = new Map<string, { searches: number; zero: number; results: number; clicks: number; outbound: number }>();
   for (const row of searchRows) {
