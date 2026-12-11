@@ -13,14 +13,21 @@
 
 export type AnalyticsTabKey = "overview" | "audience" | "discovery" | "commerce" | "catalog" | "health";
 
+/**
+ * Bag adds and checkout starts carry the product and price that the headline Estimated value weights. They are rare, so tabs whose
+ * detail types do not already include them read them in full too; otherwise the single-day raw path undercounts Estimated value
+ * (yesterday on Discovery showed $66 against the daily total of $150.43).
+ */
+const ESTIMATE_INPUT_TYPES = ["add_to_cart", "cart_checkout_click"];
+
 /** Event types each drill-down tab reads in full (metadata, query, product ids...). */
 export const TAB_DETAIL_TYPES: Record<Exclude<AnalyticsTabKey, "overview">, string[]> = {
-  // Audience uses only identity, time, session and device columns.
-  audience: [],
-  discovery: ["search", "filter_applied", "sort_changed", "category_view", "product_view", "product_impression", "product_click"],
+  // Audience uses identity, time, session and device columns, plus the rare bag-add and checkout rows the Estimated value needs.
+  audience: [...ESTIMATE_INPUT_TYPES],
+  discovery: ["search", "filter_applied", "sort_changed", "category_view", "product_view", "product_impression", "product_click", ...ESTIMATE_INPUT_TYPES],
   commerce: ["add_to_cart", "add_to_cart_blocked", "cart_checkout_click"],
-  catalog: ["product_impression", "product_click", "product_view"],
-  health: ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error", "page_performance"],
+  catalog: ["product_impression", "product_click", "product_view", ...ESTIMATE_INPUT_TYPES],
+  health: ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error", "page_performance", ...ESTIMATE_INPUT_TYPES],
 };
 
 /**
