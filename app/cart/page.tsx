@@ -7,7 +7,7 @@ import { useCart, type CartItem } from "@/components/cart-context";
 import { brandCartLink, brandHandoffNote, buyNowTarget } from "@/lib/brand-cart-link";
 import { cartCheckNote, effectiveLinePrice, type CartCheckResult } from "@/lib/cart-check";
 
-type BrandGroup = { brandName: string; brandSlug: string; items: CartItem[]; subtotal: number; checkoutUrl: string; transfersCart: boolean };
+type BrandGroup = { brandName: string; brandSlug: string; items: CartItem[]; subtotal: number; checkoutUrl: string; transfersCart: boolean; buyableCount: number };
 
 // The per-brand cart link goes straight to the brand's Shopify cart permalink,
 // so it carries its own copy of the Street attribution /api/out adds -- otherwise
@@ -26,9 +26,15 @@ function withStreetAttribution(url: string, campaign: string) {
   }
 }
 
-function brandCheckout(items: CartItem[]) {
-  const link = brandCartLink(items[0].sourceUrl, items.map((item) => ({ variantId: item.variantId, quantity: item.quantity })));
-  return { checkoutUrl: withStreetAttribution(link.url, "cart_checkout"), transfersCart: link.transfersCart };
+function brandCheckout(items: CartItem[], live: Record<string, CartCheckResult>) {
+  // Lines Street knows are sold out or no longer listed are left out of the brand cart link and the item count.
+  const buyable = items.filter((item) => !isUnbuyable(live[item.key]));
+  const link = brandCartLink(items[0].sourceUrl, buyable.map((item) => ({ variantId: item.variantId, quantity: item.quantity })));
+  return { checkoutUrl: withStreetAttribution(link.url, "cart_checkout"), transfersCart: link.transfersCart, buyableCount: buyable.length };
+}
+
+function isUnbuyable(result?: CartCheckResult) {
+  return result?.status === "sold_out" || result?.status === "unlisted";
 }
 
 function CartImageFallback() {
@@ -57,7 +63,7 @@ export default function CartPage() {
     const grouped = new Map<string, CartItem[]>();
     for (const item of items) grouped.set(item.brandSlug, [...(grouped.get(item.brandSlug) ?? []), item]);
     return [...grouped.entries()].map(([brandSlug, brandItems]) => {
-      const checkout = brandCheckout(brandItems);
+      const checkout = brandCheckout(brandItems, live);
       return { brandSlug, brandName: brandItems[0].brandName, items: brandItems, subtotal: brandItems.reduce((sum, item) => sum + linePrice(item) * item.quantity, 0), ...checkout };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -85,7 +91,7 @@ export default function CartPage() {
               </section>
             ))}
           </section>
-          <aside className="cart-summary"><p className="eyebrow">Cart summary</p><div><span>Estimated subtotal</span><strong>${subtotal.toFixed(2)}</strong></div><p>Street does not process checkout yet. Each brand handles its own payment, shipping, and returns.{groups.length > 1 ? ` You will check out separately with each of the ${groups.length} brands below.` : ""}</p><div className="brand-checkouts">{groups.map((group) => <a key={group.brandSlug} className="brand-checkout" href={group.checkoutUrl} target="_blank" rel="noreferrer" data-analytics-event="cart_checkout_click" data-analytics-component="cart" data-analytics-brand={group.brandSlug} data-analytics-metadata={JSON.stringify({ itemCount: group.items.length, subtotal: group.subtotal, transfersCart: group.transfersCart })}><span><strong>Checkout on {group.brandName}</strong><small>{brandHandoffNote(group.brandName, group.items.length, group.transfersCart)}</small></span><span>${group.subtotal.toFixed(2)} ↗</span></a>)}</div><button type="button" className="text-button" onClick={clear}>Clear cart</button></aside>
+          <aside className="cart-summary"><p className="eyebrow">Cart summary</p><div><span>Estimated subtotal</span><strong>${subtotal.toFixed(2)}</strong></div><p>Street does not process checkout yet. Each brand handles its own payment, shipping, and returns.{groups.length > 1 ? ` You will check out separately with each of the ${groups.length} brands below.` : ""}</p><div className="brand-checkouts">{groups.map((group) => <a key={group.brandSlug} className="brand-checkout" href={group.checkoutUrl} target="_blank" rel="noreferrer" data-analytics-event="cart_checkout_click" data-analytics-component="cart" data-analytics-brand={group.brandSlug} data-analytics-metadata={JSON.stringify({ itemCount: group.items.length, subtotal: group.subtotal, transfersCart: group.transfersCart })}><span><strong>Checkout on {group.brandName}</strong><small>{brandHandoffNote(group.brandName, group.buyableCount, group.transfersCart)}</small></span><span>${group.subtotal.toFixed(2)} ↗</span></a>)}</div><button type="button" className="text-button" onClick={clear}>Clear cart</button></aside>
         </div>
       )}
     </main>
