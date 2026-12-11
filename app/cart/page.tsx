@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CatalogImage } from "@/components/catalog-image";
 import { useCart, type CartItem } from "@/components/cart-context";
 import { brandCartLink, brandHandoffNote, buyNowTarget } from "@/lib/brand-cart-link";
+import { cartCheckNote, effectiveLinePrice, type CartCheckResult } from "@/lib/cart-check";
 
 type BrandGroup = { brandName: string; brandSlug: string; items: CartItem[]; subtotal: number; checkoutUrl: string; transfersCart: boolean };
 
@@ -35,15 +36,32 @@ function CartImageFallback() {
 }
 
 export default function CartPage() {
-  const { items, subtotal, setQuantity, removeItem, clear } = useCart();
+  const { items, setQuantity, removeItem, clear } = useCart();
+  // Current price and availability, read once per cart contents. If the check cannot run the page keeps the saved prices.
+  const [live, setLive] = useState<Record<string, CartCheckResult>>({});
+  const checkKey = items.map((item) => `${item.key}@${item.price}`).join("|");
+  useEffect(() => {
+    if (!items.length) return;
+    const controller = new AbortController();
+    fetch("/api/cart/check", { method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal, body: JSON.stringify({ items: items.map((item) => ({ key: item.key, productId: item.productId, variantId: item.variantId, price: item.price })) }) })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { results?: Record<string, CartCheckResult> } | null) => { if (data?.results) setLive(data.results); })
+      .catch(() => {});
+    return () => controller.abort();
+    // checkKey captures exactly the fields the check depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey]);
+  const linePrice = (item: CartItem) => effectiveLinePrice(item.price, live[item.key]);
+  const subtotal = items.reduce((sum, item) => sum + linePrice(item) * item.quantity, 0);
   const groups = useMemo<BrandGroup[]>(() => {
     const grouped = new Map<string, CartItem[]>();
     for (const item of items) grouped.set(item.brandSlug, [...(grouped.get(item.brandSlug) ?? []), item]);
     return [...grouped.entries()].map(([brandSlug, brandItems]) => {
       const checkout = brandCheckout(brandItems);
-      return { brandSlug, brandName: brandItems[0].brandName, items: brandItems, subtotal: brandItems.reduce((sum, item) => sum + item.price * item.quantity, 0), ...checkout };
+      return { brandSlug, brandName: brandItems[0].brandName, items: brandItems, subtotal: brandItems.reduce((sum, item) => sum + linePrice(item) * item.quantity, 0), ...checkout };
     });
-  }, [items]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, live]);
 
   return (
     <main className="cart-page shell">
@@ -59,7 +77,7 @@ export default function CartPage() {
                 {group.items.map((item) => (
                   <article className="cart-item" key={item.key}>
                     <Link href={`/products/${item.slug}`} className="cart-image">{item.image ? <CatalogImage src={item.image} widthHint={320} fallback={<CartImageFallback />} alt={item.title} fill sizes="140px" style={{ objectFit: "contain" }} /> : <CartImageFallback />}</Link>
-                    <div className="cart-copy"><p className="brand"><Link href={`/brands/${item.brandSlug}`}>{item.brandName}</Link></p><h2><Link href={`/products/${item.slug}`}>{item.title}</Link></h2>{item.variantLabel ? <p className="cart-variant">{item.variantLabel}</p> : null}<p>${item.price.toFixed(2)}</p><button type="button" className="text-button" onClick={() => removeItem(item.key)}>Remove</button></div>
+                    <div className="cart-copy"><p className="brand"><Link href={`/brands/${item.brandSlug}`}>{item.brandName}</Link></p><h2><Link href={`/products/${item.slug}`}>{item.title}</Link></h2>{item.variantLabel ? <p className="cart-variant">{item.variantLabel}</p> : null}<p>${(live[item.key]?.status === "price_changed" ? live[item.key].livePrice : item.price).toFixed(2)}</p>{cartCheckNote(item.price, live[item.key]) ? <p className="cart-note" role="status">{cartCheckNote(item.price, live[item.key])}</p> : null}<button type="button" className="text-button" onClick={() => removeItem(item.key)}>Remove</button></div>
                     <div className="cart-quantity"><button type="button" onClick={() => setQuantity(item.key, item.quantity - 1)} aria-label="Decrease quantity">−</button><span>{item.quantity}</span><button type="button" onClick={() => setQuantity(item.key, item.quantity + 1)} aria-label="Increase quantity">+</button></div>
                     <a className="cart-buy" href={`/api/out?to=${encodeURIComponent(buyNowTarget(item.sourceUrl, item.variantId, item.quantity))}&brand=${encodeURIComponent(item.brandSlug)}&product=${encodeURIComponent(item.slug)}&source=cart`} target="_blank" rel="noreferrer" data-analytics-event="outbound_click_intent" data-analytics-component="cart" data-analytics-product={item.productId} data-analytics-brand={item.brandSlug}>Buy this item ↗</a>
                   </article>
