@@ -4,6 +4,7 @@ const LINKS = [
   { href: "/admin/analytics", label: "Overview" },
   { href: "/admin/analytics/comparison", label: "Comparisons" },
   { href: "/admin/analytics/growth", label: "Growth" },
+  { href: "/admin/analytics/sales", label: "Sales" },
   { href: "/admin/analytics/alerts", label: "Alerts" },
   { href: "/admin/analytics/glossary", label: "Definitions" },
 ];

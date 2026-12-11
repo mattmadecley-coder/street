@@ -64,7 +64,7 @@ test("the Audience tab reads the roll-up, skips the raw 90-day read, and no long
   assert.match(page, /audienceLoad \? audienceLoad\.audience\.sources/);
   assert.doesNotMatch(page, /Â·/);
   // Estimated value stays the primary tile.
-  assert.match(page, /<StatTile emphasis="primary" label="Estimated value"/);
+  assert.match(page, /<StatTile emphasis=\{liveSales \? "muted" : "primary"\} label=\{liveSales \? "Estimated value \(pre-sale\)" : "Estimated value"\}/);
 });
 
 test("the audience loader falls back (null) for hourly ranges and uncovered history, and checks the 90-day window", () => {

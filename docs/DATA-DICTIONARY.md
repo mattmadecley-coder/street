@@ -29,6 +29,11 @@ A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migr
 - `analytics_flagged_visitors` visitors flagged as automated traffic.
 - `analytics_bot_rules` fingerprint rules that exclude bursts of automated traffic.
 
+## Sales
+- `orders` one row per real order (source, placed time, gross/discount/shipping/tax, paid/pending/cancelled status, salted customer hash, attribution); empty until orders are recorded. Rows flagged test are excluded from every sales number.
+- `order_items` line items per order: product, brand, quantity, unit price.
+- `order_refunds` refunds per order: amount, date, reason.
+
 ## Admin
 - `admin_users` admin accounts (scrypt password hashes).
 - `admin_sessions` revocable sign-in sessions.

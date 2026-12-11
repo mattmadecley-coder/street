@@ -1,0 +1,120 @@
+import styles from "@/app/admin/admin.module.css";
+import { AnalyticsNav } from "@/components/admin/analytics-nav";
+import { Banner, PageHeader, StatTile } from "@/components/admin/ui";
+import { requireUser } from "@/lib/admin-guard";
+import { getAdminRange } from "@/lib/admin-range";
+import { loadRangeRollup } from "@/lib/analytics-range";
+import { timeZoneLabel } from "@/lib/date-range";
+import { appEnvironment } from "@/lib/environment";
+import { checkoutFunnel, currentMs, EMPTY_SALES, hasLiveOrders, loadSales, salesMode } from "@/lib/sales";
+
+export const dynamic = "force-dynamic";
+
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const pct = (value: number | null) => (value === null ? "—" : `${(value * 100).toFixed(1)}%`);
+
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
+  await requireUser();
+  const range = await getAdminRange(await searchParams);
+  const now = currentMs();
+  const environment = appEnvironment();
+  const [live, sales, funnelRollup] = await Promise.all([
+    hasLiveOrders(now),
+    loadSales(range.timeZone, range.startDateInput, range.endDateInput),
+    loadRangeRollup(range, now, true),
+  ]);
+  const mode = salesMode(live);
+  const data = sales ?? EMPTY_SALES;
+  const stats = funnelRollup?.stats;
+  const funnel = checkoutFunnel({ sessions: stats?.sessions ?? 0, bagAdds: stats?.bagAdds ?? 0, checkoutClicks: stats?.handoffs.checkoutClicks ?? 0 }, data.orders);
+  const estimated = funnelRollup?.estimatedValue ?? 0;
+  const intent = stats?.intentValue ?? 0;
+  const customers = data.newCustomers + data.returningCustomers;
+  const noOrders = data.orders === 0;
+
+  const salesTiles = (
+    <div className="adm-tiles u-my-18">
+      <StatTile emphasis={mode === "live" ? "primary" : undefined} label="Net sales" value={money.format(data.netSales)} note={noOrders ? "No orders in this range" : `Gross ${money.format(data.grossSales)} − discounts ${money.format(data.discounts)} − returns ${money.format(data.returns)}`} />
+      <StatTile label="Gross sales" value={money.format(data.grossSales)} note="Line prices × quantity, before discounts and returns" />
+      <StatTile label="Orders" value={data.orders.toLocaleString()} note={data.cancelledOrders ? `${data.cancelledOrders} cancelled (${money.format(data.cancelledValue)})` : "Paid orders, excluding cancelled"} />
+      <StatTile label="Average order value" value={money.format(data.averageOrderValue)} note="(Gross sales − discounts) ÷ orders" />
+      <StatTile label="Conversion rate" value={pct(funnel.conversionRate)} note={`${data.orders.toLocaleString()} orders ÷ ${funnel.sessions.toLocaleString()} sessions`} />
+      <StatTile label="Returns" value={money.format(data.returns)} note={`${data.refundedOrders} order${data.refundedOrders === 1 ? "" : "s"} refunded in this range`} />
+      <StatTile label="New customers" value={data.newCustomers.toLocaleString()} note={customers ? `${pct(data.newCustomers / customers)} of customers` : "No identified customers"} />
+      <StatTile label="Returning customers" value={data.returningCustomers.toLocaleString()} note={customers ? `${pct(data.returningCustomers / customers)} of customers` : "Ordered before this range"} />
+    </div>
+  );
+  const preSaleTiles = (
+    <div className="adm-tiles u-my-18">
+      <StatTile emphasis={mode === "live" ? "muted" : "primary"} label={mode === "live" ? "Estimated value (pre-sale estimate)" : "Estimated value"} value={money.format(estimated)} note={mode === "live" ? "A weighted guess made before orders existed. Net sales above is the real figure." : "Expected purchase value sent to brands (weighted clicks, bag adds, checkout starts). An estimate, not revenue."} />
+      <StatTile emphasis="muted" label="Intent value (listed price)" value={money.format(intent)} note="Full price of every clicked item. Not sales." />
+      <StatTile label="Checkouts started" value={funnel.checkoutsInitiated.toLocaleString()} note="Shoppers sent to a brand's checkout" />
+      <StatTile label="Bag adds" value={funnel.addToCartEvents.toLocaleString()} note="Add-to-bag events from likely-human visitors" />
+    </div>
+  );
+
+  return (
+    <div>
+      <AnalyticsNav active="/admin/analytics/sales" />
+      <PageHeader
+        title="Sales"
+        subtitle={<>Orders, sales and checkout results for {range.label.toLowerCase()} ({range.startDateInput === range.endDateInput ? range.startDateInput : `${range.startDateInput} to ${range.endDateInput}`}, {timeZoneLabel(range.timeZone)}). Test orders are never counted here.</>}
+      />
+      {environment !== "production" ? <Banner tone="warn">This is the {environment} site. Its numbers are separate from the live store and are not real sales.</Banner> : null}
+      {live === null ? <Banner tone="warn">The orders tables could not be read, so this page is showing the pre-sale view. Sales figures below are missing, not zero.</Banner> : null}
+      {mode === "presale" ? (
+        <Banner tone="info">Pre-sale: no real orders are recorded yet, because shoppers check out on each brand&apos;s own site. Street can measure intent (checkouts started, bag adds, Estimated value) but not completed orders, refunds or conversion. The sales figures fill in as soon as orders are recorded, and Net sales becomes the headline number then.</Banner>
+      ) : null}
+
+      {mode === "live" ? (
+        <>
+          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Sales</p><h2>Performance at a glance</h2></div></div>
+          {salesTiles}
+          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Before orders existed</p><h2>Pre-sale signals</h2></div></div>
+          {preSaleTiles}
+        </>
+      ) : (
+        <>
+          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Pre-sale</p><h2>Intent signals</h2></div></div>
+          {preSaleTiles}
+          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Sales</p><h2>Orders (none recorded yet)</h2></div></div>
+          {salesTiles}
+        </>
+      )}
+
+      <div className={styles.section}>
+        <div className={styles.sectionHead}><h2>Checkout funnel</h2></div>
+        <div className="u-scroll-x">
+          <table className={styles.table}>
+            <thead><tr><th>Step</th><th>Count</th><th>Note</th></tr></thead>
+            <tbody>
+              <tr><td>Sessions</td><td>{funnel.sessions.toLocaleString()}</td><td>Likely-human sessions</td></tr>
+              <tr><td>Added to bag</td><td>{funnel.addToCartEvents.toLocaleString()}</td><td>Add-to-bag events</td></tr>
+              <tr><td>Checkouts initiated</td><td>{funnel.checkoutsInitiated.toLocaleString()}</td><td>Clicks from the bag to a brand&apos;s checkout</td></tr>
+              <tr><td>Orders completed</td><td>{funnel.ordersCompleted.toLocaleString()}</td><td>{noOrders ? "None recorded" : "Recorded paid orders"}</td></tr>
+              <tr><td>Conversion rate</td><td>{pct(funnel.conversionRate)}</td><td>Orders ÷ sessions</td></tr>
+              <tr><td>Checkout completion</td><td>{pct(funnel.checkoutCompletionRate)}</td><td>{funnel.checkoutCompletionRate === null ? "Unknown until orders are recorded" : "Orders ÷ checkouts initiated (capped at 100%)"}</td></tr>
+              <tr><td>Checkout abandonment</td><td>{pct(funnel.checkoutAbandonmentRate)}</td><td>{funnel.checkoutAbandonmentRate === null ? "Unknown until orders are recorded" : "1 − completion"}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className={styles.section}>
+        <div className={styles.sectionHead}><h2>Product performance</h2></div>
+        {data.topProducts.length ? (
+          <div className="u-scroll-x"><table className={styles.table}><thead><tr><th>Product</th><th>Brand</th><th>Units</th><th>Orders</th><th>Net revenue</th></tr></thead><tbody>{data.topProducts.map((row) => <tr key={row.key}><td>{row.title}</td><td>{row.brand}</td><td>{row.units}</td><td>{row.orders}</td><td>{money.format(row.revenue)}</td></tr>)}</tbody></table></div>
+        ) : <p className={styles.rowMeta}>No orders in this range. Top products by sales appear here once orders exist.</p>}
+      </div>
+
+      <div className={styles.section}>
+        <div className={styles.sectionHead}><h2>Sales by day</h2></div>
+        {data.trend.length ? (
+          <div className="u-scroll-x"><table className={styles.table}><thead><tr><th>Day</th><th>Orders</th><th>Gross</th><th>Discounts</th><th>Returns</th><th>Net</th></tr></thead><tbody>{data.trend.map((row) => <tr key={row.day}><td>{row.day}</td><td>{row.orders}</td><td>{money.format(row.gross)}</td><td>{money.format(row.discounts)}</td><td>{money.format(row.returns)}</td><td>{money.format(row.net)}</td></tr>)}</tbody></table></div>
+        ) : <p className={styles.rowMeta}>No sales in this range.</p>}
+      </div>
+
+      <p className={styles.rowMeta}>Definitions: gross sales = line prices × quantity before discounts and returns; net sales = gross − discounts − returns (returns count on the day they were refunded); average order value = (gross − discounts) ÷ orders; new customers have no earlier paid order, returning customers do. Estimated value and Intent value are pre-sale measures and are never added to sales.</p>
+    </div>
+  );
+}
