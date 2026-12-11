@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useCart } from "@/components/cart-context";
 import { useProductVariantFocus } from "@/components/product-variant-context";
 import { trackStreetEvent } from "@/components/analytics-tracker";
+import { buyNowTarget } from "@/lib/brand-cart-link";
 
 export function ProductPurchaseActions({ product }: { product: {
   id: string;
@@ -48,7 +49,9 @@ export function ProductPurchaseActions({ product }: { product: {
     window.setTimeout(() => setAdded(false), 2600);
   }
 
-  const outboundHref = `/api/out?to=${encodeURIComponent(product.sourceUrl)}&brand=${encodeURIComponent(product.brandSlug)}&product=${encodeURIComponent(product.slug)}&source=product_page`;
+  // With a chosen option, Buy now opens the brand's cart with that exact item; the redirect still logs the click.
+  const buyTarget = buyNowTarget(product.sourceUrl, selectedVariant?.externalId);
+  const outboundHref = `/api/out?to=${encodeURIComponent(buyTarget)}&brand=${encodeURIComponent(product.brandSlug)}&product=${encodeURIComponent(product.slug)}&source=product_page`;
 
   return <>
     <div className="purchase-actions">

@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { CatalogImage } from "@/components/catalog-image";
 import { useCart, type CartItem } from "@/components/cart-context";
+import { brandCartLink, buyNowTarget } from "@/lib/brand-cart-link";
 
 type BrandGroup = { brandName: string; brandSlug: string; items: CartItem[]; subtotal: number; checkoutUrl: string; transfersCart: boolean };
 
-// This cart-transfer link goes straight to the brand's Shopify cart permalink
-// rather than through /api/out (that redirect can't carry a Shopify cart
-// permalink's path segment), so it needs its own copy of the same Street
-// attribution /api/out adds -- otherwise this one checkout path would be the
-// only outbound link on the site invisible in a brand's own store analytics.
+// The per-brand cart link goes straight to the brand's Shopify cart permalink,
+// so it carries its own copy of the Street attribution /api/out adds -- otherwise
+// this one checkout path would be invisible in a brand's own store analytics.
+// (The per-item Buy now links do go through /api/out, which accepts any https
+// URL on the brand's own host, cart links included.)
 function withStreetAttribution(url: string, campaign: string) {
   try {
     const withParams = new URL(url);
@@ -25,11 +26,8 @@ function withStreetAttribution(url: string, campaign: string) {
 }
 
 function brandCheckout(items: CartItem[]) {
-  const origin = (() => { try { return new URL(items[0].sourceUrl).origin; } catch { return items[0].sourceUrl; } })();
-  const variants = items.map((item) => ({ id: item.variantId?.match(/\d+$/)?.[0], quantity: item.quantity }));
-  const transfersCart = variants.every((variant) => Boolean(variant.id));
-  const checkoutUrl = transfersCart ? `${origin}/cart/${variants.map((variant) => `${variant.id}:${variant.quantity}`).join(",")}` : origin;
-  return { checkoutUrl: withStreetAttribution(checkoutUrl, "cart_checkout"), transfersCart };
+  const link = brandCartLink(items[0].sourceUrl, items.map((item) => ({ variantId: item.variantId, quantity: item.quantity })));
+  return { checkoutUrl: withStreetAttribution(link.url, "cart_checkout"), transfersCart: link.transfersCart };
 }
 
 function CartImageFallback() {
@@ -63,7 +61,7 @@ export default function CartPage() {
                     <Link href={`/products/${item.slug}`} className="cart-image">{item.image ? <CatalogImage src={item.image} widthHint={320} fallback={<CartImageFallback />} alt={item.title} fill sizes="140px" style={{ objectFit: "contain" }} /> : <CartImageFallback />}</Link>
                     <div className="cart-copy"><p className="brand"><Link href={`/brands/${item.brandSlug}`}>{item.brandName}</Link></p><h2><Link href={`/products/${item.slug}`}>{item.title}</Link></h2>{item.variantLabel ? <p className="cart-variant">{item.variantLabel}</p> : null}<p>${item.price.toFixed(2)}</p><button type="button" className="text-button" onClick={() => removeItem(item.key)}>Remove</button></div>
                     <div className="cart-quantity"><button type="button" onClick={() => setQuantity(item.key, item.quantity - 1)} aria-label="Decrease quantity">−</button><span>{item.quantity}</span><button type="button" onClick={() => setQuantity(item.key, item.quantity + 1)} aria-label="Increase quantity">+</button></div>
-                    <a className="cart-buy" href={`/api/out?to=${encodeURIComponent(item.sourceUrl)}&brand=${encodeURIComponent(item.brandSlug)}&product=${encodeURIComponent(item.slug)}&source=cart`} target="_blank" rel="noreferrer" data-analytics-event="outbound_click_intent" data-analytics-component="cart" data-analytics-product={item.productId} data-analytics-brand={item.brandSlug}>Buy now ↗</a>
+                    <a className="cart-buy" href={`/api/out?to=${encodeURIComponent(buyNowTarget(item.sourceUrl, item.variantId, item.quantity))}&brand=${encodeURIComponent(item.brandSlug)}&product=${encodeURIComponent(item.slug)}&source=cart`} target="_blank" rel="noreferrer" data-analytics-event="outbound_click_intent" data-analytics-component="cart" data-analytics-product={item.productId} data-analytics-brand={item.brandSlug}>Buy now ↗</a>
                   </article>
                 ))}
               </section>
