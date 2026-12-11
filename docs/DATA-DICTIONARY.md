@@ -27,6 +27,9 @@ A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migr
 - `analytics_daily` daily rollup of events.
 - `analytics_visitor_day` and `analytics_visitor_day_dim` per-visitor daily facts and their dimensions.
 - `analytics_flagged_visitors` visitors flagged as automated traffic.
+- `analytics_event_slim` narrow copy of the event types the analytics functions read (no metadata blobs), kept fresh by a 5-minute database job; reads fall back to live events past its watermark.
+- `analytics_component_hour` hourly per-visitor counts of component events (errors, beacons) for the Discovery component list.
+- `analytics_rollup_state` watermark and last refresh time for each of those two roll-ups.
 - `analytics_bot_rules` fingerprint rules that exclude bursts of automated traffic.
 
 ## Sales
