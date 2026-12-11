@@ -53,3 +53,13 @@ test("the Discovery tab reads the roll-up and only falls back to raw events when
   assert.match(range, /rpc\/analytics_discovery_summary/);
   assert.match(range, /wants\.discovery \? "d\|" : ""/);
 });
+
+test("roll-up functions carry their own 30 s statement timeout so a cold run is not cancelled at the role's 8 s", () => {
+  const discovery = read("supabase/migrations/20261214_discovery_summary.sql");
+  assert.match(discovery, /set statement_timeout = '30s'/);
+  const timeouts = read("supabase/migrations/20261215_analytics_function_timeouts.sql");
+  for (const name of ["analytics_discovery_summary", "analytics_overview_funnel", "analytics_audience_summary", "analytics_audience_mix", "analytics_range_summary"]) {
+    assert.ok(timeouts.includes(`'${name}'`), name);
+  }
+  assert.match(timeouts, /statement_timeout = %L', r\.sig, '30s'/);
+});
