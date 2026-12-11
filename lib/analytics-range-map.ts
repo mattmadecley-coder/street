@@ -129,3 +129,14 @@ export function mapAudience(summary: AudienceSummary, mix: AudienceMix, skeleton
     devices: mix.devices.map((row): [string, number] => [row.d || "unknown", num(row.n)]).slice(0, 5),
   };
 }
+
+/** Distinct likely-human people who reached each Overview funnel step (analytics_overview_funnel). */
+export type OverviewFunnel = { visitors: number; productViewers: number; bagAdders: number; buyNow: number; bagCheckout: number; brandVisit: number; otherOutbound: number; shoppers: number };
+
+export function mapFunnel(raw: Record<string, unknown> | null | undefined): OverviewFunnel {
+  const read = (key: string) => {
+    const parsed = Number(raw?.[key]);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+  return { visitors: read("visitors"), productViewers: read("productViewers"), bagAdders: read("bagAdders"), buyNow: read("buyNow"), bagCheckout: read("bagCheckout"), brandVisit: read("brandVisit"), otherOutbound: read("otherOutbound"), shoppers: read("shoppers") };
+}

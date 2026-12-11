@@ -137,7 +137,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // request time. Detailed tabs continue to use the raw loader.
   // Audience reads the per-visitor daily roll-up in SQL (one small query per panel) instead of up to 90 days of raw
   // events cut off at 50,000 rows. It falls back to the raw read when the roll-up cannot answer exactly.
-  const [audienceLoad, audienceCompare] = needsAudience && !rangeInfo.hourly
+  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview) && !rangeInfo.hourly
     ? await Promise.all([
         loadAudienceRollup(rangeInfo),
         rangeInfo.compare ? loadRangeRollup({ ...rangeInfo, startMs: rangeInfo.compare.startMs, endMs: rangeInfo.compare.endMs, startDateInput: rangeInfo.compare.startDateInput, endDateInput: rangeInfo.compare.endDateInput }, now, true) : Promise.resolve(null),
@@ -145,7 +145,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     : [null, null];
   // Real sales exist only once orders are recorded; until then this is null and the pre-sale tiles stay as they are.
   const liveSales = await loadLiveSalesForRange(rangeInfo);
-  const rollupOnly = needsOverview && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
+  const rollupOnly = needsOverview && !audienceLoad && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
   const rollupPromise = rollupOnly
     ? Promise.all([
         loadDailySnapshots(rangeInfo.timeZone, rangeInfo.startDateInput, rangeInfo.endDateInput),
@@ -223,7 +223,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const addToCartByBrand = needsCommerce ? topCounts(addToCartEvents.map((event) => event.brand_slug), 12) : [];
   // Only Overview renders the time-series chart. The other tabs should not
   // spend CPU building chart points they will immediately discard.
-  let trend = rollupCurrent
+  let trend = audienceLoad ? audienceLoad.range.trend : rollupCurrent
     ? dailyTrend(rollupCurrent, rollupCurrent.day)
     : needsOverview
     ? buildAnalyticsTrend(rawEvents, rawOutboundClicks, { startMs: rangeInfo.startMs, endMs: rangeInfo.endMs, hourly: rangeInfo.hourly }, audience.likelyHumanIds, rangeInfo.timeZone)
@@ -264,9 +264,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const slowPages = performanceEvents.filter((event) => (metadataNumber(event, "loadMs") ?? 0) >= 3000).length;
   // Shopper funnel: distinct people who reached each step in the selected range.
   const funnel = needsOverview ? (() => {
-    const peopleWho = (type: string) => unique(events.filter((event) => event.event_type === type).map((event) => event.anonymous_user_id));
-    const peopleOut = (sources: string[]) => unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
-    const otherOutbound = unique(outboundClicks.filter((click) => !["product_page", "product_mobile_bar", "cart", "brand_page"].includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
+    const sqlFunnel = audienceLoad ? audienceLoad.funnel : null;
+const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFunnel.productViewers : sqlFunnel.bagAdders) : unique(events.filter((event) => event.event_type === type).map((event) => event.anonymous_user_id));
+    const peopleOut = (sources: string[]) => sqlFunnel ? (sources.includes("cart") ? sqlFunnel.bagCheckout : sources.includes("brand_page") ? sqlFunnel.brandVisit : sqlFunnel.buyNow) : unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
+    const otherOutbound = sqlFunnel ? sqlFunnel.otherOutbound : unique(outboundClicks.filter((click) => !["product_page", "product_mobile_bar", "cart", "brand_page"].includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
     return [
       { label: "Visited Street", people: visitors, note: "Likely-human visitors" },
       { label: "Looked at a product", people: peopleWho("product_view"), note: "Opened a product page" },
