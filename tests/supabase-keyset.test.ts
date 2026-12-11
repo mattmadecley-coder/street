@@ -26,7 +26,7 @@ function makeRows(n, tieEvery = 0) {
 test("keysetFilter: no cursor is empty; a cursor gives a strict (created_at, id) comparison with encoded values", () => {
   assert.equal(keysetFilter(null), "");
   const filter = keysetFilter({ created_at: "2026-12-08T17:34:22.123456+00:00", id: "abc-1" });
-  assert.equal(filter, "&or=(created_at.lt.2026-12-08T17%3A34%3A22.123456%2B00%3A00,and(created_at.eq.2026-12-08T17%3A34%3A22.123456%2B00%3A00,id.lt.abc-1))");
+  assert.equal(filter, "&created_at=lte.2026-12-08T17%3A34%3A22.123456%2B00%3A00&or=(created_at.lt.2026-12-08T17%3A34%3A22.123456%2B00%3A00,and(created_at.eq.2026-12-08T17%3A34%3A22.123456%2B00%3A00,id.lt.abc-1))");
 });
 
 test("collectKeyset returns every row once, newest first, across page boundaries", async () => {
