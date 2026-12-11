@@ -44,7 +44,7 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
 
   const sinceIso = new Date(compare.startMs).toISOString();
   const errorTypes = "event_type=in.(javascript_error,unhandled_rejection,broken_image,admin_render_error)";
-  const [{ events, clicks }, latestRead, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
+  const [{ events, clicks, truncated }, latestRead, technicalErrors, brokenImages, brands, syncStatuses] = await Promise.all([
     getAnalyticsRowsLight(sinceIso),
     readSiteEvents(1),
     countSince(`site_events?select=id&${errorTypes}&created_at=gte.${encodeURIComponent(new Date(window.startMs).toISOString())}&created_at=lt.${encodeURIComponent(new Date(window.endMs).toISOString())}`),
@@ -72,6 +72,7 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
     brokenImages: brokenImages ?? 0,
     unavailable: [...(latestRead.failed ? (["events"] as const) : []), ...(technicalErrors === null ? (["errors"] as const) : []), ...(brokenImages === null ? (["images"] as const) : [])],
     staleBrandNames,
+    truncated,
   }, thresholds);
 }
 
