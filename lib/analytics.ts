@@ -166,7 +166,8 @@ function safeAnalyticsLimit(limit: number) {
 // date-range click while the detailed Analytics tabs retain the full rows.
 const LIGHT_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,price,path,referrer,source_component,device_type,browser,operating_system,screen_width,landing_path,utm_source,metadata,created_at";
 const FULL_EVENT_SELECT = "event_type,anonymous_user_id,session_id,query,results_count,product_id,brand_slug,street_group,street_category,price,path,referrer,source_component,position,device_type,browser,operating_system,screen_width,language,timezone,landing_path,utm_source,utm_medium,utm_campaign,metadata,created_at";
-const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,referrer,utm_source,created_at";
+// source_component is required: the Overview funnel splits Buy now / bag checkout / brand-page clicks by it (without it every click lands in "Other / older links").
+const LIGHT_CLICK_SELECT = "product_id,brand_slug,product_slug,product_title,product_price,destination_url,anonymous_user_id,session_id,referrer,utm_source,source_component,created_at";
 // Home and Compare do not need technical telemetry, impressions, or the
 // detailed metadata used by the drill-down tabs. Keeping this allow-list in
 // the query materially reduces the number of rows that have to cross the
