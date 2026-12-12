@@ -20,7 +20,9 @@
 --   topBrands: brand-a 350.00 (5 units, 3 orders), brand-b 70.00 (2 units, 1 order).
 -- The live fixtures also add 8 synthetic sessions of storefront events (site_events, session ids stgfx-s1..8; 8 page
 -- views, 6 add_to_cart, 5 cart_checkout_click on 2026-12-12 UTC) so conversion, add-to-bag and the checkout funnel
--- can be checked: conversion 4 orders / 8 sessions = 50%, checkouts initiated 5, completed 4.
+-- can be checked. The dashboard counts only likely-human sessions (the two page-view-only sessions are passive
+-- short visits), so it shows Sessions 6, Added to bag 6, Checkouts initiated 5, Orders completed 4, conversion 66.7%,
+-- checkout completion 80.0%, abandonment 20.0% (verified live on staging 2026-12-12).
 -- With p_include_test = true the 9,999.00 test order is added (orders 5, grossSales 10,429.00).
 
 do $$
