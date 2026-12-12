@@ -12,6 +12,9 @@
 .dots { display: flex; justify-content: center; align-items: center; gap: 6px; }
 .dot, .dotActive { width: 6px; height: 6px; border-radius: 50%; border: 0; padding: 0; background: rgba(16,16,16,.25); cursor: pointer; }
 .dotActive { background: #101010; width: 18px; border-radius: 3px; }
+/* Same look, bigger tap area: the visible dot stays small, the invisible hit area is 44px tall. */
+.dot, .dotActive { position: relative; }
+.dot::after, .dotActive::after { content: ""; position: absolute; inset: -19px -3px; }
 .fullscreen { position: fixed; inset: 0; z-index: 100; background: rgba(244,243,238,.98); }
 .fullscreenClose { position: absolute; top: 18px; right: 18px; z-index: 2; border: 1px solid #101010; background: #f4f3ee; padding: 10px 13px; cursor: pointer; }
 .fullscreenPrev, .fullscreenNext { position: absolute; top: 50%; z-index: 2; transform: translateY(-50%); width: 46px; height: 46px; border: 1px solid #101010; background: rgba(244,243,238,.9); cursor: pointer; }

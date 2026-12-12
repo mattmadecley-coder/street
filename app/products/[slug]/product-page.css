@@ -34,6 +34,11 @@
 .cart-toast a { align-self: end; font-size: 11px; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; }
 .product-checkout-note { margin: 10px 0 0; color: rgba(16,16,16,.58); font-size: 11px; line-height: 1.45; }
 .product-utility-actions { display: flex; gap: 18px; margin: 18px 0; }
+/* Touch screens: 44px tap targets for the small text controls (look unchanged). */
+@media (pointer: coarse) {
+  .product-utility-actions button { min-height: 44px; min-width: 44px; padding: 0 4px; }
+  .product-breadcrumbs a, .product-brand a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 .product-utility-actions button { border: 0; padding: 0; background: none; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .product-accordions { border-top: 1px solid rgba(16,16,16,.16); }
 .product-accordions details { border-bottom: 1px solid rgba(16,16,16,.16); padding: 15px 0; }
