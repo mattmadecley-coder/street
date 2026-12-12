@@ -1,0 +1,110 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import styles from "@/app/admin/admin.module.css";
+import { Badge, Banner, EmptyState, PageHeader, Tabs } from "@/components/admin/ui";
+import { SubmitButton } from "@/components/admin/submit-button";
+import { requireUser } from "@/lib/admin-guard";
+import { can } from "@/lib/admin-permissions";
+import { marginOf } from "@/lib/admin-commerce";
+import { formatCents } from "@/lib/money";
+import { supabaseRest } from "@/lib/supabase-rest";
+import { savePriceOverrideAction } from "../actions";
+import { STORE_TABS } from "../tabs";
+import o from "@/app/admin/orders/orders.module.css";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Store prices" };
+
+type ProductRow = {
+  id: string; brands: { slug: string } | null; handle: string | null; title: string; brand_name: string | null; price: number | string | null; street_price: number | string | null;
+  street_price_override: number | string | null; primary_image_url: string | null; is_active: boolean | null; is_hidden: boolean | null;
+};
+
+const COLUMNS = "id,brands(slug),handle,title,brand_name,price,street_price,street_price_override,primary_image_url,is_active,is_hidden";
+const cents = (value: number | string | null) => Math.round(Number(value ?? 0) * 100);
+
+const VIEWS = [
+  { id: "set", label: "Prices you set" },
+  { id: "search", label: "Find a product" },
+  { id: "thin", label: "Low margin" },
+];
+
+export default async function AdminStorePricesPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; notice?: string; error?: string }> }) {
+  const principal = await requireUser();
+  if (!can(principal.role, "commerce.write")) redirect("/admin/forbidden?needs=commerce.write");
+  const params = await searchParams;
+  const view = VIEWS.some((v) => v.id === params.view) ? params.view! : params.q ? "search" : "set";
+  const q = (params.q ?? "").replace(/[^a-zA-Z0-9 \-']/g, "").trim().slice(0, 80);
+
+  let rows: ProductRow[] = [];
+  if (view === "set") {
+    rows = await supabaseRest<ProductRow[]>(`products?select=${COLUMNS}&street_price_override=not.is.null&deleted_at=is.null&order=title.asc&limit=200`, { noStore: true });
+  } else if (view === "search" && q) {
+    rows = await supabaseRest<ProductRow[]>(`products?select=${COLUMNS}&deleted_at=is.null&or=(title.ilike.*${encodeURIComponent(q)}*,brand_name.ilike.*${encodeURIComponent(q)}*)&order=title.asc&limit=40`, { noStore: true });
+  } else if (view === "thin") {
+    // Items that were priced by hand below the brand price plus 5%, which is where a mistake would cost money.
+    const candidates = await supabaseRest<ProductRow[]>(`products?select=${COLUMNS}&street_price_override=not.is.null&deleted_at=is.null&limit=500`, { noStore: true });
+    rows = candidates.filter((p) => cents(p.street_price) < cents(p.price) * 1.05);
+  }
+  const returnTo = `/admin/store/prices?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+
+  return (
+    <div>
+      <PageHeader title="Store" subtitle="Set a price for one item. It replaces the markup for every size of that item." />
+      <Tabs label="Store sections" active="/admin/store/prices" tabs={STORE_TABS} />
+      {params.notice ? <Banner tone="success">{params.notice}</Banner> : null}
+      {params.error ? <Banner tone="danger">{params.error}</Banner> : null}
+
+      <nav style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }} aria-label="Price views">
+        {VIEWS.map((v) => <Link key={v.id} href={`/admin/store/prices?view=${v.id}`} className={v.id === view ? styles.button : styles.buttonSecondary} style={{ textDecoration: "none", padding: "6px 14px" }}>{v.label}</Link>)}
+      </nav>
+
+      {view === "search" ? (
+        <form className={o.search} action="/admin/store/prices">
+          <input type="hidden" name="view" value="search" />
+          <input name="q" defaultValue={q} placeholder="Product or brand name" aria-label="Find a product" />
+          <button className={styles.buttonSecondary} type="submit">Search</button>
+        </form>
+      ) : null}
+
+      {rows.length === 0 ? (
+        <EmptyState title={view === "search" && !q ? "Search for a product" : "Nothing here"}>
+          {view === "set" ? "No item has its own price. Every price follows the markup." : view === "thin" ? "No hand-set price is below brand price plus 5%." : view === "search" && !q ? "Type part of a product or brand name." : "Nothing matched that search."}
+        </EmptyState>
+      ) : (
+        <div className={o.cards}>
+          {rows.map((p) => {
+            const margin = marginOf(cents(p.street_price) / 100, cents(p.price) / 100);
+            return (
+              <article className={o.card} key={p.id}>
+                <div className={o.cardHead}>
+                  <strong>{p.title}</strong>
+                  <span className={o.muted}>{p.brand_name}</span>
+                  {p.street_price_override !== null ? <Badge tone="info">Price set by you</Badge> : null}
+                  {p.is_hidden || p.is_active === false ? <Badge>Hidden</Badge> : null}
+                </div>
+                <dl className={o.kv} style={{ maxWidth: 360 }}>
+                  <dt>Brand price</dt><dd>{formatCents(cents(p.price))}</dd>
+                  <dt>Street price</dt><dd><strong>{formatCents(cents(p.street_price))}</strong></dd>
+                  <dt>You keep (before shipping and fees)</dt><dd className={margin.dollars < 0 ? o.bad : undefined}>{formatCents(Math.round(margin.dollars * 100))} ({margin.pct}%)</dd>
+                </dl>
+                <form action={savePriceOverrideAction} className={o.forms} style={{ maxWidth: 420 }}>
+                  <input type="hidden" name="productId" value={p.id} />
+                  <input type="hidden" name="productTitle" value={p.title} />
+                  <input type="hidden" name="return" value={returnTo} />
+                  <label>Set the Street price ($), or empty to use the markup
+                    <input name="price" inputMode="decimal" defaultValue={p.street_price_override === null ? "" : Number(p.street_price_override).toFixed(2)} placeholder={Number(p.street_price ?? 0).toFixed(2)} />
+                  </label>
+                  <div className={o.buttons}>
+                    <SubmitButton pendingText="Saving…" className={styles.button}>Save price</SubmitButton>
+                    {p.handle && p.brands?.slug ? <Link href={`/products/${p.brands.slug}--${p.handle}`} target="_blank" className={styles.buttonSecondary} style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", padding: "0 14px" }}>View on site</Link> : null}
+                  </div>
+                </form>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
