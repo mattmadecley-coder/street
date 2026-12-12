@@ -90,3 +90,22 @@ test("a failing analytics_health_summary hands the page back to the raw read ins
     console.warn = warn;
   }
 });
+
+test("analytics_health_hour keeps counts only and analytics_health_summary reads it with a short live tail", () => {
+  const sql = read("supabase/migrations/20261221_analytics_health_hour.sql");
+  assert.match(sql, /create table if not exists public\.analytics_health_hour/);
+  assert.match(sql, /alter table public\.analytics_health_hour enable row level security/);
+  assert.match(sql, /grant select on public\.analytics_health_hour to service_role/);
+  assert.doesNotMatch(sql, /metadata\s+jsonb|path\s+text|query\s+text/i, "the roll-up table keeps counts only, no metadata or paths");
+  assert.match(sql, /revoke all on function public\.analytics_health_refresh\(interval\) from public, anon, authenticated, service_role/);
+  assert.match(sql, /e\.excluded is false/);
+  assert.match(sql, /name = 'health'/);
+  assert.match(sql, /date_trunc\('hour', now\(\) - interval '2 hours'\)/);
+  assert.match(sql, /date_trunc\('hour', p_start\) = p_start and date_trunc\('hour', p_end\) = p_end/, "unaligned ranges read live instead of mixing hours");
+  assert.match(sql, /analytics_human_visitors\(p_tz, p_from, p_to, p_extra\)/);
+  assert.match(sql, /set jit = off/);
+  assert.match(sql, /limit 20/);
+  assert.match(sql, /grant execute on function public\.analytics_health_summary\(text, date, date, timestamptz, timestamptz, jsonb\) to service_role/);
+  assert.doesNotMatch(sql, /grant [^;]* to (anon|authenticated|public)\b/);
+  assert.match(sql, /street-analytics-health-refresh/);
+});
