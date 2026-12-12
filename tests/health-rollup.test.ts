@@ -134,3 +134,15 @@ test("Tracking health treats an end of day ending at .999 as hour-aligned so the
   assert.match(sql, /grant execute on function public\.analytics_health_summary\(text, date, date, timestamptz, timestamptz, jsonb\) to service_role/);
   assert.doesNotMatch(sql, /grant [^;]* to (anon|authenticated|public)\b/);
 });
+
+test("Tracking health uses the stored hours up to the last whole hour for a range that ends mid-hour (any range ending today)", () => {
+  const sql = read("supabase/migrations/20261223_analytics_health_summary_partial_hour.sql");
+  assert.match(sql, /least\(watermark, date_trunc\('hour', pe\.e\)\)/, "stored hours stop at the last whole hour before the end");
+  assert.doesNotMatch(sql, /date_trunc\('hour', pe\.e\) = pe\.e/, "an unaligned end no longer disables the stored hours");
+  assert.match(sql, /date_trunc\('hour', p_start\) = p_start/, "an unaligned start still reads live (the admin always starts at local midnight)");
+  assert.match(sql, /p_end \+ interval '1 millisecond'/, "the 23:59:59.999 rounding from 20261222 is kept");
+  assert.match(sql, /e\.created_at >= greatest\(p_start, st\.wm\) and e\.created_at < st\.pend/, "the partial last hour is read live up to the end");
+  assert.match(sql, /set jit = off/);
+  assert.match(sql, /grant execute on function public\.analytics_health_summary\(text, date, date, timestamptz, timestamptz, jsonb\) to service_role/);
+  assert.doesNotMatch(sql, /grant [^;]* to (anon|authenticated|public)\b/);
+});
