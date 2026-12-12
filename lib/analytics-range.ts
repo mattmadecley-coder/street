@@ -62,7 +62,14 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
   const tz = range.timeZone;
   const today = ymdToInputValue(easternYmdOf(nowMs, tz));
   const yesterday = ymdToInputValue(addDaysToYmd(parseDateInput(today)!, -1));
-  const lastStored = range.endDateInput < today ? range.endDateInput : yesterday;
+  // A past range that stops part-way through its last day (the comparison window of an in-progress range is cut to
+  // the same elapsed time): that one partial day is read live, bounded by the cut, and every earlier day is stored.
+  const endDay = parseDateInput(range.endDateInput);
+  const nextMidnightMs = endDay ? zonedMidnightToUtcMs(addDaysToYmd(endDay, 1), tz) : 0;
+  const partialPastEnd = Boolean(endDay) && range.endDateInput < today && range.endMs < nextMidnightMs - 1000;
+  const lastStored = partialPastEnd
+    ? ymdToInputValue(addDaysToYmd(endDay!, -1))
+    : range.endDateInput < today ? range.endDateInput : yesterday;
   const includesToday = range.endDateInput >= today && range.startDateInput <= today;
 
   try {
@@ -78,6 +85,13 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
       const live = await getAnalyticsRowsLight(new Date(startMs).toISOString());
       todayTruncated = live.truncated;
       const built = buildVisitorDayRows(today, tz, inWindow(live.events, startMs, nowMs + 1), inWindow(live.clicks, startMs, nowMs + 1));
+      extra = built.rows;
+      extraDim = built.dims;
+    } else if (partialPastEnd) {
+      const startMs = zonedMidnightToUtcMs(endDay!, tz);
+      const live = await getAnalyticsRowsLight(new Date(startMs).toISOString(), new Date(range.endMs).toISOString());
+      todayTruncated = live.truncated;
+      const built = buildVisitorDayRows(range.endDateInput, tz, inWindow(live.events, startMs, range.endMs), inWindow(live.clicks, startMs, range.endMs));
       extra = built.rows;
       extraDim = built.dims;
     }
