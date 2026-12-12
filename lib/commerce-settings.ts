@@ -58,16 +58,26 @@ export function parseCommerceSettings(rows: SettingRow[]): CommerceSettings {
 const CACHE_MS = 10_000;
 let cached: { at: number; value: CommerceSettings } | null = null;
 
-/** Read fresh at most every 10 seconds per server so a switch in the admin takes effect almost at once. */
-export async function getCommerceSettings(options: { fresh?: boolean } = {}): Promise<CommerceSettings> {
-  if (!options.fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.value;
+/** Next throws this to say "this page cannot be built ahead of time". It must reach Next, never be swallowed here. */
+function isDynamicUsage(error: unknown): boolean {
+  return typeof error === "object" && error !== null && String((error as { digest?: unknown }).digest ?? "").includes("DYNAMIC_SERVER_USAGE");
+}
+
+/**
+ * `cached: true` is for pages built ahead of time (the product page): it reads through the shared catalog cache,
+ * which the admin refreshes when store settings change, instead of forcing the page to render on every visit.
+ * Otherwise settings are read fresh at most every 10 seconds per server, so a switch in the admin takes effect almost at once.
+ */
+export async function getCommerceSettings(options: { fresh?: boolean; cached?: boolean } = {}): Promise<CommerceSettings> {
+  if (!options.fresh && !options.cached && cached && Date.now() - cached.at < CACHE_MS) return cached.value;
   if (!hasSupabaseCatalog()) return DEFAULT_COMMERCE_SETTINGS;
   try {
-    const rows = await supabaseRest<SettingRow[]>("commerce_settings?select=key,value", { noStore: true });
+    const rows = await supabaseRest<SettingRow[]>("commerce_settings?select=key,value", options.cached ? { revalidateSeconds: 300 } : { noStore: true });
     const value = parseCommerceSettings(rows);
-    cached = { at: Date.now(), value };
+    if (!options.cached) cached = { at: Date.now(), value };
     return value;
   } catch (error) {
+    if (isDynamicUsage(error)) throw error;
     console.error("Street commerce settings read failed", error);
     // Never guess when the settings cannot be read: keep the last good copy, else keep selling closed.
     return cached?.value ?? { ...DEFAULT_COMMERCE_SETTINGS, checkoutEnabled: false };

@@ -44,7 +44,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   if (!product) notFound();
 
   void source;
-  const { returnDays } = await getCommerceSettings();
+  const { returnDays } = await getCommerceSettings({ cached: true });
   const siteBase = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com").replace(/\/$/, "");
   const recentlyAdded = isRecentlyAdded(product.createdAt);
   const jsonLd = {

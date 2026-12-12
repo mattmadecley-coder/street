@@ -54,6 +54,7 @@ export async function saveStoreSettingsAction(formData: FormData) {
       }
     });
   }
+  refreshCatalog();
   revalidatePath("/admin/store");
   back(formData, "/admin/store", true, markupChanged ? "Saved. New prices are being applied now and will be on the site within a minute or two." : "Saved.");
 }
