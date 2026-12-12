@@ -1,6 +1,7 @@
 import { STREET_BRANDS } from "@/lib/brands";
 import { getStoredCatalog } from "@/lib/catalog-store";
 import { getStoredProduct } from "@/lib/catalog-page";
+import { hasSupabaseCatalog } from "@/lib/supabase-rest";
 import { importBrandCatalog, type ImportedProduct } from "@/lib/source-import";
 
 // A single purchasable option (a Shopify variant) under a product - usually
@@ -125,6 +126,12 @@ export async function getProduct(slug: string) {
   // saved catalog doesn't have this product (e.g. before the first sync).
   const direct = await getStoredProduct(slug);
   if (direct) return { product: direct, source: "database" as const };
+
+  // With the database configured it is the source of truth: a slug it does not have is not in the catalog. The scan below
+  // reads up to 2,000 products with every image and variant (3.5 to 3.9 MB, about 3 s, too large for Next's 2 MB data
+  // cache), so every missing or stale product URL a crawler requested re-ran it. On a 2 vCPU host that pushed the load
+  // average past 20 and made the analytics queries exceed the 8-second API cap.
+  if (hasSupabaseCatalog()) return { products: [] as StreetProduct[], source: "database" as const, product: undefined };
 
   const catalog = await getCatalog();
   return { ...catalog, product: catalog.products.find((product) => product.slug === slug) };
