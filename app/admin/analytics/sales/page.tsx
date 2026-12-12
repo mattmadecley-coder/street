@@ -3,8 +3,11 @@ import { AnalyticsNav } from "@/components/admin/analytics-nav";
 import { Banner, PageHeader, StatTile } from "@/components/admin/ui";
 import { requireUser } from "@/lib/admin-guard";
 import { getAdminRange } from "@/lib/admin-range";
+import { getAnalyticsRowsLight } from "@/lib/analytics";
+import { estimateWeightedValue } from "@/lib/analytics-estimated-value";
+import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
 import { loadRangeRollup } from "@/lib/analytics-range";
-import { timeZoneLabel } from "@/lib/date-range";
+import { cacheFriendlySinceMs, timeZoneLabel } from "@/lib/date-range";
 import { appEnvironment } from "@/lib/environment";
 import { checkoutFunnel, currentMs, EMPTY_SALES, hasLiveOrders, loadSales, salesMode } from "@/lib/sales";
 
@@ -12,6 +15,13 @@ export const dynamic = "force-dynamic";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const pct = (value: number | null) => (value === null ? "—" : `${(value * 100).toFixed(1)}%`);
+
+async function loadRawFunnel(range: { startMs: number; endMs: number }) {
+  const { events, clicks } = await getAnalyticsRowsLight(new Date(cacheFriendlySinceMs(range.startMs)).toISOString());
+  const inEvents = inWindow(events, range.startMs, range.endMs);
+  const inClicks = inWindow(clicks, range.startMs, range.endMs);
+  return { stats: buildWindowStats(inEvents, inClicks), estimatedValue: estimateWeightedValue(inEvents, inClicks) };
+}
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
   await requireUser();
@@ -25,9 +35,12 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   ]);
   const mode = salesMode(live);
   const data = sales ?? EMPTY_SALES;
-  const stats = funnelRollup?.stats;
+  // The roll-up answers when every completed day is stored. When it cannot (a gap before the daily job has run,
+  // or a database with no daily job), read the raw events instead of showing 0 sessions, the way Home does.
+  const raw = funnelRollup ? null : await loadRawFunnel(range);
+  const stats = funnelRollup?.stats ?? raw?.stats;
   const funnel = checkoutFunnel({ sessions: stats?.sessions ?? 0, bagAdds: stats?.bagAdds ?? 0, checkoutClicks: stats?.handoffs.checkoutClicks ?? 0 }, data.orders);
-  const estimated = funnelRollup?.estimatedValue ?? 0;
+  const estimated = funnelRollup?.estimatedValue ?? raw?.estimatedValue ?? 0;
   const intent = stats?.intentValue ?? 0;
   const customers = data.newCustomers + data.returningCustomers;
   const noOrders = data.orders === 0;
