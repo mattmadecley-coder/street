@@ -108,6 +108,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       </div>
 
       <div className={styles.section}>
+        <div className={styles.sectionHead}><h2>Brand performance</h2></div>
+        {data.topBrands.length ? (
+          <div className="u-scroll-x"><table className={styles.table}><thead><tr><th>Brand</th><th>Units</th><th>Orders</th><th>Net revenue</th></tr></thead><tbody>{data.topBrands.map((row) => <tr key={row.brand}><td>{row.brand}</td><td>{row.units}</td><td>{row.orders}</td><td>{money.format(row.revenue)}</td></tr>)}</tbody></table></div>
+        ) : <p className={styles.rowMeta}>No orders in this range. Top brands by sales appear here once orders exist.</p>}
+      </div>
+
+      <div className={styles.section}>
         <div className={styles.sectionHead}><h2>Sales by day</h2></div>
         {data.trend.length ? (
           <div className="u-scroll-x"><table className={styles.table}><thead><tr><th>Day</th><th>Orders</th><th>Gross</th><th>Discounts</th><th>Returns</th><th>Net</th></tr></thead><tbody>{data.trend.map((row) => <tr key={row.day}><td>{row.day}</td><td>{row.orders}</td><td>{money.format(row.gross)}</td><td>{money.format(row.discounts)}</td><td>{money.format(row.returns)}</td><td>{money.format(row.net)}</td></tr>)}</tbody></table></div>

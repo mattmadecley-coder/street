@@ -26,12 +26,13 @@ export type SalesSummary = {
   testOrdersIncluded: boolean;
   trend: Array<{ day: string; orders: number; gross: number; discounts: number; returns: number; net: number }>;
   topProducts: Array<{ key: string; title: string; brand: string; units: number; orders: number; revenue: number }>;
+  topBrands: Array<{ brand: string; units: number; orders: number; revenue: number }>;
 };
 
 export const EMPTY_SALES: SalesSummary = {
   orders: 0, grossSales: 0, discounts: 0, returns: 0, netSales: 0, shipping: 0, taxes: 0, totalSales: 0, averageOrderValue: 0, units: 0,
   cancelledOrders: 0, cancelledValue: 0, refundedOrders: 0, newCustomers: 0, returningCustomers: 0, ordersWithoutCustomer: 0,
-  testOrdersIncluded: false, trend: [], topProducts: [],
+  testOrdersIncluded: false, trend: [], topProducts: [], topBrands: [],
 };
 
 const num = (value: unknown) => {
@@ -51,6 +52,7 @@ export function mapSales(raw: Record<string, unknown> | null | undefined): Sales
     testOrdersIncluded: Boolean(raw.testOrdersIncluded),
     trend: list(raw.trend).map((row) => ({ day: String(row.day ?? ""), orders: num(row.orders), gross: num(row.gross), discounts: num(row.discounts), returns: num(row.returns), net: num(row.net) })),
     topProducts: list(raw.topProducts).map((row) => ({ key: String(row.key ?? ""), title: String(row.title ?? ""), brand: String(row.brand ?? ""), units: num(row.units), orders: num(row.orders), revenue: num(row.revenue) })),
+    topBrands: list(raw.topBrands).map((row) => ({ brand: String(row.brand ?? ""), units: num(row.units), orders: num(row.orders), revenue: num(row.revenue) })),
   };
 }
 
