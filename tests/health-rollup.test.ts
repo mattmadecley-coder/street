@@ -109,3 +109,18 @@ test("analytics_health_hour keeps counts only and analytics_health_summary reads
   assert.doesNotMatch(sql, /grant [^;]* to (anon|authenticated|public)\b/);
   assert.match(sql, /street-analytics-health-refresh/);
 });
+
+test("Tracking health alone skips the audience, retention and funnel queries so it cannot be slowed by them", async () => {
+  const calls = [];
+  seed(() => ({ techCount: 1, techRecent: [], perfCount: 1, avgLoadMs: 100, slowCount: 0, rawEvents: 5, qualifiedEvents: 4, missingSession: 0, latestEvent: null }));
+  for (const name of ["analytics_audience_summary", "analytics_audience_mix", "analytics_overview_funnel"]) __rpc(name, () => { calls.push(name); return name === "analytics_audience_mix" ? { sources: [], devices: [] } : name === "analytics_overview_funnel" ? {} : { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [], rangeNew: 0, rangeReturning: 0, points: [] }; });
+  __rpc("analytics_discovery_summary", () => ({}));
+  const lean = await loadAudienceRollup(range("2026-11-09", "2026-12-07"), NOW, { health: true });
+  assert.ok(lean);
+  assert.equal(lean.health.techCount, 1);
+  assert.deepEqual(calls, [], "health-only must not run audience_summary, audience_mix or overview_funnel");
+  assert.deepEqual(lean.audience.sources, []);
+  const withDiscovery = await loadAudienceRollup(range("2026-11-08", "2026-12-06"), NOW, { health: true, discovery: true });
+  assert.ok(withDiscovery);
+  assert.deepEqual(calls.sort(), ["analytics_audience_mix", "analytics_audience_summary", "analytics_overview_funnel"], "other tabs keep the full set");
+});
