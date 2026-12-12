@@ -42,7 +42,7 @@ function CartImageFallback() {
 }
 
 export default function CartPage() {
-  const { items, setQuantity, removeItem, clear } = useCart();
+  const { items, setQuantity, removeItem, removeBrand, clear } = useCart();
   // Current price and availability, read once per cart contents. If the check cannot run the page keeps the saved prices.
   const [live, setLive] = useState<Record<string, CartCheckResult>>({});
   const checkKey = items.map((item) => `${item.key}@${item.price}`).join("|");
@@ -91,7 +91,7 @@ export default function CartPage() {
               </section>
             ))}
           </section>
-          <aside className="cart-summary"><p className="eyebrow">Cart summary</p><div><span>Estimated subtotal</span><strong>${subtotal.toFixed(2)}</strong></div><p>Street does not process checkout yet. Each brand handles its own payment, shipping, and returns.{groups.length > 1 ? ` You will check out separately with each of the ${groups.length} brands below.` : ""}</p><div className="brand-checkouts">{groups.filter((group) => group.buyableCount > 0).map((group) => <a key={group.brandSlug} className="brand-checkout" href={group.checkoutUrl} target="_blank" rel="noreferrer" data-analytics-event="cart_checkout_click" data-analytics-component="cart" data-analytics-brand={group.brandSlug} data-analytics-metadata={JSON.stringify({ itemCount: group.items.length, subtotal: group.subtotal, transfersCart: group.transfersCart })}><span><strong>Checkout on {group.brandName}</strong><small>{brandHandoffNote(group.brandName, group.buyableCount, group.transfersCart)}</small></span><span>${group.subtotal.toFixed(2)} ↗</span></a>)}</div><button type="button" className="text-button" onClick={clear}>Clear cart</button></aside>
+          <aside className="cart-summary"><p className="eyebrow">Cart summary</p><div><span>Estimated subtotal</span><strong>${subtotal.toFixed(2)}</strong></div><p>Street does not process checkout yet. Each brand handles its own payment, shipping, and returns.{groups.length > 1 ? ` You will check out separately with each of the ${groups.length} brands below.` : ""}</p><div className="brand-checkouts">{groups.filter((group) => group.buyableCount > 0).map((group) => <div key={group.brandSlug} className="brand-checkout-item"><a className="brand-checkout" href={group.checkoutUrl} target="_blank" rel="noreferrer" data-analytics-event="cart_checkout_click" data-analytics-component="cart" data-analytics-brand={group.brandSlug} data-analytics-metadata={JSON.stringify({ itemCount: group.buyableCount, subtotal: group.subtotal, transfersCart: group.transfersCart })}><span><strong>Checkout on {group.brandName}</strong><small>{brandHandoffNote(group.brandName, group.buyableCount, group.transfersCart)}</small></span><span>${group.subtotal.toFixed(2)} ↗</span></a><button type="button" className="text-button cart-done-button" onClick={() => removeBrand(group.brandSlug)}>I&apos;ve finished checking out with {group.brandName}: remove these items</button></div>)}</div><button type="button" className="text-button" onClick={clear}>Clear cart</button></aside>
         </div>
       )}
     </main>

@@ -23,6 +23,8 @@ type CartContextValue = {
   subtotal: number;
   addItem: (item: Omit<CartItem, "key" | "quantity">) => void;
   removeItem: (key: string) => void;
+  /** Removes every line for one brand (the shopper says they finished checking out there). */
+  removeBrand: (brandSlug: string) => void;
   setQuantity: (key: string, quantity: number) => void;
   clear: () => void;
 };
@@ -60,6 +62,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       });
     },
     removeItem(key) { setItems((current) => current.filter((item) => item.key !== key)); },
+    removeBrand(brandSlug) { setItems((current) => current.filter((item) => item.brandSlug !== brandSlug)); },
     setQuantity(key, quantity) {
       if (quantity <= 0) return setItems((current) => current.filter((item) => item.key !== key));
       setItems((current) => current.map((item) => item.key === key ? { ...item, quantity: Math.min(99, quantity) } : item));
