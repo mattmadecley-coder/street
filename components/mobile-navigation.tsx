@@ -64,11 +64,14 @@ export function MobileNavigation({ categorySummary }: { categorySummary: Categor
           <Link href="/brands" onClick={close}>Brands</Link>
           <Link href="/saved" onClick={close}>Saved</Link>
           <Link href="/cart" onClick={close}>Cart</Link>
+          <Link href="/account" onClick={close}>Sign in / Orders</Link>
         </nav>
         <div className="mobile-menu-secondary">
-          <Link href="/brands/apply" onClick={close}>Get your brand discovered</Link>
-          <a href="mailto:hello@street.com">Contact</a>
-          <Link href="/privacy" onClick={close}>Privacy &amp; terms</Link>
+          <Link href="/help" onClick={close}>Help</Link>
+          <Link href="/returns" onClick={close}>Shipping &amp; returns</Link>
+          <Link href="/contact" onClick={close}>Contact</Link>
+          <Link href="/privacy" onClick={close}>Privacy</Link>
+          <Link href="/terms" onClick={close}>Terms</Link>
         </div>
       </aside>
     </div>

@@ -34,6 +34,11 @@ export function evaluateRequest(order: Pick<OrderRow, "status" | "fulfillment_st
   return { allowed: true, mode: "manual" };
 }
 
+async function releaseClaim(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  await supabaseRest(`brand_orders?id=in.(${ids.join(",")})`, { method: "PATCH", body: { status: "queued" }, prefer: "return=minimal", noStore: true }).catch(() => undefined);
+}
+
 export type RequestOutcome = { ok: true; instant: boolean; message: string } | { ok: false; message: string };
 
 export async function submitOrderRequest(order: OrderRow, kind: RequestKind, reason: string): Promise<RequestOutcome> {
@@ -48,10 +53,26 @@ export async function submitOrderRequest(order: OrderRow, kind: RequestKind, rea
   const cleanReason = reason.replace(/\s+/g, " ").trim().slice(0, 500);
   const ctx = { order, items, brandOrders, siteUrl: siteUrl(), supportEmail: settings.supportEmail, returnDays: settings.returnDays };
 
-  if (decision.mode === "instant_cancel") {
+  let mode = decision.mode;
+  let claimedIds: string[] = [];
+  if (mode === "instant_cancel") {
+    // Take the brand orders first, and only those still waiting. If a person started buying one in the meantime
+    // this takes fewer than all of them, and the request goes to a person instead of refunding an order in progress.
+    const claimed = await supabaseRest<Array<{ id: string }>>(`brand_orders?order_id=eq.${order.id}&status=eq.queued`, { method: "PATCH", body: { status: "cancelled" }, noStore: true });
+    claimedIds = claimed.map((row) => row.id);
+    if (claimedIds.length !== brandOrders.length) {
+      await releaseClaim(claimedIds);
+      claimedIds = [];
+      mode = "manual";
+    }
+  }
+
+  if (mode === "instant_cancel") {
     const refund = await refundOrder({ orderId: order.id, amountCents: order.total_cents ?? 0, reason: "Cancelled by buyer before it was ordered", actor: "buyer", key: "cancel" });
-    if (!refund.ok) return { ok: false, message: "We could not refund this order automatically. Please contact us." };
-    await supabaseRest(`brand_orders?order_id=eq.${order.id}`, { method: "PATCH", body: { status: "cancelled" }, prefer: "return=minimal", noStore: true });
+    if (!refund.ok) {
+      await releaseClaim(claimedIds);
+      return { ok: false, message: "We could not refund this order automatically. Please contact us." };
+    }
     await supabaseRest(`orders?id=eq.${order.id}`, { method: "PATCH", body: { fulfillment_status: "cancelled" }, prefer: "return=minimal", noStore: true });
     await supabaseRest("order_requests", { method: "POST", body: { order_id: order.id, kind, status: "completed", reason: cleanReason || null, resolved_at: new Date().toISOString(), resolved_by: "buyer", resolution_note: "Cancelled before it was ordered from the brand" }, prefer: "return=minimal", noStore: true });
     await recordOrderEvent(order.id, "cancelled_by_buyer", { reason: cleanReason, refundCents: refund.refundCents }, "buyer");

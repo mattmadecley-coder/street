@@ -1,51 +1,86 @@
 import { LegalPage, LegalSection, LegalList } from "@/components/legal-page";
+import { getCommerceSettings } from "@/lib/commerce-settings";
+import { supportAddress } from "@/lib/store-info";
 
 export const metadata = {
   title: "Terms of Service",
-  description: "The terms that apply when you use Street, a discovery catalog for independent streetwear brands.",
+  description: "The terms for buying from Street: orders, prices, shipping, returns and using the site.",
 };
 
 const toc = [
   { id: "agreement", title: "Agreement to these terms" },
-  { id: "service", title: "What Street is" },
-  { id: "purchases", title: "Purchases happen on brand sites" },
-  { id: "accuracy", title: "Product information" },
+  { id: "who", title: "Who we are" },
+  { id: "orders", title: "Orders and prices" },
+  { id: "payment", title: "Payment" },
+  { id: "shipping", title: "Shipping, duties and taxes" },
+  { id: "cancel", title: "Cancellations, returns and refunds" },
+  { id: "preorders", title: "Pre-orders and made-to-order items" },
+  { id: "info", title: "Product information" },
+  { id: "account", title: "Your account" },
   { id: "use", title: "Acceptable use" },
   { id: "ip", title: "Intellectual property" },
-  { id: "brands", title: "Brands: listings, claims and removal" },
-  { id: "links", title: "Third-party links" },
+  { id: "brands", title: "Brands: listings and removal" },
+  { id: "disputes", title: "Payment disputes" },
   { id: "disclaimers", title: "Disclaimers" },
   { id: "liability", title: "Limitation of liability" },
-  { id: "indemnity", title: "Indemnification" },
-  { id: "termination", title: "Suspension and termination" },
   { id: "law", title: "Governing law and disputes" },
   { id: "changes", title: "Changes to these terms" },
   { id: "contact", title: "Contact" },
 ];
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const settings = await getCommerceSettings();
+  const email = supportAddress(settings);
+  const days = settings.returnDays;
   return (
     <LegalPage
       title="Terms of Service"
       other={{ href: "/privacy", label: "Privacy Policy" }}
       toc={toc}
-      intro={<>These Terms of Service (&ldquo;Terms&rdquo;) govern your use of streetdotcom.com and related services (the &ldquo;Site&rdquo;) operated by Street (&ldquo;Street&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;). Please read them carefully.</>}
+      intro={<>These Terms of Service (&ldquo;Terms&rdquo;) apply when you use streetdotcom.com (the &ldquo;Site&rdquo;) or buy from it. The Site is run by Street (&ldquo;Street&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;). Please read them.</>}
     >
       <LegalSection id="agreement" title="Agreement to these terms">
-        <p>By accessing or using the Site you agree to these Terms and to our <a href="/privacy">Privacy Policy</a>. If you do not agree, do not use the Site. You must be old enough to form a binding contract where you live, or use the Site with a parent or guardian&rsquo;s permission.</p>
+        <p>By using the Site or placing an order you agree to these Terms and to our <a href="/privacy">Privacy Policy</a> and <a href="/returns">Shipping &amp; returns</a> page. If you do not agree, do not use the Site. You must be old enough to form a binding contract where you live, or order with a parent or guardian&rsquo;s permission.</p>
       </LegalSection>
 
-      <LegalSection id="service" title="What Street is">
-        <p>Street is a discovery catalog that aggregates publicly available product listings from independent streetwear brands so you can search and browse them in one place. Street is not a retailer. We do not sell, ship or hold inventory, and we do not process payments for products. Street is not affiliated with, sponsored by or endorsed by the brands listed, unless a listing says otherwise.</p>
+      <LegalSection id="who" title="Who we are">
+        <p>Street sells streetwear from independent brands. When you order, you buy from Street. We then buy the item from the brand, and the brand ships it to you. Street is independent. We are not owned by, sponsored by or endorsed by the brands we sell unless a page says so. Brand names and logos belong to their owners and are shown only to tell you what you are buying.</p>
       </LegalSection>
 
-      <LegalSection id="purchases" title="Purchases happen on brand sites">
-        <p>When you choose to buy, you are taken to the brand&rsquo;s own website, and your purchase is a contract between you and that brand. The brand is solely responsible for pricing, taxes, payment, fulfillment, shipping, returns, refunds, warranties and customer service. Street is not a party to those transactions and is not liable for them. Review the brand&rsquo;s own terms and policies before you buy.</p>
-        <p>Items you add to a Street cart or save are a convenience for organizing what you want; they are not an order and do not reserve inventory or a price.</p>
+      <LegalSection id="orders" title="Orders and prices">
+        <p>Prices are in U.S. dollars and are shown on each product, in your cart and at checkout. Your order is not accepted until we send you an order confirmation email. Before then you can still change your mind.</p>
+        <p>Product details, prices and stock come from the brands and can change or contain mistakes. If something is wrong, out of stock, or cannot be shipped to you, we may cancel your order, or the affected items, before it ships. If we do, you get a full refund of what you paid for those items, including their shipping. We may also refuse or cancel any order we reasonably suspect is fraudulent or placed in error.</p>
+        <p>Limits can apply, for example a maximum quantity per item.</p>
       </LegalSection>
 
-      <LegalSection id="accuracy" title="Product information">
-        <p>Product names, images, descriptions, prices, sizes and stock status are collected from brand websites on a periodic schedule and may be incomplete, outdated or wrong. Always confirm price, availability and details on the brand&rsquo;s checkout before buying. Product categories, tags and search results may be generated or ranked with automated tools and can contain errors.</p>
+      <LegalSection id="payment" title="Payment">
+        <p>Payments are handled by Stripe. Your card or wallet details go to Stripe, not to us, and we never see or store your full card number. You confirm you are allowed to use the payment method you enter. Your payment is taken when you place the order.</p>
+      </LegalSection>
+
+      <LegalSection id="shipping" title="Shipping, duties and taxes">
+        <p>We ship worldwide where the brand allows it. If a brand does not ship to your country, checkout tells you before you pay. Shipping is charged at the brand&rsquo;s own rate and shown before you pay. Items from different brands ship separately, so you may get more than one package and more than one shipping charge.</p>
+        <p>Delivery times are estimates, not promises. For orders sent outside the United States, import duties, customs fees and taxes are not included in your price. You pay them to the carrier or customs when the package arrives, and they depend on your country. We cannot predict or reduce them.</p>
+        <p>Sales tax is added where we are required to collect it. Details are on the <a href="/returns">Shipping &amp; returns</a> page.</p>
+        <p>We do not ship to places where the law forbids it, and you may not use the Site if you are on a U.S. government list of restricted parties.</p>
+      </LegalSection>
+
+      <LegalSection id="cancel" title="Cancellations, returns and refunds">
+        <p>You can cancel an order from your order page. If we have not yet bought the item from the brand, it is cancelled and refunded straight away. If we have, we ask the brand to cancel. Details are on the <a href="/returns">Shipping &amp; returns</a> page.</p>
+        <p>You can return unused items within {days} days of delivery for a refund of the item price to your original payment method. You pay the cost of shipping the return. Items must be unused, unworn and in their original condition. We may refuse a return that is not.</p>
+        <p>If something arrives damaged, defective or not what you ordered, contact us and we will make it right.</p>
+        <p>Nothing in these Terms limits any legal right you have as a consumer where you live that cannot be waived.</p>
+      </LegalSection>
+
+      <LegalSection id="preorders" title="Pre-orders and made-to-order items">
+        <p>Some items are pre-orders or are made after you order. They are marked on the product page with the time the brand expects to take. You pay when you order. You can cancel a pre-order any time before it ships and get a full refund. Ship times are the brand&rsquo;s estimate and can slip.</p>
+      </LegalSection>
+
+      <LegalSection id="info" title="Product information">
+        <p>We try to show products accurately, but photos, colors, sizes and descriptions come from the brands and may differ slightly from what you receive. Product categories and search results may be produced with automated tools and can contain errors.</p>
+      </LegalSection>
+
+      <LegalSection id="account" title="Your account">
+        <p>You can order as a guest or sign in with your email. There is no password: we email you a one-time code. Keep your email account secure. You are responsible for what happens under your account, and you must give us accurate details so we can deliver your order.</p>
       </LegalSection>
 
       <LegalSection id="use" title="Acceptable use">
@@ -53,56 +88,47 @@ export default function TermsPage() {
         <LegalList items={[
           "Use the Site in violation of any law or regulation.",
           "Scrape, crawl, copy or harvest the Site or its data at scale, or build a competing database from it, without our written permission.",
-          "Use bots or automated means to inflate clicks, views, searches or other metrics, or to manipulate rankings or reports.",
+          "Use bots or automated means to place orders, inflate views, or manipulate prices, stock or rankings.",
           "Interfere with or disrupt the Site, its servers or networks, or attempt to gain unauthorized access.",
           "Probe, scan or test the vulnerability of the Site, or bypass security or access controls.",
-          "Submit false, misleading or infringing information, including in brand applications or removal requests.",
+          "Buy with a payment method that is not yours, or give false information.",
           "Impersonate any person or brand, or misrepresent your affiliation with one.",
+          "Buy items to resell or export them in breach of the law or the brand's rules.",
         ]} />
       </LegalSection>
 
       <LegalSection id="ip" title="Intellectual property">
-        <p>The Site&rsquo;s design, code, layout, compilation and the Street name and marks belong to Street or its licensors and are protected by law. Product names, images, descriptions, trademarks and logos shown in the catalog belong to their respective brands and owners and are displayed to help you discover and reach those brands. Nothing in these Terms grants you any right in them.</p>
-        <p>You may use the Site for personal, non-commercial purposes. Any feedback you send us may be used by us without restriction or compensation.</p>
-        <p><strong>Copyright complaints.</strong> If you believe content on the Site infringes your copyright, email <a href="mailto:terms@streetdotcom.com">terms@streetdotcom.com</a> with: your contact information; a description of the work; the URL of the material; a statement that you have a good-faith belief the use is unauthorized; and a statement, under penalty of perjury, that your notice is accurate and that you are the owner or authorized to act for the owner. We will review and may remove material promptly, and we may end access for repeat infringers.</p>
+        <p>The Site&rsquo;s design, code, layout and the Street name and marks belong to Street or its licensors. Product names, images, descriptions, trademarks and logos belong to their brands and owners. Nothing in these Terms gives you any right in them.</p>
+        <p>You may use the Site for personal, non-commercial purposes. Feedback you send us may be used by us without restriction or payment.</p>
+        <p><strong>Copyright complaints.</strong> If you believe content on the Site infringes your copyright, email <a href="mailto:terms@streetdotcom.com">terms@streetdotcom.com</a> with: your contact information; a description of the work; the URL of the material; a statement that you have a good-faith belief the use is unauthorized; and a statement, under penalty of perjury, that your notice is accurate and that you are the owner or authorized to act for the owner. We will review it and may remove material promptly, and may end access for repeat infringers.</p>
       </LegalSection>
 
-      <LegalSection id="brands" title="Brands: listings, claims and removal">
-        <p>If you operate or represent a brand listed on Street, you may ask us at any time to correct your information, claim your listing, or remove your catalog, and to stop contacting you. Email <a href="mailto:terms@streetdotcom.com">terms@streetdotcom.com</a> from an address connected to the brand or with other reasonable proof of authority, and we will act on verified requests promptly.</p>
-        <p>By applying to be featured, or by claiming a listing, you confirm that you have authority to act for the brand and that the information you provide is accurate. Any paid placement, promotion or commercial arrangement will be governed by a separate written agreement. Unless such an agreement says otherwise, Street makes no guarantee of traffic, sales, rankings or placement, and appearing in the catalog does not imply any endorsement.</p>
-        <p>Performance reports and metrics we share with brands are estimates based on activity on the Site and are provided as is.</p>
+      <LegalSection id="brands" title="Brands: listings and removal">
+        <p>If you run or represent a brand we list, you can ask us at any time to correct your information, remove your products, or stop contacting you. Email <a href="mailto:terms@streetdotcom.com">terms@streetdotcom.com</a> from an address connected to the brand or with other reasonable proof of authority, and we will act on verified requests promptly.</p>
       </LegalSection>
 
-      <LegalSection id="links" title="Third-party links">
-        <p>The Site links to websites and services we do not own or control, including brand stores. We do not endorse them and are not responsible for their content, security, privacy practices or availability. Outbound links may include tracking parameters that identify Street as the referrer. Your use of third-party sites is at your own risk and subject to their terms.</p>
+      <LegalSection id="disputes" title="Payment disputes">
+        <p>If there is a problem with an order, please contact us first at <a href={`mailto:${email}`}>{email}</a>. We can usually fix it faster than your bank can. If you start a dispute with your bank or card company, we will give them the order records, including your name, address, delivery details and our emails with you.</p>
       </LegalSection>
 
       <LegalSection id="disclaimers" title="Disclaimers">
-        <p>THE SITE AND ALL CONTENT ARE PROVIDED &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo;, WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, ACCURACY AND AVAILABILITY. WE DO NOT WARRANT THAT THE SITE WILL BE UNINTERRUPTED, ERROR-FREE OR SECURE, OR THAT PRODUCT INFORMATION IS ACCURATE, COMPLETE OR CURRENT. WE DO NOT WARRANT ANY PRODUCT OR SERVICE OFFERED BY A BRAND.</p>
+        <p>EXCEPT AS THESE TERMS OR THE LAW REQUIRE, THE SITE IS PROVIDED &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo;, WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. WE DO NOT PROMISE THAT THE SITE WILL BE UNINTERRUPTED OR ERROR-FREE, OR THAT PRODUCT INFORMATION IS COMPLETE OR CURRENT.</p>
       </LegalSection>
 
       <LegalSection id="liability" title="Limitation of liability">
-        <p>TO THE FULLEST EXTENT PERMITTED BY LAW, STREET AND ITS OWNERS, OFFICERS, EMPLOYEES AND SERVICE PROVIDERS WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF PROFITS, REVENUE, DATA OR GOODWILL, ARISING FROM OR RELATED TO YOUR USE OF THE SITE OR ANY PURCHASE FROM A BRAND, EVEN IF ADVISED OF THE POSSIBILITY. OUR TOTAL LIABILITY FOR ANY CLAIM RELATING TO THE SITE WILL NOT EXCEED ONE HUNDRED U.S. DOLLARS (US$100). Some jurisdictions do not allow certain limitations, so some of the above may not apply to you.</p>
-      </LegalSection>
-
-      <LegalSection id="indemnity" title="Indemnification">
-        <p>You agree to defend, indemnify and hold harmless Street and its owners, officers, employees and service providers from claims, damages, liabilities and expenses (including reasonable attorneys&rsquo; fees) arising from your violation of these Terms, your misuse of the Site, or your infringement of any third party&rsquo;s rights.</p>
-      </LegalSection>
-
-      <LegalSection id="termination" title="Suspension and termination">
-        <p>We may suspend or restrict access to the Site, or block automated or abusive traffic, at any time and without notice if we believe you have violated these Terms or if needed to protect the Site. We may also modify or discontinue the Site or any part of it. Sections that by their nature should survive termination (including intellectual property, disclaimers, limitation of liability, indemnification and governing law) will survive.</p>
+        <p>TO THE FULLEST EXTENT PERMITTED BY LAW, STREET AND ITS OWNERS, OFFICERS, EMPLOYEES AND SERVICE PROVIDERS WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR LOST PROFITS, REVENUE, DATA OR GOODWILL, ARISING FROM YOUR USE OF THE SITE OR ANY ORDER. OUR TOTAL LIABILITY FOR ANY CLAIM WILL NOT EXCEED THE AMOUNT YOU PAID FOR THE ORDER THE CLAIM IS ABOUT. This does not limit liability that cannot be limited by law, and some places do not allow some of these limits, so some may not apply to you.</p>
       </LegalSection>
 
       <LegalSection id="law" title="Governing law and disputes">
-        <p>These Terms are governed by the laws of the United States and the State of Delaware, without regard to conflict-of-law rules. Any dispute that cannot be resolved informally will be brought exclusively in the state or federal courts located in Delaware, and you consent to their jurisdiction. Before filing a claim, you agree to contact us and try to resolve the dispute informally for at least 30 days. To the extent permitted by law, claims must be brought on an individual basis and not as part of a class or representative action, and must be filed within one year after the claim arose.</p>
+        <p>These Terms are governed by the laws of the United States and the State of Delaware, without regard to conflict-of-law rules. A dispute that cannot be settled informally will be brought in the state or federal courts located in Delaware, and you consent to their jurisdiction, unless the law where you live gives you the right to go to court at home. Before filing a claim, please contact us and try to settle it informally for at least 30 days.</p>
       </LegalSection>
 
       <LegalSection id="changes" title="Changes to these terms">
-        <p>We may update these Terms from time to time. The &ldquo;Last updated&rdquo; date at the top shows the latest revision. Continued use of the Site after changes take effect means you accept the updated Terms. If any provision is found unenforceable, the rest remain in effect. These Terms and the Privacy Policy are the entire agreement between you and Street regarding the Site.</p>
+        <p>We may update these Terms. The &ldquo;Last updated&rdquo; date at the top shows the latest version. Orders you have already placed stay under the Terms in force when you placed them. If any part is found unenforceable, the rest stays in effect. These Terms, the Privacy Policy and the Shipping &amp; returns page are the whole agreement between you and Street about the Site.</p>
       </LegalSection>
 
       <LegalSection id="contact" title="Contact">
-        <p>Questions about these Terms, copyright notices or brand requests: <a href="mailto:terms@streetdotcom.com">terms@streetdotcom.com</a>. Privacy questions: <a href="mailto:privacy@streetdotcom.com">privacy@streetdotcom.com</a>.</p>
+        <p>Orders and anything else: <a href={`mailto:${email}`}>{email}</a>. Copyright notices and brand requests: <a href="mailto:terms@streetdotcom.com">terms@streetdotcom.com</a>. Privacy: <a href="mailto:privacy@streetdotcom.com">privacy@streetdotcom.com</a>.</p>
       </LegalSection>
     </LegalPage>
   );

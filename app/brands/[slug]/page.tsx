@@ -11,9 +11,10 @@ import styles from "./brand.module.css";
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const brand = (await getBrandDirectory()).find((entry) => entry.slug === slug);
-  if (!brand) return {};
+  // Unknown brand: stop here so the response is a real 404 (the page body also calls notFound, but by then the 200 header may already be sent).
+  if (!brand) notFound();
   const title = brand.name;
-  const description = `Shop ${brand.name} on Street — ${brand.productCount ? `${brand.productCount} pieces ` : ""}independent streetwear, bought straight from the brand.`;
+  const description = `Shop ${brand.name} on Street: ${brand.productCount ? `${brand.productCount} pieces of ` : ""}independent streetwear, shipped worldwide.`;
   return {
     title,
     description,

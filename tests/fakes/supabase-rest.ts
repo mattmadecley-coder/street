@@ -64,6 +64,19 @@ const DEFAULTS: Record<string, () => Row> = {
   email_segments: () => ({ id: randomUUID(), description: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
   email_templates: () => ({ id: randomUUID(), subject: "", preheader: "", design: {}, blocks: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString(), archived_at: null }),
 };
+// Orders, shopper accounts and their sign-in codes (the dropship checkout).
+Object.assign(DEFAULTS, {
+  orders: () => ({ id: randomUUID(), status: "pending", fulfillment_status: "awaiting_payment", paid_at: null, cancelled_at: null, customer_id: null, stripe_payment_intent_id: null, stripe_livemode: false, is_test: true, created_at: new Date().toISOString() }),
+  order_items: () => ({ id: randomUUID() }),
+  brand_orders: () => ({ id: randomUUID(), status: "awaiting_payment" }),
+  order_events: () => ({ id: randomUUID(), created_at: new Date().toISOString() }),
+  order_refunds: () => ({ id: randomUUID(), created_at: new Date().toISOString() }),
+  order_requests: () => ({ id: randomUUID(), status: "open", created_at: new Date().toISOString() }),
+  stripe_events: () => ({ processed_at: new Date().toISOString() }),
+  customers: () => ({ id: randomUUID(), name: null, last_sign_in_at: null, created_at: new Date().toISOString() }),
+  customer_login_codes: () => ({ id: randomUUID(), attempts: 0, used_at: null, created_at: new Date().toISOString() }),
+  customer_sessions: () => ({ id: randomUUID(), created_at: new Date().toISOString() }),
+});
 const UNIQUE: Record<string, string[]> = { admin_users: ["email"], admin_state: ["key"], admin_login_attempts: ["ip"], email_segments: ["name"], email_contacts: ["email"], admin_api_tokens: ["token_hash"] };
 
 function parse(path: string) {

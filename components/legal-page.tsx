@@ -1,8 +1,8 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import type { ReactNode } from "react";
 import { Header, Footer } from "@/components/storefront";
 
-export const LEGAL_UPDATED = "October 9, 2026";
+export const LEGAL_UPDATED = "December 12, 2026";
 
 export type LegalTocItem = { id: string; title: string };
 

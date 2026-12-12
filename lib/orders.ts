@@ -56,7 +56,8 @@ const text = (value: unknown, max: number) => (typeof value === "string" ? value
 export function cleanShipTo(raw: unknown): ShipTo | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const country = text(r.country, 2).toUpperCase();
+  // Two-letter country codes only: cutting a longer code down to two letters could pick the wrong country.
+  const country = text(r.country, 3).toUpperCase();
   const shipTo: ShipTo = {
     name: text(r.name, 120),
     phone: text(r.phone, 40),

@@ -30,7 +30,7 @@ export async function Header() {
       <div className="header-actions">
         <div className="mobile-cart-link"><CartNavLink /></div>
         <SearchToggle />
-        <div className="desktop-cart-link"><SavedNavLink /><CartNavLink /></div>
+        <div className="desktop-cart-link"><SavedNavLink /><Link href="/account">Account</Link><CartNavLink /></div>
         <MobileNavigation categorySummary={categorySummary} />
       </div>
     </header>
@@ -43,7 +43,7 @@ export function Footer() {
       <div className="footer-columns">
         <div>
           <Link href="/" className="footer-wordmark">STREET</Link>
-          <p className="footer-note">Discover independent streetwear in one place, then buy directly from the brands behind it.</p>
+          <p className="footer-note">Independent streetwear, all in one place. Worldwide shipping and easy returns.</p>
         </div>
         <div>
           <p className="footer-heading">Explore</p>
@@ -52,15 +52,19 @@ export function Footer() {
           <Link href="/brands">Brands</Link>
           <Link href="/saved">Saved</Link>
           <Link href="/cart">Cart</Link>
+          <Link href="/account">Sign in</Link>
         </div>
         <div>
-          <p className="footer-heading">For brands</p>
-          <p className="footer-note">Reach more streetwear shoppers, grow awareness, and send qualified traffic to your store.</p>
-          <Link href="/brands/apply" className="footer-apply">Grow your brand with Street →</Link>
-          <div className="footer-inline-links"><Link href="/returns">Shipping &amp; returns</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><a href="mailto:hello@streetdotcom.com">Contact</a></div>
+          <p className="footer-heading">Help</p>
+          <Link href="/help">Help &amp; FAQ</Link>
+          <Link href="/returns">Shipping &amp; returns</Link>
+          <Link href="/size-guide">Size guide</Link>
+          <Link href="/contact">Contact</Link>
+          <Link href="/about">About</Link>
+          <div className="footer-inline-links"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/brands/apply">For brands</Link></div>
         </div>
       </div>
-      <div className="footer-bottom">© {new Date().getFullYear()} Street. Street is independent and is not affiliated with the brands listed.</div>
+      <div className="footer-bottom">© {new Date().getFullYear()} Street. Street is an independent store. Brand names belong to their owners and are used only to describe the products we sell.</div>
     </footer>
   );
 }
