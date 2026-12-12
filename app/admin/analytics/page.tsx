@@ -20,7 +20,7 @@ import { InfoTip } from "@/components/admin/info-tip";
 import { requireUser } from "@/lib/admin-guard";
 import { fillTrendFromSnapshots, loadDailySnapshots, type DailySnapshot } from "@/lib/analytics-daily";
 import { RetentionChart } from "@/components/admin/retention-chart";
-import { retentionSummary, topCounts, unique, metadataNumber, sessionsWith, productPerformance, brandPerformance, filterDemand, searchOpportunities } from "@/lib/analytics-tab-calcs";
+import { retentionSummary, topCounts, unique, metadataNumber, sessionsWith, productPerformance, brandPerformance, filterDemand, searchOpportunities, bagCheckoutPeople } from "@/lib/analytics-tab-calcs";
 
 export const dynamic = "force-dynamic";
 
@@ -278,7 +278,9 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
   const funnel = needsOverview ? (() => {
     const sqlFunnel = audienceLoad ? audienceLoad.funnel : null;
 const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFunnel.productViewers : sqlFunnel.bagAdders) : unique(events.filter((event) => event.event_type === type).map((event) => event.anonymous_user_id));
-    const peopleOut = (sources: string[]) => sqlFunnel ? (sources.includes("cart") ? sqlFunnel.bagCheckout : sources.includes("brand_page") ? sqlFunnel.brandVisit : sqlFunnel.buyNow) : unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
+    // The bag's per-brand "Checkout on <brand>" links go straight to the brand and log a cart_checkout_click event (no outbound_clicks row);
+    // only the per-line "Buy this item" links write source "cart" outbound rows. "Checked out from StreetBag" counts both kinds of person.
+    const peopleOut = (sources: string[]) => sqlFunnel ? (sources.includes("cart") ? sqlFunnel.bagCheckout : sources.includes("brand_page") ? sqlFunnel.brandVisit : sqlFunnel.buyNow) : sources.includes("cart") ? bagCheckoutPeople(outboundClicks, events) : unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
     const otherOutbound = sqlFunnel ? sqlFunnel.otherOutbound : unique(outboundClicks.filter((click) => !["product_page", "product_mobile_bar", "cart", "brand_page"].includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
     return [
       { label: "Visited Street", people: visitors, note: "Likely-human visitors" },
