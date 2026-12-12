@@ -30,6 +30,8 @@ export type OrderRow = {
   access_token: string | null;
   customer_id: string | null;
   is_test: boolean;
+  internal_note?: string | null;
+  stripe_fee_cents?: number | null;
 };
 
 export const dollars = (cents: number) => Number((cents / 100).toFixed(2));
@@ -189,7 +191,7 @@ export async function attachPaymentIntent(orderId: string, paymentIntentId: stri
   await supabaseRest(`orders?id=eq.${orderId}`, { method: "PATCH", body: { stripe_payment_intent_id: paymentIntentId }, prefer: "return=minimal", noStore: true });
 }
 
-const ORDER_COLUMNS = "id,external_id,order_number,email,ship_to,status,fulfillment_status,placed_at,paid_at,subtotal_cents,shipping_cents,tax_cents,total_cents,customer_note,stripe_payment_intent_id,stripe_livemode,access_token,customer_id,is_test";
+const ORDER_COLUMNS = "id,external_id,order_number,email,ship_to,status,fulfillment_status,placed_at,paid_at,subtotal_cents,shipping_cents,tax_cents,total_cents,customer_note,stripe_payment_intent_id,stripe_livemode,access_token,customer_id,is_test,internal_note,stripe_fee_cents";
 
 export async function getOrderById(id: string): Promise<OrderRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -212,7 +214,7 @@ export async function getOrderByPaymentIntent(paymentIntentId: string): Promise<
 export type OrderItemRow = {
   id: string; product_id: string | null; product_slug: string | null; title: string; brand_slug: string | null; variant_label: string | null; quantity: number;
   unit_price: string | number; street_price_cents: number | null; brand_price_cents: number | null; image_url: string | null; source_url: string | null;
-  fulfillment_type: string | null; ship_note: string | null; customer_note: string | null; variant_external_id: string | null;
+  fulfillment_type: string | null; ship_note: string | null; customer_note: string | null; variant_external_id: string | null; order_id?: string;
 };
 export type BrandOrderRow = {
   id: string; order_id: string; brand_slug: string; status: string; brand_subtotal_cents: number; brand_shipping_cents: number; shipping_option_name: string | null;

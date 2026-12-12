@@ -45,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Operations",
     items: [
+      { href: "/admin/orders", label: "Orders", icon: "send", permission: "orders.view" },
       { href: "/admin/activity", label: "Activity", icon: "clock", permission: "audit.view" },
     ],
   },
