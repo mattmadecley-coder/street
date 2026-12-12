@@ -105,6 +105,9 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
  */
 export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup; funnel: OverviewFunnel; discovery?: DiscoveryRollup; commerce?: CommerceRollup; catalog?: CatalogRollup; health?: HealthRollup };
 
+/** Placeholder for the panels Tracking health does not show (retention, returning visitors). */
+const EMPTY_AUDIENCE_SUMMARY = { total: 0, returning: 0, day1: 0, day7: 0, day30: 0, cohorts: [], rangeNew: 0, rangeReturning: 0, points: [] };
+
 const audienceCache = new Map<string, { at: number; value: AudienceLoad | null }>();
 
 export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now(), wants: { discovery?: boolean; commerce?: boolean; catalog?: boolean; health?: boolean } = {}): Promise<AudienceLoad | null> {
@@ -127,7 +130,9 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
   const includesToday = range.endDateInput >= today && range.startDateInput <= today;
   const rangeTo = range.endDateInput > today ? today : range.endDateInput;
   const histFloor = ymdToInputValue(addDaysToYmd(todayYmd, -90));
-  const histFrom = range.startDateInput < histFloor ? range.startDateInput : histFloor;
+  // Tracking health alone needs only the range and its own roll-up, not the 90-day retention history or the audience/funnel panels.
+  const lean = wantHealth && !wantDiscovery && !wantCommerce && !wantCatalog;
+  const histFrom = lean || range.startDateInput < histFloor ? range.startDateInput : histFloor;
 
   try {
     const earliestMs = await getEarliestEventMs();
@@ -152,17 +157,17 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
         body: { p_tz: tz, p_from: range.startDateInput, p_to: lastStored < range.startDateInput ? range.startDateInput : lastStored, p_extra: extra, p_extra_dim: extraDim },
         noStore: true,
       }),
-      supabaseRest<AudienceSummary>("rpc/analytics_audience_summary", {
+      lean ? Promise.resolve(EMPTY_AUDIENCE_SUMMARY as AudienceSummary) : supabaseRest<AudienceSummary>("rpc/analytics_audience_summary", {
         method: "POST",
         body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_hist_from: histFrom, p_extra: extra },
         noStore: true,
       }),
-      supabaseRest<AudienceMix>("rpc/analytics_audience_mix", {
+      lean ? Promise.resolve({ sources: [], devices: [] } as unknown as AudienceMix) : supabaseRest<AudienceMix>("rpc/analytics_audience_mix", {
         method: "POST",
         body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
         noStore: true,
       }),
-      supabaseRest<Record<string, unknown>>("rpc/analytics_overview_funnel", {
+      lean ? Promise.resolve({} as Record<string, unknown>) : supabaseRest<Record<string, unknown>>("rpc/analytics_overview_funnel", {
         method: "POST",
         body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
         noStore: true,
