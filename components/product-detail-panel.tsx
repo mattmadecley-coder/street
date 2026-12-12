@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import type { ProductVariantSummary } from "@/lib/catalog";
 import type { FulfillmentInfo } from "@/lib/fulfillment";
@@ -14,6 +15,7 @@ export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: 
   const price = selectedVariant?.price ?? product.price;
   const available = product.stockStatus === "in_stock" && selectedVariant?.available !== false;
   const saved = isSaved(product.slug);
+  const [copied, setCopied] = useState(false);
 
   function toggleSaved() {
     toggle({
@@ -30,8 +32,17 @@ export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: 
 
   async function share() {
     const url = window.location.href;
-    if (navigator.share) await navigator.share({ title: `${product.title} — ${product.brandName}`, url });
-    else await navigator.clipboard?.writeText(url);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${product.title} - ${product.brandName}`, url });
+        return;
+      }
+      await navigator.clipboard?.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // The shopper closed the share sheet, or the browser refused to copy: nothing to say.
+    }
   }
 
   return <aside className="product-info">
@@ -41,14 +52,14 @@ export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: 
     <div className="product-status-row"><span className={`status${available ? "" : " product-status-sold"}`}>{available ? "In stock" : "Sold out"}{product.isPreorder ? " · Pre-order" : ""}</span>{recentlyAdded ? <span className="status product-status-new">Just added</span> : null}</div>
     <DeliveryInfo info={product.fulfillment} available={available} />
     <VariantPicker variants={product.variants} colors={product.colors} sizes={product.sizes} />
-    <ProductPurchaseActions product={product} />
-    <div className="product-utility-actions"><button type="button" onClick={toggleSaved}>{saved ? "Saved ✓" : "Save item"}</button><button type="button" onClick={() => void share()}>Share</button></div>
+    <ProductPurchaseActions product={product} optionLabel={product.sizes.length ? "size" : "option"} />
+    <div className="product-utility-actions"><button type="button" onClick={toggleSaved}>{saved ? "Saved ✓" : "Save item"}</button><button type="button" onClick={() => void share()}>{copied ? "Link copied" : "Share"}</button></div>
     <div className="product-accordions">
-      <details open><summary>Description</summary><p>{product.description || "No description yet."}</p></details>
+      <details open><summary>Description</summary><p style={{ whiteSpace: "pre-line" }}>{product.description || "No description yet."}</p></details>
       <details><summary>Details</summary><p>{[product.streetCategory ?? product.category, product.colors.length ? `Colors: ${product.colors.join(", ")}` : null, product.sizes.length ? `Sizes: ${product.sizes.join(", ")}` : null].filter(Boolean).join(" · ") || "No extra details."}</p></details>
       <details><summary>Shipping & returns</summary><p>Shipping is worked out at checkout from your address. Each brand ships its own items, so a mixed cart can arrive in more than one package. You can return unused items within {returnDays} days for a refund; you cover the return shipping. <Link href="/returns">Full policy</Link></p></details>
     </div>
-    {available ? <div className="mobile-purchase-bar"><div><span>{selectedVariant?.label || product.brandName}</span><strong>${price.toFixed(2)}</strong></div><button type="button" onClick={() => window.dispatchEvent(new CustomEvent(BUY_NOW_EVENT))} aria-label={`Buy ${product.title} now`}>{product.isPreorder ? "Pre-order" : "Buy now"}</button></div> : null}
+    {available ? <div className="mobile-purchase-bar"><div><span>{selectedVariant?.label || product.brandName}</span><strong>${price.toFixed(2)}</strong></div><button type="button" onClick={() => window.dispatchEvent(new CustomEvent(BUY_NOW_EVENT))} aria-label={`Buy ${product.title} now`}>{selectedVariant || product.variantCount <= 1 ? (product.isPreorder ? "Pre-order" : "Buy now") : `Select ${product.sizes.length ? "size" : "option"}`}</button></div> : null}
   </aside>;
 }
 

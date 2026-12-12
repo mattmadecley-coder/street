@@ -23,7 +23,7 @@ type PurchaseProduct = {
 /** Event the phone's bottom bar sends so it can share this component's Buy now without a second copy of its state. */
 export const BUY_NOW_EVENT = "street:buy-now";
 
-export function ProductPurchaseActions({ product }: { product: PurchaseProduct }) {
+export function ProductPurchaseActions({ product, optionLabel = "size" }: { product: PurchaseProduct; optionLabel?: string }) {
   const { items, addItem } = useCart();
   const router = useRouter();
   const { selectedVariant } = useProductVariantFocus();
@@ -34,6 +34,7 @@ export function ProductPurchaseActions({ product }: { product: PurchaseProduct }
   const sizeLess = product.variantCount === 0;
   const selectedUnavailable = Boolean(selectedVariant && !selectedVariant.available);
   const soldOut = product.stockStatus === "sold_out" || selectedUnavailable;
+  const needsPick = requiresVariant && !selectedVariant;
 
   function buildItem(reason: "add" | "buy"): Omit<CartItem, "key" | "quantity"> | null {
     if (requiresVariant && !selectedVariant) {
@@ -98,7 +99,7 @@ export function ProductPurchaseActions({ product }: { product: PurchaseProduct }
       </label>
     ) : null}
     <div className="purchase-actions">
-      <button type="button" className="cta" data-mascot-target="shop-button" onClick={buyNow} aria-label={`Buy ${product.title} now`}><span>{product.isPreorder ? "Pre-order now" : "Buy now"}</span></button>
+      <button type="button" className="cta" data-mascot-target="shop-button" onClick={buyNow} aria-label={`Buy ${product.title} now`}><span>{needsPick ? `Select ${optionLabel}` : product.isPreorder ? "Pre-order now" : "Buy now"}</span></button>
       <button type="button" className="cta cta-secondary" onClick={addToCart}><span>{added ? "Added to cart" : "Add to cart"}</span><span>{added ? "✓" : "+"}</span></button>
     </div>
     {added ? <div className="cart-toast" role="status" aria-live="polite"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span><a href="/cart">View cart</a></div> : null}

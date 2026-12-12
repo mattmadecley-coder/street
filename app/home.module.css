@@ -4,7 +4,7 @@
 .brandSpotlight:hover,.brandSpotlight:focus-visible { transform: translateY(-2px); background: #fff; }
 .brandSpotlightLabel { display: block; width: 100%; font-size: 7px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; line-height: 1.2; }
 .brandSpotlightLogo { display: block; width: 118px; height: 30px; object-fit: contain; object-position: center; }
-@media (max-width: 840px) { .heroVideo { min-height: 77svh; } .brandSpotlight { left: 10px; right: 10px; bottom: 10px; width: auto; min-height: 60px; padding: 8px 12px; flex-direction: row; justify-content: space-between; gap: 12px; } .brandSpotlightLabel { width: auto; max-width: 120px; text-align: left; font-size: 8px; } .brandSpotlightLogo { width: 132px; height: 34px; } }
+@media (max-width: 840px) { .heroVideo { min-height: 77svh; } .brandSpotlight { left: 10px; right: 10px; bottom: 10px; width: auto; min-height: 60px; padding: 8px 12px; flex-direction: row; justify-content: space-between; gap: 12px; } .brandSpotlightLabel { width: auto; max-width: 120px; text-align: left; font-size: 12px; } .brandSpotlightLogo { width: 132px; height: 34px; } }
 
 .featuredBrandTitle { display: inline-block; }
 .featuredBrandTitle h2 { transition: opacity .16s ease; }
@@ -15,9 +15,9 @@
 .featuredRailItem { flex: 0 0 clamp(176px, 18vw, 250px); min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; }
 .viewBrandCard { flex: 0 0 clamp(190px, 19vw, 265px); min-height: 330px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 14px; padding: 26px; border: 1px solid #101010; background: #101010; color: #f4f3ee; text-align: left; scroll-snap-align: start; scroll-snap-stop: always; transition: transform .18s ease, background .18s ease; }
 .viewBrandCard:hover,.viewBrandCard:focus-visible { transform: translateY(-3px); background: #202020; }
-.viewBrandCard span { max-width: 170px; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .62; }
+.viewBrandCard span { max-width: 170px; font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .62; }
 .viewBrandCard strong { max-width: 100%; font-size: clamp(30px, 3vw, 46px); line-height: .92; letter-spacing: -.075em; overflow-wrap: anywhere; }
-.viewBrandCard em { margin-top: 4px; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-decoration: underline; text-underline-offset: 5px; }
+.viewBrandCard em { margin-top: 4px; font-style: normal; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-decoration: underline; text-underline-offset: 5px; }
 
 .brandMarqueeViewport { width: 100%; margin-top: 22px; overflow: hidden; }
 .brandMarqueeTrack { display: flex; align-items: center; width: max-content; animation: brand-marquee var(--brand-marquee-duration, 42s) linear infinite; will-change: transform; }
@@ -50,7 +50,7 @@
 .categoryTileFallback { position: absolute; inset: 0; background: rgba(16,16,16,.06); }
 .categoryTileLabel { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 14px; color: #fff; background: linear-gradient(to top, rgba(16,16,16,.82), rgba(16,16,16,0)); }
 .categoryTileLabel strong { font-size: 15px; letter-spacing: -.03em; }
-.categoryTileLabel em { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .82; }
+.categoryTileLabel em { font-style: normal; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .82; }
 @media (max-width: 840px) { .categoryGrid { grid-template-columns: repeat(2, 1fr); } .categoryTileLabel{padding:10px}.categoryTileLabel strong{font-size:14px} }
 
 @media (prefers-reduced-motion: reduce) {

@@ -8,6 +8,7 @@ import { SavedNavLink } from "@/components/saved-nav-link";
 import { MobileNavigation } from "@/components/mobile-navigation";
 import { getActiveCategorySummary } from "@/lib/catalog-store";
 import { isProductRecentlyAdded } from "@/lib/recent-products";
+import { cleanTitle } from "@/lib/product-text";
 
 const RECENT_PRODUCT_MS = 24 * 60 * 60_000;
 export function isRecentlyAdded(createdAt?: string): boolean {
@@ -101,12 +102,12 @@ export async function ProductCard({ product, searchQuery, priority = false, posi
       data-position={position}
     >
       <div className="card-image">
-        <ProductCardMedia primaryImage={product.primaryImage} secondImage={secondImage} title={product.title} priority={priority} />
+        <ProductCardMedia primaryImage={product.primaryImage} secondImage={secondImage} title={cleanTitle(product.title, product.brandName)} priority={priority} />
         {recentlyAdded ? <span className="badge badge-recent">Just added</span> : null}
         {product.stockStatus === "sold_out" ? <span className="badge badge-stock" style={{ top: recentlyAdded ? 42 : 8 }}>Sold out</span> : null}
-        {product.variantCount > 1 ? <span className="badge badge-variants">{product.variantCount} options</span> : null}
+        {product.variantCount > 1 ? <span className="badge badge-variants">{product.sizes && product.sizes.length > 1 ? `${product.sizes.length} sizes` : `${product.variantCount} options`}</span> : null}
       </div>
-      <p className="brand">{product.brandName}</p><p className="name">{product.title}</p>
+      <p className="brand">{product.brandName}</p><p className="name">{cleanTitle(product.title, product.brandName)}</p>
       <div className="price-row">
         <p className="price">${product.price.toFixed(2)}</p>
         {product.compareAtPrice && product.compareAtPrice > product.price ? <p className="compare-price">${product.compareAtPrice.toFixed(2)}</p> : null}

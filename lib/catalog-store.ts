@@ -6,6 +6,7 @@ import { fetchBrandMetadata, type BrandMetadata } from "@/lib/brand-metadata";
 import { classifyProductSecondPass, classifyProductWithAI, type ProductClassification } from "@/lib/ai-product-classifier";
 import { importBrandCatalog, type ImportedProduct } from "@/lib/source-import";
 import { isJunkProduct } from "@/lib/junk-products";
+import { isKeptOutOfStore } from "@/lib/store-rules";
 import { inspectStorefront, type StorefrontHealth } from "@/lib/storefront-health";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } from "@/lib/supabase-rest";
 import { cache } from "react";
@@ -216,7 +217,7 @@ export async function getActiveCategorySummary(): Promise<CategorySummary[]> {
     );
     const byGroup = new Map<string, Set<string>>();
     for (const row of rows) {
-      if (!row.group_name || !row.category_name || Number(row.product_count ?? 0) <= 0) continue;
+      if (!row.group_name || !row.category_name || Number(row.product_count ?? 0) <= 0 || isKeptOutOfStore(row.category_name)) continue;
       if (!byGroup.has(row.group_name)) byGroup.set(row.group_name, new Set());
       byGroup.get(row.group_name)!.add(row.category_name);
     }

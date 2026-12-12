@@ -1,6 +1,7 @@
 import { supabaseRest } from "@/lib/supabase-rest";
 import { getCommerceSettings, type CommerceSettings } from "@/lib/commerce-settings";
 import { getShippingQuote } from "@/lib/shipping-quote";
+import { isKeptOutOfStore } from "@/lib/store-rules";
 import {
   fallbackShipping, finishQuote, normalizeCountry, planCart, MAX_LINE_QUANTITY,
   type CartLineInput, type Destination, type ProductRecord, type Quote, type QuoteGroup, type ShippingChoice,
@@ -11,7 +12,7 @@ export const MAX_CART_LINES = 40;
 
 type ProductRow = {
   id: string; handle: string; title: string; description: string | null; tags: string[] | null; source_url: string; primary_image_url: string | null;
-  price: string | number; street_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_active: boolean; is_hidden: boolean; deleted_at: string | null;
+  price: string | number; street_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_active: boolean; is_hidden: boolean; deleted_at: string | null; street_category?: string | null;
   fulfillment_type: string | null; ship_days_min: number | null; ship_days_max: number | null; ship_note: string | null; ship_manual_override: boolean | null;
   brands: {
     slug: string; name: string; store_url: string; is_active: boolean; deleted_at: string | null; resale_enabled: boolean | null; ship_countries: string[] | null;
@@ -21,7 +22,7 @@ type ProductRow = {
 };
 
 const SELECT = [
-  "id,handle,title,description,tags,source_url,primary_image_url,price,street_price,stock_status,is_active,is_hidden,deleted_at",
+  "id,handle,title,description,tags,source_url,primary_image_url,price,street_price,stock_status,is_active,is_hidden,deleted_at,street_category",
   "fulfillment_type,ship_days_min,ship_days_max,ship_note,ship_manual_override",
   "brands!inner(slug,name,store_url,is_active,deleted_at,resale_enabled,ship_countries,ship_flat_rate_cents,ship_flat_rate_name,ship_days_min,ship_days_max)",
   "product_variants(external_id,title,price,street_price,street_compare_at_price,available,image_url)",
@@ -43,7 +44,7 @@ export function toProductRecord(row: ProductRow): ProductRecord {
     streetPrice: num(row.street_price),
     stockStatus: row.stock_status,
     active: row.is_active,
-    hidden: row.is_hidden,
+    hidden: row.is_hidden || isKeptOutOfStore(row.street_category),
     deleted: Boolean(row.deleted_at) || Boolean(row.brands.deleted_at),
     stored: {
       type: row.fulfillment_type && FULFILLMENT_TYPES.has(row.fulfillment_type) ? (row.fulfillment_type as ProductRecord["stored"]["type"]) : null,

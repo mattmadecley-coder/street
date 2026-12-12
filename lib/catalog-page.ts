@@ -1,4 +1,5 @@
 import { streetPrices } from "@/lib/pricing";
+import { keptOutFilter } from "@/lib/store-rules";
 import { extractFulfillment } from "@/lib/fulfillment";
 import type { StreetProduct } from "@/lib/catalog";
 import {
@@ -201,6 +202,11 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   params.set("select", select);
   params.set("is_active", "eq.true");
   params.set("is_hidden", "eq.false");
+  // Items with no photo or no price are not sold: a shopper cannot judge them and the price would be wrong.
+  params.append("primary_image_url", "not.is.null");
+  params.append("primary_image_url", "neq.");
+  params.set("street_price", "gt.0");
+  params.set("or", keptOutFilter());
   params.set("order", sort === "price-low" ? "street_price.asc,id.asc" : sort === "price-high" ? "street_price.desc,id.desc" : "updated_at.desc,id.desc");
 
   if (filters.brand) params.set("brands.slug", `eq.${filters.brand}`);
@@ -222,6 +228,10 @@ function selectedProductsPath(ids: string[]) {
   params.set("select", LISTING_SELECT);
   params.set("is_active", "eq.true");
   params.set("is_hidden", "eq.false");
+  params.append("primary_image_url", "not.is.null");
+  params.append("primary_image_url", "neq.");
+  params.set("street_price", "gt.0");
+  params.set("or", keptOutFilter());
   params.set("id", `in.(${ids.join(",")})`);
   return `products?${params.toString()}`;
 }

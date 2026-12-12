@@ -10,6 +10,8 @@ import { ProductSearchBackLink } from "./search-back-link";
 import { getProduct, type StreetProduct } from "@/lib/catalog";
 import { getRelatedProducts } from "@/lib/product-recommendations";
 import { getCommerceSettings } from "@/lib/commerce-settings";
+import { cleanDescription, cleanTitle } from "@/lib/product-text";
+import { isKeptOutOfStore } from "@/lib/store-rules";
 import "./product-page.css";
 
 export const revalidate = 3600;
@@ -27,8 +29,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const { product } = await getProduct(slug);
   if (!product) return {};
-  const title = `${product.title} — ${product.brandName}`;
-  const description = product.description || `${product.title} by ${product.brandName}, available now on Street.`;
+  const title = `${cleanTitle(product.title, product.brandName)} — ${product.brandName}`;
+  const description = cleanDescription(product.description).replace(/\s+/g, " ").slice(0, 200) || `${cleanTitle(product.title, product.brandName)} by ${product.brandName}. Shipped worldwide, easy returns.`;
   return { title, description, alternates: { canonical: `/products/${product.slug}` }, openGraph: { title, description, type: "website", images: product.primaryImage ? [{ url: product.primaryImage }] : undefined }, twitter: { card: "summary_large_image", title, description, images: product.primaryImage ? [product.primaryImage] : undefined } };
 }
 
@@ -40,8 +42,10 @@ async function RelatedProducts({ product }: { product: StreetProduct }) {
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { product, source } = await getProduct(slug);
-  if (!product) notFound();
+  const { product: listed, source } = await getProduct(slug);
+  if (!listed || isKeptOutOfStore(listed.streetCategory ?? listed.category)) notFound();
+  // What the shopper sees is tidied (repeated brand names, shouting, HTML leftovers); the stored text is not touched.
+  const product = { ...listed, title: cleanTitle(listed.title, listed.brandName) || listed.title, description: cleanDescription(listed.description) };
 
   void source;
   const { returnDays } = await getCommerceSettings({ cached: true });
