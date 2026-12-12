@@ -12,20 +12,24 @@
  * Third-party origins, from an inventory of the source and the live site:
  *  - static.cloudflareinsights.com (script) and cloudflareinsights.com
  *    (connect): Cloudflare Web Analytics, injected by Cloudflare at the edge.
+ *  - js.stripe.com (script, frame), api.stripe.com and m.stripe.network
+ *    (connect), hooks.stripe.com (frame): Stripe card form on /checkout.
  *  - Images may come from any https host (brand storefronts, imgproxy), which
  *    matches next.config remotePatterns.
  */
 
+import { isStagingSite } from "./site-env";
+
 export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
   "default-src 'self'",
   // 'unsafe-inline' is required by Next.js inline hydration scripts (see above).
-  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
+  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://js.stripe.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://cloudflareinsights.com",
+  "connect-src 'self' https://cloudflareinsights.com https://api.stripe.com https://m.stripe.network",
   // The admin previews email HTML in same-origin srcdoc iframes.
-  "frame-src 'self' about:",
+  "frame-src 'self' about: https://js.stripe.com https://hooks.stripe.com https://m.stripe.network",
   "media-src 'self' https:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -36,13 +40,15 @@ export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
 /**
  * Permissions-Policy turns off powerful features the site never uses. It does
  * NOT list clipboard-write or web-share: product pages and Fit Wars use
- * navigator.share and navigator.clipboard.
+ * navigator.share and navigator.clipboard. Payment is allowed for the site and
+ * for Stripe's card form, which is what shows Apple Pay and Google Pay on
+ * /checkout; with payment=() those buttons never appear.
  */
 export const PERMISSIONS_POLICY = [
   "camera=()",
   "microphone=()",
   "geolocation=()",
-  "payment=()",
+  `payment=(self "https://js.stripe.com" "https://m.stripe.network" "https://hooks.stripe.com")`,
   "usb=()",
   "bluetooth=()",
   "serial=()",
@@ -50,7 +56,11 @@ export const PERMISSIONS_POLICY = [
 
 export type HeaderEntry = { key: string; value: string };
 
+/** The staging copy must never show up in search results or caches. */
+export const STAGING_ROBOTS_VALUE = "noindex, nofollow, noarchive, nosnippet";
+
 export const SECURITY_HEADERS: HeaderEntry[] = [
+  ...(isStagingSite() ? [{ key: "X-Robots-Tag", value: STAGING_ROBOTS_VALUE }] : []),
   // 180 days, no includeSubDomains and no preload: easy to back out of.
   { key: "Strict-Transport-Security", value: "max-age=15552000" },
   { key: "X-Content-Type-Options", value: "nosniff" },

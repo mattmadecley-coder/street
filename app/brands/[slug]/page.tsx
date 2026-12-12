@@ -6,9 +6,10 @@ import { CatalogImage } from "@/components/catalog-image";
 import { CATALOG_PAGE_SIZE, getCatalogPage } from "@/lib/catalog-page";
 import { getBrandDirectory } from "@/lib/catalog-store";
 
+// Brand pages are built on the first visit and then cached, like product pages. An unknown
+// brand address then answers with a real 404 instead of a 200 "not found" screen.
 export async function generateStaticParams() {
-  const brands = await getBrandDirectory();
-  return brands.map((brand) => ({ slug: brand.slug }));
+  return [];
 }
 import styles from "./brand.module.css";
 

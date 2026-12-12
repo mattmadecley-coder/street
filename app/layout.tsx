@@ -12,9 +12,12 @@ import { SavedProvider } from "@/components/saved-context";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { CatalogAnalytics } from "@/components/catalog-analytics";
 import { EmailPopupLoader } from "@/components/email-popup-loader";
+import { isStagingSite } from "@/lib/site-env";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-const googleAnalyticsId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "G-E621RKXPX3";
+// Staging never reports to the real analytics property (set a separate staging id to test the tags).
+const onStaging = isStagingSite();
+const googleAnalyticsId = onStaging ? process.env.NEXT_PUBLIC_GA_STAGING_ID : (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "G-E621RKXPX3");
 // Cloudflare Web Analytics token from dashboard > Analytics & Logs > Web Analytics > Add a site.
 // It's meant to be public (it ships in every page's HTML), so no fallback secret to worry about here.
 const cloudflareBeaconToken = process.env.NEXT_PUBLIC_CF_BEACON_TOKEN;
@@ -65,6 +68,7 @@ export const metadata: Metadata = {
   // Routes below override this with their own path; this default covers
   // the homepage and any route that doesn't set its own canonical.
   alternates: { canonical: "/" },
+  ...(onStaging ? { robots: { index: false, follow: false, nocache: true } } : {}),
   openGraph: {
     type: "website",
     siteName: "Street",
@@ -95,8 +99,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </SavedProvider>
         </CartProvider>
       </body>
-      <GoogleAnalytics gaId={googleAnalyticsId} />
-      {cloudflareBeaconToken ? (
+      {googleAnalyticsId ? <GoogleAnalytics gaId={googleAnalyticsId} /> : null}
+      {cloudflareBeaconToken && !onStaging ? (
         <Script
           defer
           src="https://static.cloudflareinsights.com/beacon.min.js"

@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import nextConfig from "../next.config.ts";
 import { SECURITY_HEADERS, CONTENT_SECURITY_POLICY_REPORT_ONLY, PERMISSIONS_POLICY } from "../lib/security-headers.ts";
+import { isStagingSite } from "../lib/site-env.ts";
 
 const header = (name) => SECURITY_HEADERS.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
 
@@ -51,6 +52,29 @@ test("the permissions policy never blocks share or clipboard, which product page
   assert.match(PERMISSIONS_POLICY, /camera=\(\)/);
   assert.match(PERMISSIONS_POLICY, /microphone=\(\)/);
   assert.match(PERMISSIONS_POLICY, /geolocation=\(\)/);
+});
+
+test("the permissions policy lets the site and Stripe show Apple Pay and Google Pay", () => {
+  assert.doesNotMatch(PERMISSIONS_POLICY, /payment=\(\)/);
+  assert.match(PERMISSIONS_POLICY, /payment=\(self "https:\/\/js\.stripe\.com"/);
+});
+
+test("the CSP lets Stripe's card form load", () => {
+  const directives = Object.fromEntries(CONTENT_SECURITY_POLICY_REPORT_ONLY.split("; ").map((d) => [d.split(" ")[0], d]));
+  assert.match(directives["script-src"], /https:\/\/js\.stripe\.com/);
+  assert.match(directives["frame-src"], /https:\/\/js\.stripe\.com/);
+  assert.match(directives["connect-src"], /https:\/\/api\.stripe\.com/);
+});
+
+test("only the staging site is told to stay out of search", () => {
+  assert.equal(isStagingSite("https://staging.streetdotcom.com"), true);
+  assert.equal(isStagingSite("https://www.staging.streetdotcom.com"), true);
+  assert.equal(isStagingSite("http://localhost:3000"), true);
+  assert.equal(isStagingSite("https://streetdotcom.com"), false);
+  assert.equal(isStagingSite(undefined), false);
+  assert.equal(isStagingSite("https://streetdotcom.com", "staging"), true, "STREET_ENV can force staging");
+  assert.equal(isStagingSite("https://staging.streetdotcom.com", "production"), false, "STREET_ENV can force production");
+  assert.equal(header("X-Robots-Tag"), undefined, "tests run as production");
 });
 
 test("next.config hides X-Powered-By and applies the headers to every path", async () => {
