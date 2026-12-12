@@ -174,3 +174,11 @@ export function searchOpportunities(events: SiteEventRow[]) {
     .sort((a, b) => b.searches - a.searches || a.averageResults - b.averageResults)
     .slice(0, 20);
 }
+
+/** Distinct people who checked out from the bag: a "Buy this item" outbound click (source "cart") or a per-brand cart_checkout_click event. */
+export function bagCheckoutPeople(clicks: Array<{ source_component: string | null; anonymous_user_id: string | null }>, events: Array<{ event_type: string; anonymous_user_id: string | null }>): number {
+  const people = new Set<string>();
+  for (const click of clicks) if (click.source_component === "cart" && click.anonymous_user_id) people.add(click.anonymous_user_id);
+  for (const event of events) if (event.event_type === "cart_checkout_click" && event.anonymous_user_id) people.add(event.anonymous_user_id);
+  return people.size;
+}
