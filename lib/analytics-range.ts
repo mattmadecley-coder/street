@@ -1,6 +1,6 @@
 import { getAnalyticsRowsLight, getEarliestEventMs } from "@/lib/analytics";
 import { buildAnalyticsTrend, buildReturningTrend } from "@/lib/analytics-audience";
-import { mapAudience, mapCatalog, mapCommerce, mapDiscovery, mapFunnel, mapSummary, type CatalogRollup, type CommerceRollup, type DiscoveryRollup, type OverviewFunnel, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
+import { mapAudience, mapCatalog, mapCommerce, mapDiscovery, mapFunnel, mapHealth, mapSummary, type CatalogRollup, type CommerceRollup, type DiscoveryRollup, type HealthRollup, type OverviewFunnel, type AudienceMix, type AudienceRollup, type AudienceSummary, type RangeRollup, type RollupRange, type Summary } from "@/lib/analytics-range-map";
 import { buildVisitorDayRows, type VisitorDayDim, type VisitorDayRow } from "@/lib/analytics-visitor-day";
 import { inWindow } from "@/lib/analytics-metrics";
 import { addDaysToYmd, easternYmdOf, parseDateInput, ymdToInputValue, zonedMidnightToUtcMs } from "@/lib/date-range";
@@ -103,22 +103,22 @@ async function compute(range: RollupRange, nowMs: number): Promise<RangeRollup |
  * for hourly ranges, when the roll-up functions are not deployed, or when a completed day in the 90-day
  * history window is not stored yet.
  */
-export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup; funnel: OverviewFunnel; discovery?: DiscoveryRollup; commerce?: CommerceRollup; catalog?: CatalogRollup };
+export type AudienceLoad = { range: RangeRollup; audience: AudienceRollup; funnel: OverviewFunnel; discovery?: DiscoveryRollup; commerce?: CommerceRollup; catalog?: CatalogRollup; health?: HealthRollup };
 
 const audienceCache = new Map<string, { at: number; value: AudienceLoad | null }>();
 
-export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now(), wants: { discovery?: boolean; commerce?: boolean; catalog?: boolean } = {}): Promise<AudienceLoad | null> {
+export async function loadAudienceRollup(range: RollupRange, nowMs = Date.now(), wants: { discovery?: boolean; commerce?: boolean; catalog?: boolean; health?: boolean } = {}): Promise<AudienceLoad | null> {
   if (!hasSupabaseCatalog() || range.hourly) return null;
-  const key = `${wants.discovery ? "d|" : ""}${wants.commerce ? "c|" : ""}${wants.catalog ? "k|" : ""}${range.timeZone}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
+  const key = `${wants.discovery ? "d|" : ""}${wants.commerce ? "c|" : ""}${wants.catalog ? "k|" : ""}${wants.health ? "h|" : ""}${range.timeZone}|${range.startDateInput}|${range.endDateInput}|${Math.floor(nowMs / CACHE_MS)}`;
   const hit = audienceCache.get(key);
   if (hit && nowMs - hit.at < CACHE_MS) return hit.value;
-  const value = await computeAudience(range, nowMs, Boolean(wants.discovery), Boolean(wants.commerce), Boolean(wants.catalog));
+  const value = await computeAudience(range, nowMs, Boolean(wants.discovery), Boolean(wants.commerce), Boolean(wants.catalog), Boolean(wants.health));
   audienceCache.set(key, { at: nowMs, value });
   if (audienceCache.size > 50) audienceCache.delete(audienceCache.keys().next().value as string);
   return value;
 }
 
-async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery: boolean, wantCommerce = false, wantCatalog = false, attempt = 0): Promise<AudienceLoad | null> {
+async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery: boolean, wantCommerce = false, wantCatalog = false, wantHealth = false, attempt = 0): Promise<AudienceLoad | null> {
   const tz = range.timeZone;
   const todayYmd = easternYmdOf(nowMs, tz);
   const today = ymdToInputValue(todayYmd);
@@ -146,7 +146,7 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
       extraDim = built.dims;
     }
 
-    const [summary, audienceSummary, mix, funnelRaw, discoveryRaw, commerceRaw, catalogRaw] = await Promise.all([
+    const [summary, audienceSummary, mix, funnelRaw, discoveryRaw, commerceRaw, catalogRaw, healthRaw] = await Promise.all([
       supabaseRest<Summary>("rpc/analytics_range_summary", {
         method: "POST",
         body: { p_tz: tz, p_from: range.startDateInput, p_to: lastStored < range.startDateInput ? range.startDateInput : lastStored, p_extra: extra, p_extra_dim: extraDim },
@@ -188,17 +188,24 @@ async function computeAudience(range: RollupRange, nowMs: number, wantDiscovery:
             noStore: true,
           })
         : Promise.resolve(null),
+      wantHealth
+        ? supabaseRest<Record<string, unknown>>("rpc/analytics_health_summary", {
+            method: "POST",
+            body: { p_tz: tz, p_from: range.startDateInput, p_to: rangeTo, p_start: new Date(range.startMs).toISOString(), p_end: new Date(range.endMs).toISOString(), p_extra: extra },
+            noStore: true,
+          })
+        : Promise.resolve(null),
     ]);
     const window = { startMs: range.startMs, endMs: range.endMs, hourly: false };
     const skeleton = buildAnalyticsTrend([], [], window, new Set(), tz);
     const returningSkeleton = buildReturningTrend([], window, new Set(), tz).points;
-    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton), funnel: mapFunnel(funnelRaw), ...(wantDiscovery ? { discovery: mapDiscovery(discoveryRaw) } : {}), ...(wantCommerce ? { commerce: mapCommerce(commerceRaw) } : {}), ...(wantCatalog ? { catalog: mapCatalog(catalogRaw) } : {}) };
+    return { range: { ...mapSummary(summary, skeleton), todayTruncated }, audience: mapAudience(audienceSummary, mix, returningSkeleton), funnel: mapFunnel(funnelRaw), ...(wantDiscovery ? { discovery: mapDiscovery(discoveryRaw) } : {}), ...(wantCommerce ? { commerce: mapCommerce(commerceRaw) } : {}), ...(wantCatalog ? { catalog: mapCatalog(catalogRaw) } : {}), ...(wantHealth ? { health: mapHealth(healthRaw) } : {}) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // One bounded retry on an API statement timeout: the first attempt has already pulled the roll-up pages into cache, so a stall (memory or disk pressure on the host) usually clears, and the retry is far cheaper than the truncated raw-event fallback.
     if (attempt === 0 && /statement timeout/i.test(message)) {
       console.warn("Street audience roll-up statement timeout, retrying once", message);
-      return computeAudience(range, nowMs, wantDiscovery, wantCommerce, wantCatalog, 1);
+      return computeAudience(range, nowMs, wantDiscovery, wantCommerce, wantCatalog, wantHealth, 1);
     }
     console.warn("Street audience roll-up unavailable, falling back to raw events", message);
     return null;

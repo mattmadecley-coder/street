@@ -141,9 +141,9 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // hit the 50,000-row cap (banner, a 90-day panel far too low, comparison hidden). The SQL roll-up answers a single day
   // exactly, so Audience uses it for single-day ranges too; its per-hour chart becomes one daily bar.
   const audienceRange = needsAudience && rangeInfo.hourly ? { ...rangeInfo, hourly: false } : rangeInfo;
-  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery || needsCommerce || needsCatalog) && !audienceRange.hourly
+  const [audienceLoad, audienceCompare] = (needsAudience || needsOverview || needsDiscovery || needsCommerce || needsCatalog || needsHealth) && !audienceRange.hourly
     ? await Promise.all([
-        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery, commerce: needsCommerce, catalog: needsCatalog }),
+        loadAudienceRollup(audienceRange, now, { discovery: needsDiscovery, commerce: needsCommerce, catalog: needsCatalog, health: needsHealth }),
         audienceRange.compare ? loadRangeRollup({ ...audienceRange, startMs: audienceRange.compare.startMs, endMs: audienceRange.compare.endMs, startDateInput: audienceRange.compare.startDateInput, endDateInput: audienceRange.compare.endDateInput }, now, true) : Promise.resolve(null),
       ])
     : [null, null];
@@ -193,7 +193,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const discovery = audienceLoad?.discovery ?? null;
 const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(events.map((event) => event.session_id));
   const visitors = audience.likelyHumanVisitors;
-  const productViews = events.filter((event) => event.event_type === "product_view").length;
+  const productViews = audienceLoad ? audienceLoad.range.stats.productViews : events.filter((event) => event.event_type === "product_view").length;
   const impressions = audienceLoad ? audienceLoad.range.stats.impressions : events.filter((event) => event.event_type === "product_impression").length;
   const productClicks = audienceLoad ? audienceLoad.range.stats.productClicks : events.filter((event) => event.event_type === "product_click").length;
   const searches = events.filter((event) => event.event_type === "search");
@@ -265,10 +265,15 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
   const searchGaps = discovery ? discovery.searchGaps : needsDiscovery ? searchOpportunities(events) : [];
   const weakDiscovery = products.filter((row) => row.impressions >= 10 && row.clicks / row.impressions < 0.05).slice(0, 15);
   const weakConversion = products.filter((row) => row.views >= 3 && row.outbound === 0).sort((a, b) => b.views - a.views).slice(0, 15);
-  const technicalEvents = needsHealth ? events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error"].includes(event.event_type)) : [];
+  const health = audienceLoad?.health ?? null;
+  const technicalEvents = health ? (health.techRecent as unknown as SiteEventRow[]) : needsHealth ? events.filter((event) => ["javascript_error", "unhandled_rejection", "broken_image", "admin_render_error"].includes(event.event_type)) : [];
   const performanceEvents = needsHealth ? events.filter((event) => event.event_type === "page_performance") : [];
-  const averageLoad = performanceEvents.length ? Math.round(performanceEvents.reduce((sum, event) => sum + (metadataNumber(event, "loadMs") ?? 0), 0) / performanceEvents.length) : 0;
-  const slowPages = performanceEvents.filter((event) => (metadataNumber(event, "loadMs") ?? 0) >= 3000).length;
+  const averageLoad = health ? health.avgLoadMs : performanceEvents.length ? Math.round(performanceEvents.reduce((sum, event) => sum + (metadataNumber(event, "loadMs") ?? 0), 0) / performanceEvents.length) : 0;
+  const technicalCount = health ? health.techCount : technicalEvents.length;
+  const performanceCount = health ? health.perfCount : performanceEvents.length;
+  const searchCount = audienceLoad ? audienceLoad.range.stats.searches : searches.length;
+  const outboundRaw = audienceLoad ? audienceLoad.range.stats.handoffs.rawTotal : intent.outboundClicks;
+  const slowPages = health ? health.slowCount : performanceEvents.filter((event) => (metadataNumber(event, "loadMs") ?? 0) >= 3000).length;
   // Shopper funnel: distinct people who reached each step in the selected range.
   const funnel = needsOverview ? (() => {
     const sqlFunnel = audienceLoad ? audienceLoad.funnel : null;
@@ -556,28 +561,28 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
       <div className={styles.section}>
         <div className={styles.sectionHead}><h2>Technical health</h2></div>
         <div className={styles.analyticsDetailGrid}>
-          <Metric label="JS/resource errors" value={technicalEvents.length} />
+          <Metric label="JS/resource errors" value={technicalCount.toLocaleString()} />
           <Metric label="Average page load" value={averageLoad ? `${averageLoad} ms` : "—"} />
-          <Metric label="Slow page loads" value={slowPages} note="3 seconds or more" />
-          <Metric label="Performance samples" value={performanceEvents.length} />
+          <Metric label="Slow page loads" value={slowPages.toLocaleString()} note="3 seconds or more" />
+          <Metric label="Performance samples" value={performanceCount.toLocaleString()} />
         </div>
-        {technicalEvents.length ? <table className={`${styles.table} u-mt-16`}><thead><tr><th>Type</th><th>Page</th><th>Component</th><th>When</th></tr></thead><tbody>{technicalEvents.slice(0, 20).map((event, index) => <tr key={`${event.created_at}-${index}`}><td>{event.event_type}</td><td>{event.path}</td><td>{event.source_component}</td><td>{new Date(event.created_at).toLocaleString()}</td></tr>)}</tbody></table> : <p className={`${styles.rowMeta} u-mt-16`}>No browser or broken-image errors recorded for qualified traffic in this range.</p>}
+        {technicalCount ? <table className={`${styles.table} u-mt-16`}><thead><tr><th>Type</th><th>Page</th><th>Component</th><th>When</th></tr></thead><tbody>{technicalEvents.slice(0, 20).map((event, index) => <tr key={`${event.created_at}-${index}`}><td>{event.event_type}</td><td>{event.path}</td><td>{event.source_component}</td><td>{new Date(event.created_at).toLocaleString()}</td></tr>)}</tbody></table> : <p className={`${styles.rowMeta} u-mt-16`}>No browser or broken-image errors recorded for qualified traffic in this range.</p>}
       </div>
 
       <div className={styles.section}>
         <div className={styles.sectionHead}><h2>Tracking health and audit</h2></div>
         <table className={styles.table}><tbody>
-          <tr><td>Latest raw event</td><td>{rawEvents[0] ? new Date(rawEvents[0].created_at).toLocaleString() : "No events"}</td></tr>
-          <tr><td>Raw events in range</td><td>{rawEvents.length.toLocaleString()}</td></tr>
-          <tr><td>Qualified events in range</td><td>{events.length.toLocaleString()}</td></tr>
+          <tr><td>Latest raw event</td><td>{(health ? health.latestEvent : rawEvents[0]?.created_at) ? new Date((health ? health.latestEvent : rawEvents[0]?.created_at) as string).toLocaleString() : "No events"}</td></tr>
+          <tr><td>Raw events in range</td><td>{(health ? health.rawEvents : rawEvents.length).toLocaleString()}</td></tr>
+          <tr><td>Qualified events in range</td><td>{(health ? health.qualifiedEvents : events.length).toLocaleString()}</td></tr>
           <tr><td>Recorded browser IDs</td><td>{audience.recordedVisitors.toLocaleString()}</td></tr>
           <tr><td>Likely-human visitors</td><td>{audience.likelyHumanVisitors.toLocaleString()}</td></tr>
           <tr><td>Suspected automated IDs</td><td>{audience.suspectedAutomatedVisitors.toLocaleString()}</td></tr>
           <tr><td>Unqualified short bounces</td><td>{audience.unqualifiedBounces.toLocaleString()}</td></tr>
-          <tr><td>Events missing session ID</td><td>{rawEvents.filter((event) => !event.session_id).length.toLocaleString()}</td></tr>
-          <tr><td>Zero-result search rate</td><td>{percent(zeroResultSearches, searches.length)}</td></tr>
+          <tr><td>Events missing session ID</td><td>{(health ? health.missingSession : rawEvents.filter((event) => !event.session_id).length).toLocaleString()}</td></tr>
+          <tr><td>Zero-result search rate</td><td>{percent(zeroResultSearches, searchCount)}</td></tr>
           <tr><td>Impression → product click rate</td><td>{percent(productClicks, impressions)}</td></tr>
-          <tr><td>Product view → outbound rate</td><td>{percent(intent.outboundClicks, productViews)}</td></tr>
+          <tr><td>Product view → outbound rate</td><td>{percent(outboundRaw, productViews)}</td></tr>
         </tbody></table>
       </div>
         </>

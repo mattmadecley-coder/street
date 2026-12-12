@@ -192,3 +192,22 @@ export function mapCatalog(raw: Record<string, unknown> | null | undefined): Cat
   }));
   return { products: mapDiscovery({ products: raw?.products }).products, brands };
 }
+
+export type HealthRow = { event_type: string; path: string | null; source_component: string | null; created_at: string };
+export type HealthRollup = { techCount: number; techRecent: HealthRow[]; perfCount: number; avgLoadMs: number; slowCount: number; rawEvents: number; qualifiedEvents: number; missingSession: number; latestEvent: string | null };
+
+/** Tracking health panels from analytics_health_summary: error counts, page-load timing and the tracking-audit counts. */
+export function mapHealth(raw: Record<string, unknown> | null | undefined): HealthRollup {
+  const n = (value: unknown) => { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : 0; };
+  const recent = (Array.isArray(raw?.techRecent) ? (raw?.techRecent as unknown[]) : []).map((row) => row as Record<string, unknown>).filter((row) => typeof row.event_type === "string" && typeof row.created_at === "string").map((row) => ({
+    event_type: row.event_type as string,
+    path: typeof row.path === "string" ? row.path : null,
+    source_component: typeof row.source_component === "string" ? row.source_component : null,
+    created_at: row.created_at as string,
+  }));
+  return {
+    techCount: n(raw?.techCount), techRecent: recent, perfCount: n(raw?.perfCount), avgLoadMs: n(raw?.avgLoadMs), slowCount: n(raw?.slowCount),
+    rawEvents: n(raw?.rawEvents), qualifiedEvents: n(raw?.qualifiedEvents), missingSession: n(raw?.missingSession),
+    latestEvent: typeof raw?.latestEvent === "string" ? raw.latestEvent : null,
+  };
+}
