@@ -17,7 +17,7 @@ import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } f
 
 export { balanceProductsByBrand, balanceProductsForRelevance, filterProductsForSearch, rankProductsForSearch } from "@/lib/catalog-ranking";
 
-type BrandRow = { slug: string; name: string } | null;
+type BrandRow = { slug: string; name: string; resale_enabled?: boolean | null } | null;
 type ImageRow = { source_url: string; sort_order: number };
 type VariantRow = { external_id: string; title?: string | null; price?: string | number; compare_at_price?: string | number | null; street_price?: string | number | null; street_compare_at_price?: string | number | null; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; image_url?: string | null };
 type ProductRow = {
@@ -145,6 +145,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     handle: row.handle,
     brandSlug: row.brands?.slug ?? "brand",
     brandName: row.brands?.name ?? "Unknown brand",
+    resaleEnabled: row.brands?.resale_enabled !== false,
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
@@ -472,7 +473,7 @@ export async function getStoredProduct(slug: string): Promise<StreetProduct | nu
   if (!brandSlug || !handle) return null;
 
   const params = new URLSearchParams();
-  params.set("select", "*,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(*)");
+  params.set("select", "*,brands!inner(slug,name,resale_enabled),product_images(source_url,sort_order),product_variants(*)");
   params.set("brands.slug", `eq.${brandSlug}`);
   params.set("handle", `eq.${handle}`);
   params.set("is_active", "eq.true");

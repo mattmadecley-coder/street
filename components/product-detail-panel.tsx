@@ -9,11 +9,12 @@ import { VariantPicker } from "@/components/variant-picker";
 import { BUY_NOW_EVENT, ProductPurchaseActions } from "@/components/product-purchase-actions";
 import { useSaved } from "@/components/saved-context";
 
-export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: { product: { id: string; slug: string; title: string; brandName: string; brandSlug: string; price: number; compareAtPrice?: number; primaryImage: string; sourceUrl: string; stockStatus: "in_stock" | "sold_out"; isPreorder: boolean; variantCount: number; variants: ProductVariantSummary[]; colors: string[]; sizes: string[]; description: string; category: string; streetCategory?: string; tags: string[]; lastSyncedAt: string; fulfillment?: FulfillmentInfo }; recentlyAdded: boolean; returnDays?: number }) {
+export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: { product: { id: string; slug: string; title: string; brandName: string; brandSlug: string; price: number; compareAtPrice?: number; primaryImage: string; sourceUrl: string; stockStatus: "in_stock" | "sold_out"; isPreorder: boolean; resaleEnabled?: boolean; variantCount: number; variants: ProductVariantSummary[]; colors: string[]; sizes: string[]; description: string; category: string; streetCategory?: string; tags: string[]; lastSyncedAt: string; fulfillment?: FulfillmentInfo }; recentlyAdded: boolean; returnDays?: number }) {
   const { selectedVariant } = useProductVariantFocus();
   const { isSaved, toggle } = useSaved();
   const price = selectedVariant?.price ?? product.price;
-  const available = product.stockStatus === "in_stock" && selectedVariant?.available !== false;
+  const offered = product.resaleEnabled !== false;
+  const available = offered && product.stockStatus === "in_stock" && selectedVariant?.available !== false;
   const saved = isSaved(product.slug);
   const [copied, setCopied] = useState(false);
 
@@ -49,10 +50,10 @@ export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: 
     <p className="brand product-brand"><Link href={`/brands/${product.brandSlug}`}>{product.brandName} →</Link></p>
     <h1>{product.title}</h1>
     <div className="product-price-row"><p className="price product-live-price">${price.toFixed(2)}</p>{product.compareAtPrice && product.compareAtPrice > price ? <p className="product-compare-price">${product.compareAtPrice.toFixed(2)}</p> : null}</div>
-    <div className="product-status-row"><span className={`status${available ? "" : " product-status-sold"}`}>{available ? "In stock" : "Sold out"}{product.isPreorder ? " · Pre-order" : ""}</span>{recentlyAdded ? <span className="status product-status-new">Just added</span> : null}</div>
+    <div className="product-status-row"><span className={`status${available ? "" : " product-status-sold"}`}>{!offered ? "Not available right now" : available ? "In stock" : "Sold out"}{offered && product.isPreorder ? " · Pre-order" : ""}</span>{recentlyAdded ? <span className="status product-status-new">Just added</span> : null}</div>
     <DeliveryInfo info={product.fulfillment} available={available} />
-    <VariantPicker variants={product.variants} colors={product.colors} sizes={product.sizes} />
-    <ProductPurchaseActions product={product} optionLabel={product.sizes.length ? "size" : "option"} />
+    {offered ? <VariantPicker variants={product.variants} colors={product.colors} sizes={product.sizes} /> : null}
+    {offered ? <ProductPurchaseActions product={product} optionLabel={product.sizes.length ? "size" : "option"} /> : <p className="product-delivery-note">We can't take orders for {product.brandName} right now. <Link href="/catalog">Keep browsing</Link></p>}
     <div className="product-utility-actions"><button type="button" onClick={toggleSaved}>{saved ? "Saved ✓" : "Save item"}</button><button type="button" onClick={() => void share()}>{copied ? "Link copied" : "Share"}</button></div>
     <div className="product-accordions">
       <details open><summary>Description</summary><p style={{ whiteSpace: "pre-line" }}>{product.description || "No description yet."}</p></details>

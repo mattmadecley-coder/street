@@ -36,6 +36,8 @@ export type StreetProduct = {
   handle: string;
   brandSlug: string;
   brandName: string;
+  // False when the brand has been switched off for sale in Admin > Store > Brands. Only set on the product page read path.
+  resaleEnabled?: boolean;
   title: string;
   description: string;
   sourceUrl: string;
