@@ -281,7 +281,17 @@ export const getAnalyticsRows = cache(async (sinceIso: string): Promise<{ events
   return { events, clicks, truncated, failed };
 });
 
-export const getAnalyticsRowsLight = cache(async (sinceIso: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
+export const getAnalyticsRowsLight = cache(async (sinceIso: string, untilIso?: string): Promise<{ events: SiteEventRow[]; clicks: OutboundClickRow[]; truncated: boolean }> => {
+  if (untilIso) {
+    // A bounded window in the past (the partial last day of a comparison period): read it live, once. It is
+    // at most one day of rows, and an arbitrary end time would only fill the data cache with unusable entries.
+    const live = { noStore: true };
+    const [events, clicks] = await Promise.all([
+      recentRows<SiteEventRow>("site_events", LIGHT_EVENT_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, LIGHT_EVENT_TYPE_FILTER, live, untilIso),
+      recentRows<OutboundClickRow>("outbound_clicks", LIGHT_CLICK_SELECT, ANALYTICS_ROW_CAP, sinceIso, undefined, "", live, untilIso),
+    ]);
+    return { events, clicks, truncated: events.length >= ANALYTICS_ROW_CAP || clicks.length >= ANALYTICS_ROW_CAP };
+  }
   // Keep history cacheable, but always read the most recent window live so a
   // new event appears in the dashboard without waiting for the history cache
   // to expire. The two ranges do not overlap, so the merge is deterministic.

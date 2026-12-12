@@ -31,12 +31,12 @@ function rank(values: Array<string | null | undefined>, limit = 6): RankedRow[] 
 /**
  * Multi-day ranges are answered from the per-visitor daily roll-up (see analytics-range.ts): a handful of
  * small queries instead of loading every raw event. Returns null to fall back to the raw-event path when the
- * roll-up cannot answer exactly. An in-progress range with a comparison is left on the raw path because its
- * comparison window is cut to the same elapsed time, which whole-day roll-ups cannot reproduce.
+ * roll-up cannot answer exactly. An in-progress range with a comparison is answered too: its comparison window
+ * is cut to the same elapsed time, so the roll-up reads the comparison's one partial last day live (bounded)
+ * and takes every earlier day from the stored rows (see compute in analytics-range.ts).
  */
 async function loadRangeSnapshotFromRollup(range: DateRange): Promise<RangeSnapshot | null> {
   if (range.hourly || range.startDateInput === range.endDateInput) return null;
-  if (range.compare && range.inProgress) return null;
   const [current, compare, earliestEventMs] = await Promise.all([
     loadRangeRollup(range),
     range.compare ? loadRangeRollup({ ...range, startMs: range.compare.startMs, endMs: range.compare.endMs, startDateInput: range.compare.startDateInput, endDateInput: range.compare.endDateInput }) : Promise.resolve(null),
@@ -51,7 +51,7 @@ async function loadRangeSnapshotFromRollup(range: DateRange): Promise<RangeSnaps
     topBrands: current.topBrands,
     topSearches: current.topSearches,
     zeroResultSearches: current.zeroResultSearches,
-    truncated: current.todayTruncated,
+    truncated: current.todayTruncated || Boolean(compare?.todayTruncated),
     earliestEventMs,
   };
 }
