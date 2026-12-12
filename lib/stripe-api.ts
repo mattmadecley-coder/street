@@ -1,26 +1,76 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { isStagingSite } from "@/lib/site-env";
 
-/** Minimal Stripe REST client (no SDK dependency). Test vs live is decided by which key is configured. */
+/**
+ * Minimal Stripe REST client (no SDK dependency). Test or live is decided by which keys are configured.
+ * The staging site refuses a live key outright, so a copy-paste mistake can never take real money there.
+ */
+export type StripeMode = "test" | "live";
+
 export function stripeSecretKey(): string | null {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
-  return key && /^sk_(test|live)_/.test(key) ? key : null;
+  if (!key || !/^sk_(test|live)_/.test(key)) return null;
+  if (isStagingSite() && key.startsWith("sk_live_")) return null;
+  return key;
+}
+
+export function stripePublishableKey(): string | null {
+  const key = process.env.STRIPE_PUBLISHABLE_KEY?.trim() || process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim();
+  if (!key || !/^pk_(test|live)_/.test(key)) return null;
+  if (isStagingSite() && key.startsWith("pk_live_")) return null;
+  return key;
 }
 
 export const isStripeLiveKey = (key: string) => key.startsWith("sk_live_");
 
-export async function stripePost<T>(path: string, params: Record<string, string>, idempotencyKey: string, fetchImpl: typeof fetch = fetch): Promise<T> {
+/** "test", "live", or null when Stripe is not set up. The secret and publishable keys must agree. */
+export function stripeMode(): StripeMode | null {
+  const secret = stripeSecretKey();
+  const publishable = stripePublishableKey();
+  if (!secret || !publishable) return null;
+  const secretLive = isStripeLiveKey(secret);
+  if (secretLive !== publishable.startsWith("pk_live_")) return null;
+  return secretLive ? "live" : "test";
+}
+
+export function stripeWebhookSecret(): string | null {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  return secret && secret.startsWith("whsec_") ? secret : null;
+}
+
+type StripeError = { error?: { message?: string; code?: string; type?: string } };
+
+export class StripeRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+    this.name = "StripeRequestError";
+  }
+}
+
+async function stripeRequest<T>(method: "GET" | "POST", path: string, params: Record<string, string> | null, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   const key = stripeSecretKey();
-  if (!key) throw new Error("Stripe is not configured (STRIPE_SECRET_KEY missing or malformed).");
-  const response = await fetchImpl(`https://api.stripe.com/v1/${path}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": idempotencyKey },
-    body: new URLSearchParams(params).toString(),
+  if (!key) throw new StripeRequestError("Stripe is not configured (a test or live secret key is missing).", 503);
+  const query = method === "GET" && params && Object.keys(params).length ? `?${new URLSearchParams(params).toString()}` : "";
+  const response = await fetchImpl(`https://api.stripe.com/v1/${path}${query}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: method === "POST" ? new URLSearchParams(params ?? {}).toString() : undefined,
     signal: AbortSignal.timeout(20_000),
   });
-  const json = await response.json().catch(() => null) as { error?: { message?: string } } | null;
-  if (!response.ok) throw new Error(json?.error?.message ?? `Stripe request failed (${response.status})`);
+  const json = (await response.json().catch(() => null)) as (StripeError & Record<string, unknown>) | null;
+  if (!response.ok) throw new StripeRequestError(json?.error?.message ?? `Stripe request failed (${response.status})`, response.status, json?.error?.code);
   return json as T;
 }
+
+export const stripePost = <T>(path: string, params: Record<string, string>, idempotencyKey: string, fetchImpl: typeof fetch = fetch) =>
+  stripeRequest<T>("POST", path, params, idempotencyKey, fetchImpl);
+
+export const stripeGet = <T>(path: string, params: Record<string, string> = {}, fetchImpl: typeof fetch = fetch) =>
+  stripeRequest<T>("GET", path, params, null, fetchImpl);
 
 /** Verifies a Stripe-Signature header (t=...,v1=...) against the raw request body. Rejects stale timestamps. */
 export function verifyStripeSignature(rawBody: string, header: string | null, secret: string, nowSec: number = Math.floor(Date.now() / 1000), toleranceSec = 300): boolean {
@@ -35,3 +85,19 @@ export function verifyStripeSignature(rawBody: string, header: string | null, se
     return candidate.length === expected.length && timingSafeEqual(candidate, expected);
   });
 }
+
+export type StripePaymentIntent = {
+  id: string;
+  object: "payment_intent";
+  status: "requires_payment_method" | "requires_confirmation" | "requires_action" | "processing" | "requires_capture" | "canceled" | "succeeded";
+  amount: number;
+  amount_received?: number;
+  currency: string;
+  client_secret?: string | null;
+  livemode: boolean;
+  metadata?: Record<string, string>;
+  latest_charge?: string | { id: string; balance_transaction?: string | { fee?: number } | null; receipt_url?: string | null } | null;
+  last_payment_error?: { message?: string } | null;
+};
+
+export type StripeRefund = { id: string; amount: number; status: string; payment_intent?: string | null; reason?: string | null; created: number };

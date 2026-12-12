@@ -1,0 +1,382 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { loadStripe } from "@stripe/stripe-js";
+import { AddressElement, Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
+import { CatalogImage } from "@/components/catalog-image";
+import { useCart } from "@/components/cart-context";
+import { formatCents, transitText } from "@/lib/money";
+import type { PublicQuote } from "@/lib/checkout-public";
+
+type QuoteMeta = { checkoutOpen: boolean; returnDays: number; testMode: boolean; paymentsReady: boolean };
+type QuoteResponse = QuoteMeta & { quote: PublicQuote };
+type Address = { name: string; phone: string; line1: string; line2: string; city: string; state: string; postalCode: string; country: string };
+type Attempt = { signature: string; clientSecret: string; orderId: string; token: string; returnUrl: string };
+
+const EMPTY_ADDRESS: Address = { name: "", phone: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "US" };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[a-z0-9-]{2,}$/i;
+
+const APPEARANCE = {
+  theme: "stripe" as const,
+  variables: { colorPrimary: "#101010", colorText: "#101010", colorDanger: "#b3261e", fontFamily: "inherit", borderRadius: "8px", spacingUnit: "4px", fontSizeBase: "16px" },
+  rules: { ".Input": { padding: "12px" }, ".Label": { fontWeight: "600" } },
+};
+
+function readAttribution() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      anonymousUserId: window.localStorage.getItem("street-anonymous-id") ?? undefined,
+      sessionId: window.sessionStorage.getItem("street-session-id") ?? undefined,
+      utmSource: params.get("utm_source") ?? undefined,
+      utmMedium: params.get("utm_medium") ?? undefined,
+      utmCampaign: params.get("utm_campaign") ?? undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function CheckoutClient({ publishableKey, initialEmail }: { publishableKey: string | null; initialEmail: string }) {
+  const { items, ready } = useCart();
+  const stripePromise = useMemo(() => (publishableKey ? loadStripe(publishableKey) : null), [publishableKey]);
+  const [address, setAddress] = useState<Address>(EMPTY_ADDRESS);
+  const [meta, setMeta] = useState<QuoteMeta | null>(null);
+  const [quote, setQuote] = useState<PublicQuote | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
+  const [firstAmount, setFirstAmount] = useState<number | null>(null);
+  const [refresh, setRefresh] = useState(0);
+
+  const cartLines = useMemo(
+    () => items.map((item) => ({ productId: item.productId, variantId: item.variantId ?? null, quantity: item.quantity, note: item.note ?? "", seenPriceCents: Math.round(item.price * 100) })),
+    [items],
+  );
+  const quoteKey = JSON.stringify([cartLines, address.country, address.state, address.postalCode, refresh]);
+
+  // The server said the price changed while paying: get a fresh quote.
+  useEffect(() => {
+    const onRequote = () => setRefresh((value) => value + 1);
+    window.addEventListener("street:requote", onRequote);
+    return () => window.removeEventListener("street:requote", onRequote);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !cartLines.length) return;
+    const controller = new AbortController();
+    setQuoting(true);
+    const timer = window.setTimeout(() => {
+      fetch("/api/checkout/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({ items: cartLines, destination: { country: address.country, state: address.state, postalCode: address.postalCode } }),
+      })
+        .then(async (response) => {
+          const data = (await response.json().catch(() => null)) as (QuoteResponse & { error?: string }) | null;
+          if (!response.ok || !data?.quote) throw new Error(data?.error ?? "We could not price your cart.");
+          setQuote(data.quote);
+          setMeta({ checkoutOpen: data.checkoutOpen, returnDays: data.returnDays, testMode: data.testMode, paymentsReady: data.paymentsReady });
+          setFirstAmount((current) => current ?? data.quote.totalCents);
+          setQuoteError("");
+        })
+        .catch((error: unknown) => {
+          if ((error as { name?: string })?.name !== "AbortError") setQuoteError(error instanceof Error ? error.message : "We could not price your cart.");
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setQuoting(false);
+        });
+    }, 350);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+    // quoteKey holds everything the price depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteKey, ready]);
+
+  if (!ready) return <div className="co-loading" aria-busy="true">Loading your cart…</div>;
+  if (!cartLines.length) {
+    return (
+      <div className="co-empty">
+        <h1>Your cart is empty</h1>
+        <p>Add something and come back to check out.</p>
+        <Link className="co-button" href="/catalog">Keep shopping</Link>
+      </div>
+    );
+  }
+  if (!publishableKey || !stripePromise) {
+    return (
+      <div className="co-empty">
+        <h1>Checkout is not open yet</h1>
+        <p>We are getting payments ready. Please check back soon.</p>
+        <Link className="co-button" href="/cart">Back to cart</Link>
+      </div>
+    );
+  }
+  if (!quote || firstAmount == null) {
+    return <div className="co-loading" aria-busy="true">{quoteError || "Getting your total…"}</div>;
+  }
+
+  return (
+    <Elements
+      stripe={stripePromise}
+      options={{ mode: "payment", amount: Math.max(50, firstAmount), currency: "usd", appearance: APPEARANCE, paymentMethodCreation: "manual" }}
+    >
+      <CheckoutForm quote={quote} meta={meta} quoting={quoting} quoteError={quoteError} setAddress={setAddress} initialEmail={initialEmail} address={address} />
+    </Elements>
+  );
+}
+
+function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, initialEmail }: {
+  quote: PublicQuote;
+  meta: QuoteMeta | null;
+  quoting: boolean;
+  quoteError: string;
+  address: Address;
+  setAddress: (address: Address) => void;
+  initialEmail: string;
+}) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [email, setEmail] = useState(initialEmail);
+  const [note, setOrderNote] = useState("");
+  const [addressComplete, setAddressComplete] = useState(false);
+  const [paymentComplete, setPaymentComplete] = useState(false);
+  const [preorderOk, setPreorderOk] = useState(false);
+  const [dutiesOk, setDutiesOk] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [error, setError] = useState("");
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const attempt = useRef<Attempt | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+
+  // Keep the payment form's amount in step with the real total (shipping changes with the address).
+  useEffect(() => {
+    if (elements && quote.totalCents >= 50) elements.update({ amount: quote.totalCents });
+  }, [elements, quote.totalCents]);
+
+  const hasIssues = quote.issues.length > 0;
+  const closed = meta?.checkoutOpen === false;
+  const emailValid = EMAIL.test(email.trim());
+  const canPay = Boolean(stripe && elements) && !paying && !quoting && !hasIssues && !closed && quote.totalCents >= 50;
+
+  const pay = useCallback(async () => {
+    if (!stripe || !elements) return;
+    setError("");
+    if (!emailValid) {
+      setError("Enter a valid email address.");
+      emailRef.current?.focus();
+      return;
+    }
+    if (!addressComplete) {
+      setError("Enter your full delivery address.");
+      return;
+    }
+    if (quote.hasPreorder && !preorderOk) {
+      setError("Please confirm the pre-order note below.");
+      return;
+    }
+    if (quote.dutiesApply && !dutiesOk) {
+      setError("Please confirm the import duties note below.");
+      return;
+    }
+    setPaying(true);
+    try {
+      const submitted = await elements.submit();
+      if (submitted.error) {
+        setError(submitted.error.message ?? "Check your payment details.");
+        return;
+      }
+      const signature = JSON.stringify([quote.totalCents, quote.lines.map((l) => [l.productId, l.variantId, l.quantity, l.note]), email.trim().toLowerCase(), address, note, preorderOk, dutiesOk]);
+      let current = attempt.current;
+      if (!current || current.signature !== signature) {
+        const response = await fetch("/api/checkout/intent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: quote.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, note: l.note })),
+            email: email.trim(),
+            shipTo: address,
+            note,
+            acks: { preorder: preorderOk, duties: dutiesOk },
+            expectedTotalCents: quote.totalCents,
+            resume: current ? { orderId: current.orderId, token: current.token } : undefined,
+            attribution: readAttribution(),
+          }),
+        });
+        const data = (await response.json().catch(() => null)) as { error?: string; clientSecret?: string; orderId?: string; token?: string; returnUrl?: string; changed?: boolean } | null;
+        if (!response.ok || !data?.clientSecret || !data.orderId || !data.token || !data.returnUrl) {
+          setError(data?.error ?? "We could not start your payment. Please try again.");
+          if (data?.changed) window.dispatchEvent(new Event("street:requote"));
+          return;
+        }
+        current = { signature, clientSecret: data.clientSecret, orderId: data.orderId, token: data.token, returnUrl: data.returnUrl };
+        attempt.current = current;
+      }
+      const billing = {
+        name: address.name,
+        email: email.trim(),
+        phone: address.phone || undefined,
+        address: { line1: address.line1, line2: address.line2 || undefined, city: address.city, state: address.state || undefined, postal_code: address.postalCode || undefined, country: address.country },
+      };
+      const result = await stripe.confirmPayment({
+        elements,
+        clientSecret: current.clientSecret,
+        confirmParams: { return_url: current.returnUrl, receipt_email: email.trim(), payment_method_data: { billing_details: billing } },
+      });
+      if (result.error) setError(result.error.message ?? "Your payment did not go through.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
+    } finally {
+      setPaying(false);
+    }
+  }, [stripe, elements, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note]);
+
+  return (
+    <div className="co-layout">
+      <button type="button" className="co-summary-toggle" aria-expanded={summaryOpen} onClick={() => setSummaryOpen((open) => !open)}>
+        <span>{summaryOpen ? "Hide" : "Show"} order summary</span>
+        <strong>{formatCents(quote.totalCents)}</strong>
+      </button>
+      <aside className={`co-summary${summaryOpen ? " open" : ""}`} aria-label="Order summary">
+        <Summary quote={quote} quoting={quoting} />
+      </aside>
+
+      <form className="co-form" onSubmit={(event) => { event.preventDefault(); void pay(); }} noValidate>
+        {meta?.testMode ? <p className="co-test" role="note">Test mode: payments are not real. Use card 4242 4242 4242 4242, any future date, any code.</p> : null}
+        {closed ? <p className="co-alert" role="alert">Checkout is closed right now. Please try again soon.</p> : null}
+        {quoteError ? <p className="co-alert" role="alert">{quoteError}</p> : null}
+        {quote.issues.map((issue, index) => (
+          <p className="co-alert" role="alert" key={`${issue.code}-${index}`}>{issue.message} <Link href="/cart">Change cart</Link></p>
+        ))}
+        {quote.priceIncreases.length ? <p className="co-info" role="status">A price went up since you added it. The total shown is the current price.</p> : null}
+
+        <section className="co-section">
+          <h2>Contact</h2>
+          <label className="co-field">
+            <span>Email</span>
+            <input ref={emailRef} type="email" name="email" autoComplete="email" inputMode="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required />
+          </label>
+        </section>
+
+        <section className="co-section">
+          <h2>Delivery</h2>
+          <AddressElement
+            options={{ mode: "shipping", fields: { phone: "always" }, validation: { phone: { required: "never" } } }}
+            onChange={(event) => {
+              setAddressComplete(event.complete);
+              const v = event.value;
+              setAddress({
+                name: v.name ?? "",
+                phone: v.phone ?? "",
+                line1: v.address.line1 ?? "",
+                line2: v.address.line2 ?? "",
+                city: v.address.city ?? "",
+                state: v.address.state ?? "",
+                postalCode: v.address.postal_code ?? "",
+                country: v.address.country || "US",
+              });
+            }}
+          />
+          {quote.groups.length ? (
+            <div className="co-shipping">
+              {quote.groups.map((group) => {
+                const transit = group.shipping ? transitText(group.shipping.daysMin, group.shipping.daysMax) : null;
+                return (
+                  <div className="co-ship-row" key={group.brandSlug}>
+                    <span>
+                      <strong>{group.brandName}</strong>
+                      {group.shipping ? <small>{group.shipping.name}{transit ? ` · ${transit}` : ""}</small> : null}
+                    </span>
+                    <span>{group.shipping ? formatCents(group.shipping.cents, { free: "Free" }) : "-"}</span>
+                  </div>
+                );
+              })}
+              {quote.groups.length > 1 ? <p className="co-muted">Items ship separately from each brand, so they may arrive on different days.</p> : null}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="co-section">
+          <h2>Note <span className="co-optional">optional</span></h2>
+          <label className="co-field">
+            <span className="co-sr">Order note</span>
+            <textarea name="note" rows={2} maxLength={600} value={note} onChange={(event) => setOrderNote(event.target.value)} placeholder="Anything we should know? (size, color, delivery)" />
+          </label>
+        </section>
+
+        <section className="co-section">
+          <h2>Payment</h2>
+          <PaymentElement
+            options={{
+              layout: { type: "accordion", defaultCollapsed: false, radios: "never", spacedAccordionItems: true },
+              paymentMethodOrder: ["apple_pay", "google_pay", "card"],
+              fields: { billingDetails: { name: "never", email: "never", phone: "never", address: "never" } },
+            }}
+            onChange={(event) => setPaymentComplete(event.complete)}
+          />
+          <p className="co-muted co-secure">Secure payment by Stripe. We never see your card number.</p>
+        </section>
+
+        {quote.hasPreorder ? (
+          <label className="co-check">
+            <input type="checkbox" checked={preorderOk} onChange={(event) => setPreorderOk(event.target.checked)} />
+            <span>I understand pre-order and made-to-order items ship later. I can cancel any time before they ship.</span>
+          </label>
+        ) : null}
+        {quote.dutiesApply ? (
+          <label className="co-check">
+            <input type="checkbox" checked={dutiesOk} onChange={(event) => setDutiesOk(event.target.checked)} />
+            <span>I understand orders outside the US may have import duties and taxes. I pay them when my order is delivered.</span>
+          </label>
+        ) : null}
+
+        {error ? <p className="co-alert" role="alert">{error}</p> : null}
+        <p className="co-terms">
+          By paying you agree to our <Link href="/terms">Terms</Link> and <Link href="/returns">Returns policy</Link> ({meta?.returnDays ?? 30}-day returns on unused items).
+        </p>
+
+        <div className="co-pay-bar">
+          <button type="submit" className="co-pay" disabled={!canPay} data-ready={paymentComplete && addressComplete && emailValid ? "yes" : "no"}>
+            {paying ? "Processing…" : quoting ? "Updating total…" : `Pay ${formatCents(quote.totalCents)}`}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
+  return (
+    <div className="co-summary-inner" aria-busy={quoting}>
+      {quote.groups.map((group) => (
+        <div className="co-group" key={group.brandSlug}>
+          <p className="co-group-title">From {group.brandName}</p>
+          {quote.lines.filter((line) => line.brandSlug === group.brandSlug).map((line) => (
+            <div className="co-line" key={`${line.productId}:${line.variantId ?? ""}`}>
+              <div className="co-thumb">
+                {line.image ? <CatalogImage src={line.image} widthHint={160} alt="" fill sizes="64px" style={{ objectFit: "contain" }} /> : null}
+                <span className="co-qty" aria-label={`Quantity ${line.quantity}`}>{line.quantity}</span>
+              </div>
+              <div className="co-line-copy">
+                <p className="co-line-title">{line.title}</p>
+                {line.variantLabel ? <p className="co-muted">{line.variantLabel}</p> : null}
+                {line.shipsLine ? <p className="co-ships">{line.shipsLine}</p> : null}
+                {line.note ? <p className="co-muted">Note: {line.note}</p> : null}
+              </div>
+              <p className="co-line-price">{formatCents(line.lineCents)}</p>
+            </div>
+          ))}
+        </div>
+      ))}
+      <dl className="co-totals">
+        <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
+        <div><dt>Shipping</dt><dd>{quote.groups.some((g) => !g.shipping) ? "-" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
+        {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
+        <div className="co-total"><dt>Total</dt><dd>{formatCents(quote.totalCents)}</dd></div>
+      </dl>
+    </div>
+  );
+}

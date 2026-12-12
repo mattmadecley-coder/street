@@ -1,15 +1,101 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { Footer, Header } from "@/components/storefront";
+import { AccountPrompt } from "@/components/checkout/account-prompt";
 import { ClearCartOnSuccess } from "@/components/clear-cart-on-success";
+import { currentCustomer } from "@/lib/customer-session";
+import { formatCents } from "@/lib/money";
+import { getOrderByNumber, getOrderItems, tokenMatches, type OrderRow } from "@/lib/orders";
+import { settlePayment, type SettleResult } from "@/lib/payments";
+import "../checkout.css";
 
-export const metadata = { title: "Order received", robots: { index: false } };
+export const metadata: Metadata = { title: "Order confirmation", robots: { index: false, follow: false } };
+export const dynamic = "force-dynamic";
 
-export default function CheckoutSuccessPage() {
+type SearchParams = { order?: string; t?: string };
+
+async function settle(order: OrderRow): Promise<SettleResult> {
+  if (order.status === "paid") return { state: "paid", order, newlyPaid: false };
+  if (!order.stripe_payment_intent_id) return { state: "unknown" };
+  try {
+    return await settlePayment(order.stripe_payment_intent_id);
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
+export default async function CheckoutSuccessPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const { order: orderNumber, t: token } = await searchParams;
+  const found = orderNumber ? await getOrderByNumber(orderNumber).catch(() => null) : null;
+  const order = found && tokenMatches(found, token) ? found : null;
+
+  if (!order) {
+    return (
+      <main>
+        <Header />
+        <div className="co-shell">
+          <div className="co-empty">
+            <h1>We could not find that order</h1>
+            <p>The link may be old or incomplete. Check your confirmation email, or sign in to see your orders.</p>
+            <Link className="co-button" href="/account">Find my order</Link>
+          </div>
+        </div>
+        <Footer />
+      </main>
+    );
+  }
+
+  const result = await settle(order);
+  const current = result.state === "paid" ? result.order : order;
+  const items = result.state === "paid" ? await getOrderItems(order.id).catch(() => []) : [];
+  const customer = result.state === "paid" ? await currentCustomer() : null;
+  const signedIn = Boolean(customer && customer.email.toLowerCase() === order.email.toLowerCase());
+
   return (
-    <main className="shell" style={{ padding: "64px 0", maxWidth: 560 }}>
-      <ClearCartOnSuccess />
-      <h1>Thanks — your order is in.</h1>
-      <p>We&apos;re placing it with the brand now. You&apos;ll get an email with tracking once it ships. Pre-order and made-to-order items ship after the brand&apos;s production run.</p>
-      <p><Link href="/catalog">Keep shopping →</Link></p>
+    <main>
+      <Header />
+      <div className="co-shell">
+        <div className="co-done">
+          {result.state === "paid" ? (
+            <>
+              <ClearCartOnSuccess />
+              <h1>Thank you. Your order is in.</h1>
+              <p>Order <strong>{current.order_number}</strong>. We sent a confirmation to {current.email}.</p>
+              {current.is_test ? <p className="co-test" role="note">Test order. No real payment was taken.</p> : null}
+              <div className="co-done-card">
+                <h2>What happens next</h2>
+                <p className="co-muted">We place your order with the brand and email you tracking when it ships. Items from different brands ship separately.</p>
+                {items.map((item) => (
+                  <p key={item.id} className="co-muted">
+                    {item.quantity} × {item.title}{item.variant_label ? ` (${item.variant_label})` : ""}{item.ship_note ? ` · ${item.ship_note}` : ""}
+                  </p>
+                ))}
+                <p><strong>Total {formatCents(current.total_cents)}</strong></p>
+              </div>
+              {signedIn ? null : <AccountPrompt email={current.email} orderNumber={current.order_number} token={token ?? ""} />}
+              <p><Link href={`/orders/${current.order_number}?t=${encodeURIComponent(token ?? "")}`}>View this order</Link> · <Link href="/catalog">Keep shopping</Link></p>
+            </>
+          ) : result.state === "processing" ? (
+            <>
+              <h1>We are confirming your payment</h1>
+              <p>Your bank is still processing it. We will email {order.email} as soon as it goes through. You do not need to pay again.</p>
+              <p><Link href="/catalog">Keep shopping</Link></p>
+            </>
+          ) : result.state === "failed" ? (
+            <>
+              <h1>Your payment did not go through</h1>
+              <p>{result.message || "Nothing was charged."} Your cart is still saved.</p>
+              <p><Link className="co-button" href="/checkout">Try again</Link></p>
+            </>
+          ) : (
+            <>
+              <h1>We are confirming your payment</h1>
+              <p>This can take a moment. Refresh this page in a few seconds. If you were charged, we will email {order.email}.</p>
+            </>
+          )}
+        </div>
+      </div>
+      <Footer />
     </main>
   );
 }

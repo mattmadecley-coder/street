@@ -73,3 +73,6 @@
 .product-delivery-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .product-delivery-note { margin: 4px 0 0; font-size: 14px; line-height: 1.4; }
 .product-delivery-fine { margin: 6px 0 0; color: rgba(16,16,16,.58); font-size: 11px; line-height: 1.45; }
+
+.purchase-note { display: grid; gap: 6px; margin: 12px 0 0; font-size: 13px; color: rgba(16, 16, 16, 0.65); }
+.purchase-note input { min-height: 48px; padding: 0 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; font: inherit; font-size: 16px; color: #101010; background: #fff; box-sizing: border-box; width: 100%; }

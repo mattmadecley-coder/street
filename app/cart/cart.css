@@ -1,0 +1,58 @@
+.ct-shell { max-width: 1040px; margin: 0 auto; padding: 16px 16px 140px; }
+.ct-layout { display: grid; gap: 20px; }
+.ct-main h1 { font-size: 26px; margin: 8px 0 14px; }
+.ct-count { font-weight: 400; color: rgba(16, 16, 16, 0.5); font-size: 18px; }
+
+.ct-empty { max-width: 460px; margin: 72px auto; text-align: center; color: rgba(16, 16, 16, 0.65); }
+.ct-empty h1 { color: #101010; font-size: 26px; margin: 0 0 8px; }
+.ct-empty p { margin: 0 0 22px; }
+
+.ct-alert, .ct-info { margin: 0 0 12px; padding: 12px 14px; border-radius: 10px; font-size: 14px; line-height: 1.4; }
+.ct-alert { background: #fdecea; color: #7a1c14; }
+.ct-info { background: #fff6dd; color: #5c4400; }
+
+.ct-list { list-style: none; margin: 0; padding: 0; }
+.ct-item { display: grid; grid-template-columns: 96px 1fr; gap: 14px; padding: 16px 0; border-top: 1px solid rgba(16, 16, 16, 0.1); }
+.ct-item[data-problem="yes"] { background: #fff5f4; }
+.ct-thumb { position: relative; width: 96px; height: 96px; border-radius: 10px; background: #f0efea; overflow: hidden; display: block; }
+.ct-body { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.ct-top { display: flex; justify-content: space-between; gap: 12px; }
+.ct-brand { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: rgba(16, 16, 16, 0.55); }
+.ct-title { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; line-height: 1.3; color: #101010; text-decoration: none; }
+.ct-meta { margin: 4px 0 0; font-size: 13px; color: rgba(16, 16, 16, 0.6); }
+.ct-ships { margin: 4px 0 0; font-size: 12px; color: #8a5a00; }
+.ct-price { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; }
+
+.ct-note { display: grid; gap: 4px; font-size: 12px; color: rgba(16, 16, 16, 0.6); }
+.ct-note input { min-height: 44px; padding: 0 12px; border: 1px solid rgba(16, 16, 16, 0.22); border-radius: 8px; font: inherit; font-size: 16px; color: #101010; box-sizing: border-box; width: 100%; }
+
+.ct-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ct-qty { display: inline-flex; align-items: center; border: 1px solid rgba(16, 16, 16, 0.22); border-radius: 999px; }
+.ct-qty button { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; cursor: pointer; color: #101010; }
+.ct-qty button:disabled { opacity: 0.3; cursor: not-allowed; }
+.ct-qty span { min-width: 28px; text-align: center; font-weight: 600; }
+.ct-remove { min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 14px; color: rgba(16, 16, 16, 0.6); text-decoration: underline; cursor: pointer; }
+
+.ct-summary { display: grid; gap: 12px; align-content: start; }
+.ct-summary dl { margin: 0; display: grid; gap: 8px; }
+.ct-summary dl div { display: flex; justify-content: space-between; font-size: 16px; }
+.ct-summary dt, .ct-summary dd { margin: 0; }
+.ct-summary dl div:first-child { font-weight: 700; font-size: 18px; }
+.ct-muted { color: rgba(16, 16, 16, 0.6); font-size: 13px; margin: 0; }
+.ct-assure { text-align: center; }
+
+.ct-primary { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 24px; border: 0; border-radius: 999px; background: #101010; color: #fff; font: inherit; font-size: 17px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.ct-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.ct-secondary { display: flex; align-items: center; justify-content: center; min-height: 48px; color: #101010; font-weight: 600; text-decoration: underline; }
+
+/* On a phone the total and Checkout button stay in reach at the bottom of the screen. */
+@media (max-width: 879px) {
+  .ct-summary { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid rgba(16, 16, 16, 0.12); gap: 8px; }
+  .ct-summary dl div:not(:first-child), .ct-summary .ct-secondary, .ct-summary .ct-assure { display: none; }
+}
+
+@media (min-width: 880px) {
+  .ct-shell { padding-top: 32px; padding-bottom: 80px; }
+  .ct-layout { grid-template-columns: minmax(0, 1fr) 340px; gap: 48px; align-items: start; }
+  .ct-summary { position: sticky; top: 24px; padding: 20px; border: 1px solid rgba(16, 16, 16, 0.12); border-radius: 14px; background: #faf9f6; }
+}

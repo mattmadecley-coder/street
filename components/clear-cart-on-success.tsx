@@ -3,9 +3,11 @@
 import { useEffect } from "react";
 import { useCart } from "@/components/cart-context";
 
-/** Empties the bag once Stripe has sent the shopper back after a completed payment. */
+/** Empties the cart once an order is paid. Waits for the saved cart to load first, or it would be put back. */
 export function ClearCartOnSuccess() {
-  const { clear } = useCart();
-  useEffect(() => { clear(); }, [clear]);
+  const { clear, ready, count } = useCart();
+  useEffect(() => {
+    if (ready && count > 0) clear();
+  }, [ready, count, clear]);
   return null;
 }

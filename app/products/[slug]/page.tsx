@@ -9,6 +9,7 @@ import { ProductDetailPanel } from "@/components/product-detail-panel";
 import { ProductSearchBackLink } from "./search-back-link";
 import { getProduct, type StreetProduct } from "@/lib/catalog";
 import { getRelatedProducts } from "@/lib/product-recommendations";
+import { getCommerceSettings } from "@/lib/commerce-settings";
 import "./product-page.css";
 
 export const revalidate = 3600;
@@ -42,7 +43,9 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const { product, source } = await getProduct(slug);
   if (!product) notFound();
 
-  const sourceMessage = source === "database" ? "Catalog details are refreshed directly from the brand." : source === "live" ? "Live details from the brand catalog." : "Confirm final details on the brand website.";
+  void source;
+  const { returnDays } = await getCommerceSettings();
+  const siteBase = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com").replace(/\/$/, "");
   const recentlyAdded = isRecentlyAdded(product.createdAt);
   const jsonLd = {
     "@context": "https://schema.org",
@@ -55,12 +58,20 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     category: product.streetCategory ?? product.category,
     offers: {
       "@type": "Offer",
-      url: product.sourceUrl,
+      url: `${siteBase}/products/${product.slug}`,
       priceCurrency: "USD",
-      price: product.price,
+      price: product.price.toFixed(2),
       availability: product.stockStatus === "in_stock" ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
-      seller: { "@type": "Organization", name: product.brandName },
+      seller: { "@type": "Organization", name: "Street" },
+      hasMerchantReturnPolicy: {
+        "@type": "MerchantReturnPolicy",
+        applicableCountry: "US",
+        returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
+        merchantReturnDays: returnDays,
+        returnMethod: "https://schema.org/ReturnByMail",
+        returnFees: "https://schema.org/ReturnShippingFees",
+      },
     },
   };
 
@@ -74,7 +85,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         <Suspense fallback={null}><ProductSearchBackLink /></Suspense>
         <div className="product-layout">
           <ProductGallery images={product.images} title={product.title} />
-          <ProductDetailPanel product={{ ...product, variants: product.variants ?? [] }} recentlyAdded={recentlyAdded} sourceMessage={sourceMessage} />
+          <ProductDetailPanel product={{ ...product, variants: product.variants ?? [] }} recentlyAdded={recentlyAdded} returnDays={returnDays} />
         </div>
       </div>
     </ProductVariantProvider>

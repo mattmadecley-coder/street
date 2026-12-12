@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { useCart } from "@/components/cart-context";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCart, type CartItem } from "@/components/cart-context";
 import { useProductVariantFocus } from "@/components/product-variant-context";
 import { trackStreetEvent } from "@/components/analytics-tracker";
-import { buyNowTarget } from "@/lib/brand-cart-link";
 
-export function ProductPurchaseActions({ product }: { product: {
+type PurchaseProduct = {
   id: string;
   slug: string;
   title: string;
@@ -16,23 +16,34 @@ export function ProductPurchaseActions({ product }: { product: {
   primaryImage: string;
   sourceUrl: string;
   stockStatus: "in_stock" | "sold_out";
+  isPreorder?: boolean;
   variantCount: number;
-} }) {
-  const { addItem } = useCart();
+};
+
+/** Event the phone's bottom bar sends so it can share this component's Buy now without a second copy of its state. */
+export const BUY_NOW_EVENT = "street:buy-now";
+
+export function ProductPurchaseActions({ product }: { product: PurchaseProduct }) {
+  const { items, addItem } = useCart();
+  const router = useRouter();
   const { selectedVariant } = useProductVariantFocus();
   const [added, setAdded] = useState(false);
+  const [note, setNote] = useState("");
   const requiresVariant = product.variantCount > 1;
-  const selectedUnavailable = selectedVariant && !selectedVariant.available;
+  // The brand lists no sizes at all: still sold, and the shopper can say which one they want.
+  const sizeLess = product.variantCount === 0;
+  const selectedUnavailable = Boolean(selectedVariant && !selectedVariant.available);
+  const soldOut = product.stockStatus === "sold_out" || selectedUnavailable;
 
-  function addToCart() {
+  function buildItem(reason: "add" | "buy"): Omit<CartItem, "key" | "quantity"> | null {
     if (requiresVariant && !selectedVariant) {
-      void trackStreetEvent("add_to_cart_blocked", { productId: product.id, brandSlug: product.brandSlug, sourceComponent: "product_page", metadata: { reason: "variant_required" } });
+      void trackStreetEvent("add_to_cart_blocked", { productId: product.id, brandSlug: product.brandSlug, sourceComponent: "product_page", metadata: { reason: "variant_required", action: reason } });
       window.dispatchEvent(new CustomEvent("street:cart-needs-variant"));
       document.getElementById("product-option-select")?.focus();
-      return;
+      return null;
     }
-    if (selectedUnavailable || product.stockStatus === "sold_out") return;
-    addItem({
+    if (soldOut) return null;
+    return {
       productId: product.id,
       slug: product.slug,
       title: product.title,
@@ -43,20 +54,52 @@ export function ProductPurchaseActions({ product }: { product: {
       sourceUrl: product.sourceUrl,
       variantId: selectedVariant?.externalId,
       variantLabel: selectedVariant?.label,
-    });
-    void trackStreetEvent("add_to_cart", { productId: product.id, brandSlug: product.brandSlug, price: selectedVariant?.price ?? product.price, sourceComponent: "product_page", metadata: { variantId: selectedVariant?.externalId ?? null, variantLabel: selectedVariant?.label ?? null } });
+      // An empty string (not undefined) is what makes the cart show the note box for this item.
+      note: sizeLess ? note.trim() : undefined,
+    };
+  }
+
+  function addToCart() {
+    const item = buildItem("add");
+    if (!item) return;
+    addItem(item);
+    void trackStreetEvent("add_to_cart", { productId: product.id, brandSlug: product.brandSlug, price: item.price, sourceComponent: "product_page", metadata: { variantId: item.variantId ?? null, variantLabel: item.variantLabel ?? null } });
     setAdded(true);
     window.setTimeout(() => setAdded(false), 2600);
   }
 
-  // With a chosen option, Buy now opens the brand's cart with that exact item; the redirect still logs the click.
-  const buyTarget = buyNowTarget(product.sourceUrl, selectedVariant?.externalId);
-  const outboundHref = `/api/out?to=${encodeURIComponent(buyTarget)}&brand=${encodeURIComponent(product.brandSlug)}&product=${encodeURIComponent(product.slug)}&source=product_page`;
+  function buyNow() {
+    const item = buildItem("buy");
+    if (!item) return;
+    const key = `${item.productId}:${item.variantId ?? "default"}`;
+    // Already in the cart: leave its quantity alone. Otherwise put exactly one in.
+    if (!items.some((entry) => entry.key === key)) addItem(item);
+    void trackStreetEvent("buy_now", { productId: product.id, brandSlug: product.brandSlug, price: item.price, sourceComponent: "product_page", metadata: { variantId: item.variantId ?? null } });
+    router.push("/checkout");
+  }
+
+  const latest = useRef(buyNow);
+  latest.current = buyNow;
+  useEffect(() => {
+    const onBuy = () => latest.current();
+    window.addEventListener(BUY_NOW_EVENT, onBuy);
+    return () => window.removeEventListener(BUY_NOW_EVENT, onBuy);
+  }, []);
+
+  if (soldOut) {
+    return <div className="purchase-actions"><button type="button" className="cta" disabled><span>Sold out</span></button></div>;
+  }
 
   return <>
+    {sizeLess ? (
+      <label className="purchase-note">
+        <span>Size or color (optional)</span>
+        <input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} placeholder="Tell us which one you want" />
+      </label>
+    ) : null}
     <div className="purchase-actions">
-      <a className="cta" data-mascot-target="shop-button" data-analytics-event="outbound_click_intent" data-analytics-component="product_page" data-analytics-product={product.id} data-analytics-brand={product.brandSlug} href={outboundHref} target="_blank" rel="noreferrer" aria-label={`Buy ${product.title} now`}><span>Buy Now</span><span>↗</span></a>
-      <button type="button" className="cta cta-secondary" onClick={addToCart} disabled={product.stockStatus === "sold_out" || Boolean(selectedUnavailable)}><span>{added ? "Added to cart" : "Add to cart"}</span><span>{added ? "✓" : "+"}</span></button>
+      <button type="button" className="cta" data-mascot-target="shop-button" onClick={buyNow} aria-label={`Buy ${product.title} now`}><span>{product.isPreorder ? "Pre-order now" : "Buy now"}</span></button>
+      <button type="button" className="cta cta-secondary" onClick={addToCart}><span>{added ? "Added to cart" : "Add to cart"}</span><span>{added ? "✓" : "+"}</span></button>
     </div>
     {added ? <div className="cart-toast" role="status" aria-live="polite"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span><a href="/cart">View cart</a></div> : null}
   </>;
