@@ -32,7 +32,7 @@ test("criteria: query parameters cover the live catalog and every rule", () => {
   assert.deepEqual(get("is_hidden"), ["eq.false"]);
   assert.deepEqual(get("title"), ["ilike.*zip*", "ilike.*hoodie*"]);
   assert.deepEqual(get("brands.slug"), ['in.("a","b")']);
-  assert.deepEqual(get("price"), ["gte.10", "lte.80"]);
+  assert.deepEqual(get("street_price"), ["gte.10", "lte.80"], "price limits are on the price shoppers see");
   assert.deepEqual(get("stock_status"), ["eq.in_stock"]);
   assert.deepEqual(get("street_tags"), ['cs.{"Vintage"}']);
   assert.equal(get("created_at")[0], `gte.${new Date(NOW - 14 * 86_400_000).toISOString()}`);
@@ -67,10 +67,10 @@ test("membership diff: add, remove and reorder are told apart", () => {
 function seedProducts() {
   db.__reset();
   db.__table("products", [
-    { id: "p1", price: 20, compare_at_price: null, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-10T00:00:00Z" },
-    { id: "p2", price: 30, compare_at_price: 50, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-11T00:00:00Z" },
-    { id: "p3", price: 200, compare_at_price: null, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-12T00:00:00Z" },
-    { id: "p4", price: 25, compare_at_price: null, is_active: true, is_hidden: true, deleted_at: null, created_at: "2026-10-12T00:00:00Z" },
+    { id: "p1", price: 20, compare_at_price: null, street_price: 24, street_compare_at_price: null, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-10T00:00:00Z" },
+    { id: "p2", price: 30, compare_at_price: 50, street_price: 36, street_compare_at_price: 60, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-11T00:00:00Z" },
+    { id: "p3", price: 200, compare_at_price: null, street_price: 240, street_compare_at_price: null, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-12T00:00:00Z" },
+    { id: "p4", price: 25, compare_at_price: null, street_price: 30, street_compare_at_price: null, is_active: true, is_hidden: true, deleted_at: null, created_at: "2026-10-12T00:00:00Z" },
   ]);
   db.__table("collection_products", [
     { collection_id: COLLECTION, product_id: "p3", sort_order: 0 },
@@ -93,7 +93,7 @@ test("sync: refuses rules that would match everything", async () => {
   assert.equal(db.__rows("collection_products").length, 2, "nothing was touched");
 });
 
-test("sync: markdown-only rule keeps products with a compare-at price above price", async () => {
+test("sync: markdown-only rule keeps products whose Street compare-at price is above the Street price", async () => {
   const result = await syncSmartCollection(COLLECTION, cleanSmartRules({ enabled: true, criteria: { onSale: true }, limit: 10 }));
   assert.equal(result.total, 1);
   assert.deepEqual(db.__rows("collection_products").filter((row) => row.collection_id === COLLECTION).map((row) => row.product_id), ["p2"]);

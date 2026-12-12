@@ -34,9 +34,19 @@ A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migr
 - `analytics_bot_rules` fingerprint rules that exclude bursts of automated traffic.
 
 ## Sales
-- `orders` one row per real order (source, placed time, gross/discount/shipping/tax, paid/pending/cancelled status, salted customer hash, attribution); empty until orders are recorded. Rows flagged test are excluded from every sales number.
-- `order_items` line items per order: product, brand, quantity, unit price.
-- `order_refunds` refunds per order: amount, date, reason.
+- `orders` one row per order (source, order number, placed and paid time, gross/discount/shipping/tax, paid/pending/cancelled status, delivery progress, buyer email and address, customer note, Stripe payment, salted customer hash, attribution). Rows flagged test are excluded from every sales number.
+- `order_items` line items per order: product, brand, size, quantity, the brand price and the Street price paid.
+- `order_refunds` refunds per order: amount, date, reason, Stripe refund.
+
+## Checkout and fulfilment
+- `commerce_settings` store-wide selling settings (checkout switch, default markup, return window, support email, tax mode, default shipping). Never public.
+- `brand_orders` the part of an order that goes to one brand: status, what Street paid the brand, tracking.
+- `order_events` timeline of everything that happened to an order (paid, placed with brand, shipped, refunded, emailed).
+- `order_requests` cancel and return requests from buyers, and how each was decided.
+- `stripe_events` Stripe webhook events already handled, so a repeat is ignored.
+- `customers` buyer accounts (email only, no password).
+- `customer_login_codes` one-time sign-in codes emailed to buyers, stored hashed.
+- `customer_sessions` signed-in buyer sessions, stored hashed.
 
 ## Admin
 - `admin_users` admin accounts (scrypt password hashes).

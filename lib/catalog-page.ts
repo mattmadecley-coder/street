@@ -1,3 +1,5 @@
+import { streetPrices } from "@/lib/pricing";
+import { extractFulfillment } from "@/lib/fulfillment";
 import type { StreetProduct } from "@/lib/catalog";
 import {
   balanceProductsByBrand,
@@ -16,7 +18,7 @@ export { balanceProductsByBrand, balanceProductsForRelevance, filterProductsForS
 
 type BrandRow = { slug: string; name: string } | null;
 type ImageRow = { source_url: string; sort_order: number };
-type VariantRow = { external_id: string; title?: string | null; price?: string | number; compare_at_price?: string | number | null; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; image_url?: string | null };
+type VariantRow = { external_id: string; title?: string | null; price?: string | number; compare_at_price?: string | number | null; street_price?: string | number | null; street_compare_at_price?: string | number | null; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; image_url?: string | null };
 type ProductRow = {
   id: string;
   handle: string;
@@ -25,6 +27,8 @@ type ProductRow = {
   source_url: string;
   price: string | number;
   compare_at_price: string | number | null;
+  street_price?: string | number | null;
+  street_compare_at_price?: string | number | null;
   stock_status: "in_stock" | "sold_out";
   is_preorder: boolean;
   category: string;
@@ -128,7 +132,7 @@ export function normalizeCatalogSort(value?: string): CatalogSort {
 const number = (value: string | number | null | undefined) => Number(value ?? 0);
 
 function toVariantSummary(row: VariantRow) {
-  return { externalId: row.external_id, title: row.title ?? "", price: number(row.price), compareAtPrice: row.compare_at_price == null ? undefined : number(row.compare_at_price), available: Boolean(row.available), option1: row.option1 ?? undefined, option2: row.option2 ?? undefined, option3: row.option3 ?? undefined, imageUrl: row.image_url ?? undefined };
+  return { externalId: row.external_id, title: row.title ?? "", ...streetPrices(row), available: Boolean(row.available), option1: row.option1 ?? undefined, option2: row.option2 ?? undefined, option3: row.option3 ?? undefined, imageUrl: row.image_url ?? undefined };
 }
 
 function toStreetProduct(row: ProductRow): StreetProduct {
@@ -143,8 +147,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
-    price: number(row.price),
-    compareAtPrice: row.compare_at_price === null ? undefined : number(row.compare_at_price),
+    ...streetPrices(row),
     stockStatus: row.stock_status,
     isPreorder: row.is_preorder,
     primaryImage: row.primary_image_url ?? images[0] ?? "",
@@ -161,6 +164,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     streetDetail: row.street_detail ?? undefined,
     variantCount: variants.length,
     variants: variants.map(toVariantSummary),
+    fulfillment: extractFulfillment({ title: row.title, tags: row.tags ?? [], description: row.description, variantAvailability: variants.map((variant) => Boolean(variant.available)) }),
   };
 }
 
@@ -186,7 +190,7 @@ function arrayContains(value: string) {
 }
 
 const LISTING_SELECT = [
-  "id", "handle", "title", "description", "source_url", "price", "compare_at_price", "stock_status", "is_preorder", "category", "tags", "colors", "sizes", "primary_image_url", "last_synced_at", "created_at", "updated_at", "street_group", "street_category", "street_type", "street_detail", "brands!inner(slug,name)", "product_images(source_url,sort_order)", "product_variants(external_id)",
+  "id", "handle", "title", "description", "source_url", "price", "compare_at_price", "street_price", "street_compare_at_price", "stock_status", "is_preorder", "category", "tags", "colors", "sizes", "primary_image_url", "last_synced_at", "created_at", "updated_at", "street_group", "street_category", "street_type", "street_detail", "brands!inner(slug,name)", "product_images(source_url,sort_order)", "product_variants(external_id)",
 ].join(",");
 const BALANCE_SELECT = "id,brands!inner(slug,name)";
 const SEARCH_SELECT = "id,title,description,category,tags,colors,street_group,street_category,street_type,street_detail,brands!inner(slug,name)";
@@ -197,7 +201,7 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   params.set("select", select);
   params.set("is_active", "eq.true");
   params.set("is_hidden", "eq.false");
-  params.set("order", sort === "price-low" ? "price.asc,id.asc" : sort === "price-high" ? "price.desc,id.desc" : "updated_at.desc,id.desc");
+  params.set("order", sort === "price-low" ? "street_price.asc,id.asc" : sort === "price-high" ? "street_price.desc,id.desc" : "updated_at.desc,id.desc");
 
   if (filters.brand) params.set("brands.slug", `eq.${filters.brand}`);
   if (filters.group) params.set("street_group", `eq.${filters.group}`);
@@ -207,8 +211,8 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   if (filters.color) params.set("colors", arrayContains(filters.color));
   if (filters.size) params.set("sizes", arrayContains(filters.size));
   if (filters.availability !== "all") params.set("stock_status", "eq.in_stock");
-  if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("price", `gte.${filters.min}`);
-  if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("price", `lte.${filters.max}`);
+  if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("street_price", `gte.${filters.min}`);
+  if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("street_price", `lte.${filters.max}`);
 
   return `products?${params.toString()}`;
 }

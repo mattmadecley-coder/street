@@ -10,8 +10,8 @@ import { cleanCriteria, criteriaToParams, paramsToQuery, isEmptyCriteria, type P
  */
 export const SMART_ORDERS = [
   { value: "newest", label: "Newest first", order: "created_at.desc" },
-  { value: "price_asc", label: "Price: low to high", order: "price.asc" },
-  { value: "price_desc", label: "Price: high to low", order: "price.desc" },
+  { value: "price_asc", label: "Price: low to high", order: "street_price.asc" },
+  { value: "price_desc", label: "Price: high to low", order: "street_price.desc" },
 ] as const;
 export type SmartOrder = (typeof SMART_ORDERS)[number]["value"];
 
@@ -106,19 +106,19 @@ export async function saveSmartRules(map: SmartRulesMap): Promise<void> {
   for (const [id, rules] of Object.entries(map)) await saveSmartRule(id, rules);
 }
 
-type MatchRow = { id: string; price: string | number; compare_at_price: string | number | null };
+type MatchRow = { id: string; price: string | number; compare_at_price: string | number | null; street_price?: string | number | null; street_compare_at_price?: string | number | null };
 
 /** Product ids that match, in the rule's order, capped at the rule's limit. */
 export async function findMatchingProductIds(rules: Pick<SmartRules, "criteria" | "order" | "limit">, nowMs: number = Date.now()): Promise<string[]> {
   if (!hasSupabaseCatalog()) return [];
   const order = SMART_ORDERS.find((entry) => entry.value === rules.order)?.order ?? "created_at.desc";
   const params = criteriaToParams(rules.criteria, nowMs);
-  params.push(["select", "id,price,compare_at_price,brands!inner(slug)"], ["order", `${order},id.asc`]);
+  params.push(["select", "id,price,compare_at_price,street_price,street_compare_at_price,brands!inner(slug)"], ["order", `${order},id.asc`]);
   if (!rules.criteria.brands?.length) params.push(["deleted_at", "is.null"]);
   else params.push(["deleted_at", "is.null"]);
   const want = rules.criteria.onSale ? Math.min(rules.limit * 5, 1000) : rules.limit;
   const rows = await supabaseRest<MatchRow[]>(`products?${paramsToQuery(params)}&limit=${want}`, { noStore: true });
-  const matched = rules.criteria.onSale ? rows.filter((row) => row.compare_at_price != null && Number(row.compare_at_price) > Number(row.price)) : rows;
+  const matched = rules.criteria.onSale ? rows.filter((row) => row.street_compare_at_price != null) : rows;
   return matched.slice(0, rules.limit).map((row) => row.id);
 }
 

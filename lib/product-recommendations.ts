@@ -1,3 +1,4 @@
+import { streetPrices } from "@/lib/pricing";
 import type { StreetProduct } from "@/lib/catalog";
 import { hasSupabaseCatalog, supabaseRest } from "@/lib/supabase-rest";
 
@@ -41,8 +42,7 @@ function toProduct(row: RelatedProductRow): StreetProduct {
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
-    price: Number(row.price),
-    compareAtPrice: row.compare_at_price == null ? undefined : Number(row.compare_at_price),
+    ...streetPrices(row),
     stockStatus: row.stock_status,
     isPreorder: row.is_preorder,
     primaryImage: row.primary_image_url ?? images[0] ?? "",
@@ -61,7 +61,7 @@ function toProduct(row: RelatedProductRow): StreetProduct {
   };
 }
 
-const SELECT = "id,handle,title,description,source_url,price,compare_at_price,stock_status,is_preorder,primary_image_url,colors,sizes,category,tags,last_synced_at,created_at,street_group,street_category,street_type,street_detail,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(external_id)";
+const SELECT = "id,handle,title,description,source_url,price,compare_at_price,street_price,street_compare_at_price,stock_status,is_preorder,primary_image_url,colors,sizes,category,tags,last_synced_at,created_at,street_group,street_category,street_type,street_detail,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(external_id)";
 
 export async function getRelatedProducts(product: StreetProduct, limit = 8): Promise<StreetProduct[]> {
   if (!hasSupabaseCatalog()) return [];

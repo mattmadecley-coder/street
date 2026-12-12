@@ -1,4 +1,5 @@
 import { uniqueSlug } from "@/lib/admin-input";
+import { streetPrices } from "@/lib/pricing";
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } from "@/lib/supabase-rest";
 import { eq } from "@/lib/postgrest-filter";
 import type { StreetProduct } from "@/lib/catalog";
@@ -47,8 +48,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
-    price: number(row.price),
-    compareAtPrice: row.compare_at_price != null ? number(row.compare_at_price) : undefined,
+    ...streetPrices(row),
     stockStatus: row.stock_status,
     isPreorder: row.is_preorder,
     primaryImage: row.primary_image_url ?? images[0] ?? "",
@@ -263,11 +263,11 @@ export async function searchProductsForPicker(query: string, limit = 12): Promis
   if (!hasSupabaseCatalog() || !query.trim()) return [];
   const cleaned = query.trim().replace(/[%,()]/g, " ");
   try {
-    const rows = await supabaseRest<Array<{ id: string; title: string; price: string | number; primary_image_url: string | null; brands: { name: string } | null }>>(
-      `products?select=id,title,price,primary_image_url,brands(name)&is_active=eq.true&is_hidden=eq.false&title=ilike.*${encodeURIComponent(cleaned)}*&order=updated_at.desc&limit=${limit}`,
+    const rows = await supabaseRest<Array<{ id: string; title: string; price: string | number; street_price: string | number | null; primary_image_url: string | null; brands: { name: string } | null }>>(
+      `products?select=id,title,price,street_price,primary_image_url,brands(name)&is_active=eq.true&is_hidden=eq.false&title=ilike.*${encodeURIComponent(cleaned)}*&order=updated_at.desc&limit=${limit}`,
       { noStore: true }
     );
-    return rows.map((row) => ({ id: row.id, title: row.title, brandName: row.brands?.name ?? "Brand", price: row.price, primaryImageUrl: row.primary_image_url }));
+    return rows.map((row) => ({ id: row.id, title: row.title, brandName: row.brands?.name ?? "Brand", price: row.street_price ?? row.price, primaryImageUrl: row.primary_image_url }));
   } catch (error) {
     console.error("Street collection product search failed", error);
     return [];

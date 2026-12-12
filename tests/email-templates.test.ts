@@ -56,9 +56,9 @@ test("missing table means 'not enabled yet'", async () => {
 
 function seedProducts() {
   db.__table("products", [
-    { id: "p1", handle: "tee", title: "Tee", price: 30, compare_at_price: null, primary_image_url: "https://i/1.jpg", is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-10T00:00:00Z", brands: { slug: "acme", name: "Acme" } },
-    { id: "p2", handle: "hat", title: "Hat", price: 20, compare_at_price: 40, primary_image_url: null, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-12T00:00:00Z", brands: { slug: "acme", name: "Acme" } },
-    { id: "p3", handle: "hidden", title: "Hidden", price: 5, compare_at_price: null, primary_image_url: null, is_active: true, is_hidden: true, deleted_at: null, created_at: "2026-10-12T00:00:00Z", brands: { slug: "acme", name: "Acme" } },
+    { id: "p1", handle: "tee", title: "Tee", price: 30, compare_at_price: null, street_price: 36, street_compare_at_price: null, primary_image_url: "https://i/1.jpg", is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-10T00:00:00Z", brands: { slug: "acme", name: "Acme" } },
+    { id: "p2", handle: "hat", title: "Hat", price: 20, compare_at_price: 40, street_price: 24, street_compare_at_price: 48, primary_image_url: null, is_active: true, is_hidden: false, deleted_at: null, created_at: "2026-10-12T00:00:00Z", brands: { slug: "acme", name: "Acme" } },
+    { id: "p3", handle: "hidden", title: "Hidden", price: 5, compare_at_price: null, street_price: 6, street_compare_at_price: null, primary_image_url: null, is_active: true, is_hidden: true, deleted_at: null, created_at: "2026-10-12T00:00:00Z", brands: { slug: "acme", name: "Acme" } },
   ]);
 }
 
