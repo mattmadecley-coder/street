@@ -124,3 +124,13 @@ test("Tracking health alone skips the audience, retention and funnel queries so 
   assert.ok(withDiscovery);
   assert.deepEqual(calls.sort(), ["analytics_audience_mix", "analytics_audience_summary", "analytics_overview_funnel"], "other tabs keep the full set");
 });
+
+test("Tracking health treats an end of day ending at .999 as hour-aligned so the stored hours answer it", () => {
+  const sql = read("supabase/migrations/20261222_analytics_health_summary_end.sql");
+  assert.match(sql, /p_end \+ interval '1 millisecond'/, "the end is rounded up a millisecond before the alignment check");
+  assert.match(sql, /date_trunc\('hour', pe\.e\) = pe\.e/);
+  assert.match(sql, /e\.created_at < st\.pend/, "the live tail reads up to the rounded end");
+  assert.match(sql, /set jit = off/);
+  assert.match(sql, /grant execute on function public\.analytics_health_summary\(text, date, date, timestamptz, timestamptz, jsonb\) to service_role/);
+  assert.doesNotMatch(sql, /grant [^;]* to (anon|authenticated|public)\b/);
+});
