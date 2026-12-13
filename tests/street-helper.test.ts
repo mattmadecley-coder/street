@@ -37,6 +37,21 @@ test("shipping helper skips billing, cards, other hosts and existing input", () 
   const fill = runInNewContext(code.slice(0,code.indexOf("async function run()"))+"\nfill", context);
   const address={name:"Test Shopper",postalCode:"12345"};
   assert.equal(fill(address,"https://different.example"),0);
+  fields.push(new Input("shipping country","CA"));
+  assert.equal(fill({...address,country:"US"},origin),-1);
+  fields.pop();
   assert.equal(fill(address,origin),1);
   assert.deepEqual(fields.map(f=>f.value),["Test Shopper","","","90210"]);
+});
+
+test("helper expiry clears stale addresses and preserves newer selections", async () => {
+  const code = readFileSync(new URL("../tools/street-helper/expiry.js",import.meta.url),"utf8");
+  let listener, removed, expires = Date.now()+300000;
+  const session = {get: async () => ({delivery:{expires}}),remove: async key => {removed=key;}};
+  runInNewContext(code,{chrome:{alarms:{onAlarm:{addListener(fn){listener=fn;}}},storage:{session}}});
+  await listener({name:"expire-delivery"});
+  assert.equal(removed,undefined);
+  expires=1;
+  await listener({name:"expire-delivery"});
+  assert.equal(removed,"delivery");
 });

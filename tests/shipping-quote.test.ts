@@ -12,6 +12,8 @@ function fakeFetch(calls: string[], opts: { addStatus?: number; ratesStatus?: nu
   return (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
     calls.push(`${init?.method ?? "GET"} ${u}`);
+    if (u.endsWith("/localization")) return new Response("{}");
+    if (u.endsWith("/cart.js")) return Response.json({currency:"USD",items:[{variant_id:111,quantity:1}]});
     if (u.endsWith("/cart/add.js")) {
       const headers = new Headers();
       headers.append("set-cookie", "cart=abc123; path=/; HttpOnly");
@@ -38,9 +40,9 @@ test("fetches the quote with the cart cookie, then serves the repeat from cache"
   const first = await getShippingQuote({ ...base, fetchImpl: fakeFetch(calls) });
   assert.equal(first.status, "ok");
   if (first.status === "ok") { assert.equal(first.source, "brand_rates"); assert.equal(first.options[0].priceCents, 800); }
-  assert.equal(calls.length, 2);
-  await getShippingQuote({ ...base, address: { ...base.address, zip: "30044" }, fetchImpl: fakeFetch(calls) });
-  assert.equal(calls.length, 2, "same ZIP area and cart must not call the brand again");
+  assert.equal(calls.length, 4);
+  await getShippingQuote({ ...base, address: { ...base.address, zip: "30043" }, fetchImpl: fakeFetch(calls) });
+  assert.equal(calls.length, 4, "same ZIP and cart must not call the brand again");
 });
 
 test("falls back to the flat rate when the brand lookup fails, and is unavailable without one", async () => {
@@ -66,8 +68,55 @@ test("rejects bad input without touching the network", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("cache key ignores cart order and uses the ZIP area for US addresses", () => {
+test("cache key ignores cart order and uses the full ZIP for US addresses", () => {
   const a = quoteCacheKey("h", [{ variantId: "2", quantity: 1 }, { variantId: "1", quantity: 2 }], { country: "US", zip: "30043" });
   const b = quoteCacheKey("h", [{ variantId: "1", quantity: 2 }, { variantId: "2", quantity: 1 }], { country: "US", zip: "30044" });
-  assert.equal(a, b);
+  assert.notEqual(a, b);
+  assert.equal(a, quoteCacheKey("h", [{ variantId:"1",quantity:2 },{ variantId:"2",quantity:1 }], {country:"US",zip:"30043"}));
+});
+
+test("selects the US market, checks cart contents and rejects non-USD prices", async () => {
+  clearShippingQuoteCache();
+  const calls: string[] = [];
+  const mock = fakeFetch(calls,{rates:{shipping_rates:[{price:"7.99",currency:"EUR"}]}});
+  const result = await getShippingQuote({...base, address:{country:"US",zip:"30303"}, fetchImpl: async (url,init)=>{
+    if(String(url).endsWith("/localization")) {
+      assert.equal(new URLSearchParams(String(init?.body)).get("country_code"),"US");
+    }
+    return mock(url,init);
+  }});
+  assert.equal(result.status,"unavailable");
+  assert.match(calls[0],/localization$/);
+  assert.equal((await getShippingQuote({...base,items:[{variantId:"222",quantity:1}],fetchImpl:fakeFetch([])})).status,"unavailable");
+});
+
+test("empty options never use fallback, and a failed quote cannot poison the next lookup", async () => {
+  clearShippingQuoteCache();
+  const first = await getShippingQuote({...base,fetchImpl:fakeFetch([],{rates:{shipping_rates:[]}}),fallback:{name:"flat",priceCents:100}});
+  assert.equal(first.status,"unavailable");
+  const calls:string[]=[];
+  const second=await getShippingQuote({...base,fetchImpl:fakeFetch(calls)});
+  assert.equal(second.status,"ok");
+  await getShippingQuote({...base,fresh:true,fetchImpl:fakeFetch(calls)});
+  assert.equal(calls.length,8);
+  assert.equal(parseShippingRates({shipping_rates:[{price:null},{price:""},{price:false},{price:"0.00"}]}).length,1);
+});
+
+test("checkout waits for a complete ZIP and never substitutes the general estimate", async () => {
+  const { priceShipping } = await import("@/lib/checkout-data");
+  const brand = {slug:"shop", flatRateCents:null as number | null};
+  const groups = [{brandSlug:"shop",lines:[{variantId:"123",quantity:1}],storeUrl:"https://shop.example"}];
+  const settings = {defaultShippingCents:1500,defaultShippingName:"Estimate"};
+  const quote = async (postalCode:string) => priceShipping(groups as any,[{brand}] as any,{country:"US",postalCode},settings as any);
+  const original = globalThis.fetch;
+  let calls=0;
+  try {
+    globalThis.fetch = async () => {calls++; throw new Error("offline");};
+    assert.equal((await quote("303")).shop,null);
+    assert.equal(calls,0);
+    assert.equal((await quote("30303")).shop,null);
+    assert.ok(calls>0);
+    brand.flatRateCents=0;
+    assert.equal((await quote("30303")).shop?.cents,0);
+  } finally {globalThis.fetch=original;}
 });

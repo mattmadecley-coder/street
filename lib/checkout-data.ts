@@ -122,25 +122,22 @@ export function cleanDestination(raw: unknown): Destination {
   };
 }
 
-const RATE_LOOKUP_BUDGET_MS = 9_000;
-
-/** Shipping per brand: the brand's own live rate when it can be fetched in time, else its flat rate, else the store default. */
-export async function priceShipping(groups: QuoteGroup[], products: ProductRecord[], destination: Destination, settings: CommerceSettings): Promise<Record<string, ShippingChoice>> {
+export async function priceShipping(groups: QuoteGroup[], products: ProductRecord[], destination: Destination, settings: CommerceSettings, fresh = false): Promise<Record<string, ShippingChoice | null>> {
   const byBrand = new Map(products.map((product) => [product.brand.slug, product.brand]));
-  const entries = await Promise.all(groups.map(async (group): Promise<[string, ShippingChoice]> => {
+  const entries = await Promise.all(groups.map(async (group): Promise<[string, ShippingChoice | null]> => {
     const brand = byBrand.get(group.brandSlug)!;
-    const fallback = fallbackShipping(brand, settings);
+    const fallback = brand.flatRateCents == null ? null : fallbackShipping(brand, settings);
     const numericItems = group.lines.every((line) => line.variantId && /^\d+$/.test(line.variantId));
-    if (!destination.postalCode || !numericItems) return [group.brandSlug, fallback];
+    if (!destination.postalCode || !numericItems || (destination.country === "US" && !/^\d{5}(-\d{4})?$/.test(destination.postalCode))) return [group.brandSlug, fallback];
     try {
-      const lookup = getShippingQuote({
+      const result = await getShippingQuote({
+        fresh,
         storeUrl: group.storeUrl,
         items: group.lines.map((line) => ({ variantId: line.variantId as string, quantity: Math.min(line.quantity, MAX_LINE_QUANTITY) })),
         address: { country: destination.country, province: destination.state, zip: destination.postalCode },
-        fallback: { name: fallback.name, priceCents: fallback.cents },
       });
-      const result = await Promise.race([lookup, new Promise<null>((resolve) => setTimeout(() => resolve(null), RATE_LOOKUP_BUDGET_MS))]);
-      if (result && result.status === "ok" && result.source === "brand_rates" && result.options[0]) {
+      if (result.status === "unavailable" && result.reason === "no delivery options") return [group.brandSlug, null];
+      if (result.status === "ok" && result.source === "brand_rates" && result.options[0]) {
         const best = result.options[0];
         return [group.brandSlug, { name: best.name, cents: best.priceCents, source: "brand_rates", daysMin: best.transitDaysMin, daysMax: best.transitDaysMax }];
       }
@@ -153,13 +150,13 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
 }
 
 /** The whole server-side price: load, validate, price shipping, total. */
-export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings } = {}): Promise<{ taxCalculationId?: string; quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination }> {
+export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings; freshShipping?: boolean } = {}): Promise<{ taxCalculationId?: string; quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination }> {
   const settings = options.settings ?? await getCommerceSettings();
   const cart = cleanCart(cartRaw).filter((line) => line.quantity > 0);
   const destination = cleanDestination(destinationRaw);
   const products = await loadProducts(cart.map((line) => line.productId));
   const planned = planCart(cart, products, destination.country);
-  const shipping = planned.groups.length ? await priceShipping(planned.groups, products, destination, settings) : {};
+  const shipping = planned.groups.length ? await priceShipping(planned.groups, products, destination, settings, options.freshShipping) : {};
   const quote = finishQuote(planned, shipping, destination.country, 0, settings);
   const address = settings.taxMode === "stripe" ? cleanShipTo(destinationRaw) : null;
   if (address && !quote.issues.length && quote.lines.length) {

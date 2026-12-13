@@ -69,7 +69,7 @@ export default async function AdminStorePage({ searchParams }: { searchParams: P
             <label>Support email<input name="supportEmail" type="email" defaultValue={settings.supportEmail} placeholder="hello@streetdotcom.com" /></label>
           </div>
           <div className={o.formRow}>
-            <label>Shipping when a brand has no rate ($)<input name="defaultShipping" inputMode="decimal" defaultValue={(settings.defaultShippingCents / 100).toFixed(2)} required /></label>
+            <label>Reference shipping estimate ($, never charged automatically)<input name="defaultShipping" inputMode="decimal" defaultValue={(settings.defaultShippingCents / 100).toFixed(2)} required /></label>
             <label>Name shown at checkout<input name="defaultShippingName" defaultValue={settings.defaultShippingName} maxLength={80} /></label>
           </div>
           <label style={{ display: "flex", gap: 10, alignItems: "center" }}>

@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Street shipping helper (staging)",
-  "version": "0.1.0",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "version": "1.0.0",
+  "permissions": ["activeTab", "scripting", "storage", "alarms"],
+  "background": { "service_worker": "expiry.js" },
   "action": { "default_popup": "popup.html" }
 }

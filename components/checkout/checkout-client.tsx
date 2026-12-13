@@ -173,13 +173,14 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     if (elements && quote.totalCents >= 50) elements.update({ amount: quote.totalCents });
   }, [elements, quote.totalCents]);
 
+  const waitingForShipping = quote.groups.some(group => !group.shipping);
   const hasIssues = quote.issues.length > 0;
   const closed = meta?.checkoutOpen === false;
   const emailValid = EMAIL.test(email.trim());
   const canPay = Boolean(stripe && elements) && !paying && !quoting && !quoteError && !hasIssues && !closed && quote.totalCents >= 50;
 
   const pay = useCallback(async () => {
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || !canPay) return;
     setError("");
     if (!emailValid) {
       setError("Enter a valid email address.");
@@ -248,13 +249,13 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     } finally {
       setPaying(false);
     }
-  }, [stripe, elements, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note]);
+  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note]);
 
   return (
     <div className="co-layout">
       <button type="button" className="co-summary-toggle" aria-expanded={summaryOpen} onClick={() => setSummaryOpen((open) => !open)}>
         <span>{summaryOpen ? "Hide" : "Show"} order summary</span>
-        <strong>{formatCents(quote.totalCents)}</strong>
+        <strong>{waitingForShipping ? "Pending" : formatCents(quote.totalCents)}</strong>
       </button>
       <aside className={`co-summary${summaryOpen ? " open" : ""}`} aria-label="Order summary">
         <Summary quote={quote} quoting={quoting} />
@@ -264,7 +265,8 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         {meta?.testMode ? <p className="co-test" role="note">Test mode: payments are not real. Use card 4242 4242 4242 4242, any future date, any code.</p> : null}
         {closed ? <p className="co-alert" role="alert">Checkout is closed right now. Please try again soon.</p> : null}
         {quoteError ? <p className="co-alert" role="alert">{quoteError}</p> : null}
-        {quote.issues.map((issue, index) => (
+        {waitingForShipping && addressComplete && !quoting && <button type="button" className="co-link-button" onClick={() => window.dispatchEvent(new Event("street:requote"))}>Retry shipping</button>}
+        {quote.issues.filter(issue => issue.code !== "shipping" || (addressComplete && !quoting)).map((issue, index) => (
           <p className="co-alert" role="alert" key={`${issue.code}-${index}`}>{issue.message} <Link href="/cart">Change cart</Link></p>
         ))}
         {quote.priceIncreases.length ? <p className="co-info" role="status">A price went up since you added it. The total shown is the current price.</p> : null}
@@ -304,7 +306,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
                   <div className="co-ship-row" key={group.brandSlug}>
                     <span>
                       <strong>{group.brandName}</strong>
-                      {group.shipping ? <small>{group.shipping.name}{transit ? ` · ${transit}` : ""}</small> : null}
+                      {group.shipping ? <small>{group.shipping.name}{transit ? ` · ${transit}` : ""}</small> : <small>{quoting ? "Checking shipping…" : addressComplete ? "No confirmed rate" : "Enter your delivery address"}</small>}
                     </span>
                     <span>{group.shipping ? formatCents(group.shipping.cents, { free: "Free" }) : "-"}</span>
                   </div>
@@ -358,7 +360,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
         <div className="co-pay-bar">
           <button type="submit" className="co-pay" disabled={!canPay} data-ready={paymentComplete && addressComplete && emailValid ? "yes" : "no"}>
-            {paying ? "Processing…" : quoting ? "Updating total…" : `Pay ${formatCents(quote.totalCents)}`}
+            {paying ? "Processing…" : quoting ? "Updating total…" : waitingForShipping ? "Shipping pending" : `Pay ${formatCents(quote.totalCents)}`}
           </button>
         </div>
       </form>
@@ -393,7 +395,7 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
         <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
         <div><dt>Shipping</dt><dd>{quote.groups.some((g) => !g.shipping) ? "-" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
         {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
-        <div className="co-total"><dt>Total</dt><dd>{formatCents(quote.totalCents)}</dd></div>
+        <div className="co-total"><dt>Total</dt><dd>{quote.groups.some(g => !g.shipping) ? "Pending" : formatCents(quote.totalCents)}</dd></div>
       </dl>
     </div>
   );

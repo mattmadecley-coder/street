@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   if (!shipTo) return NextResponse.json({ error: "Enter your delivery address.", field: "address" }, { status: 400 });
 
   try {
-    const { quote, settings, taxCalculationId } = await computeQuote(body.items, shipTo);
+    const { quote, settings, taxCalculationId } = await computeQuote(body.items, shipTo, { freshShipping: true });
     if (!settings.checkoutEnabled) return NextResponse.json({ error: "Checkout is closed right now. Please try again soon.", quote: publicQuote(quote) }, { status: 409 });
     if (quote.issues.length) return NextResponse.json({ error: quote.issues[0].message, quote: publicQuote(quote) }, { status: 409 });
     if (quote.totalCents < MIN_CHARGE_CENTS) return NextResponse.json({ error: "The order total is too small to charge." }, { status: 400 });

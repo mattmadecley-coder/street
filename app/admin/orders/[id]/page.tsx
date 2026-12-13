@@ -122,7 +122,8 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
           data-street-delivery={canManage && paid && order.is_test && order.ship_to && !["cancelled", "returned", "delivered"].includes(order.fulfillment_status)
             ? JSON.stringify({
                 number: order.order_number, address: order.ship_to,
-                sources: items.filter(item => brandOrders.some(b => b.brand_slug === item.brand_slug && b.status === "queued")).map(item => item.source_url).filter(Boolean),
+                lines: items.filter(item => item.source_url && brandOrders.some(b => b.brand_slug === item.brand_slug && b.status === "queued"))
+                  .map(item => ({ brand: item.brand_slug, url: item.source_url, title: item.title, variant: item.variant_label, quantity: item.quantity })),
               }) : undefined}
         >{formatAddress(order.ship_to) || "No address."}</address>
         {order.stripe_payment_intent_id ? <p className={o.muted}>Stripe payment {order.stripe_payment_intent_id}{order.stripe_livemode ? "" : " (test mode)"}</p> : null}
