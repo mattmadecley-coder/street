@@ -37,7 +37,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 async function RelatedProducts({ product }: { product: StreetProduct }) {
   const related = await getRelatedProducts(product, 8);
   if (!related.length) return null;
-  return <section className="shell product-recommendations" aria-labelledby="related-products"><div className="section-head"><div><p className="eyebrow">Keep discovering</p><h2 id="related-products" className="section-title">{related.some((item) => item.brandSlug === product.brandSlug) ? `More from ${product.brandName}` : "You may also like"}</h2></div><Link className="link-small" href={`/brands/${product.brandSlug}`}>View brand</Link></div><div className="grid">{related.map((item, index) => <ProductCard key={item.id} product={item} position={index + 1} sourceComponent="product_recommendations" />)}</div></section>;
+  return <section className="shell product-recommendations" aria-labelledby="related-products"><div className="section-head"><div><p className="eyebrow">Keep shopping</p><h2 id="related-products" className="section-title">{related.some((item) => item.brandSlug === product.brandSlug) ? `More from ${product.brandName}` : "You may also like"}</h2></div><Link className="link-small" href={`/brands/${product.brandSlug}`}>View brand</Link></div><div className="grid">{related.map((item, index) => <ProductCard key={item.id} product={item} position={index + 1} sourceComponent="product_recommendations" />)}</div></section>;
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -65,7 +65,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       url: `${siteBase}/products/${product.slug}`,
       priceCurrency: "USD",
       price: product.price.toFixed(2),
-      availability: product.stockStatus === "in_stock" ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: product.resaleEnabled !== false && product.stockStatus === "in_stock" ? (product.isPreorder ? "https://schema.org/PreOrder" : "https://schema.org/InStock") : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: { "@type": "Organization", name: "Street" },
       hasMerchantReturnPolicy: {

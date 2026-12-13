@@ -18,7 +18,11 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: NON_INDEXABLE_CATALOG_PARAMS.map((param) => `/catalog?*${param}=*`),
+      disallow: [
+        ...NON_INDEXABLE_CATALOG_PARAMS.map((param) => `/catalog?*${param}=*`),
+        // Private or one-person pages: nothing here belongs in search results.
+        "/cart", "/checkout", "/account", "/orders/", "/admin", "/api/",
+      ],
     },
     sitemap: `${siteUrl}/sitemap.xml`,
   };

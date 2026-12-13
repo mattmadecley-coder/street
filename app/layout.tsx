@@ -21,11 +21,11 @@ const googleAnalyticsId = onStaging ? process.env.NEXT_PUBLIC_GA_STAGING_ID : (p
 // Cloudflare Web Analytics token from dashboard > Analytics & Logs > Web Analytics > Add a site.
 // It's meant to be public (it ships in every page's HTML), so no fallback secret to worry about here.
 const cloudflareBeaconToken = process.env.NEXT_PUBLIC_CF_BEACON_TOKEN;
-const title = "Street — Discover independent streetwear";
+const title = "Street — Independent streetwear, shipped worldwide";
 // Homepage <title> also carries "streetdotcom" so a search for the domain-style
 // name matches the page text exactly, not just the URL.
-const homeTitle = "Street (streetdotcom) — Discover independent streetwear";
-const description = "Street (streetdotcom) is a search engine for independent streetwear brands — browse them all in one place, then buy straight from the brand.";
+const homeTitle = "Street (streetdotcom) — Independent streetwear, shipped worldwide";
+const description = "Street (streetdotcom) is an online store for independent streetwear brands. Shop every label in one place with one checkout, worldwide shipping and 30-day returns.";
 
 // Structured data: tells Google the site's name is "Street" (also known as
 // "streetdotcom"), which is what shows as the site name in search results,
@@ -74,7 +74,7 @@ export const metadata: Metadata = {
     siteName: "Street",
     title,
     description,
-    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Street — independent streetwear discovery" }],
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Street — independent streetwear" }],
   },
   twitter: { card: "summary_large_image", title, description, images: ["/opengraph-image"] },
 };

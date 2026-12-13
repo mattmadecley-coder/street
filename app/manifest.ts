@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Street — Discover independent streetwear",
+    name: "Street — Independent streetwear",
     short_name: "Street",
-    description: "Search independent streetwear brands in one place, then buy straight from the brand.",
+    description: "Shop independent streetwear brands in one place. One checkout, worldwide shipping, 30-day returns.",
     start_url: "/",
     display: "standalone",
     background_color: "#f4f3ee",
