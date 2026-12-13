@@ -1,5 +1,6 @@
 import { streetPrices } from "@/lib/pricing";
 import { keptOutFilter } from "@/lib/store-rules";
+import { brandSlugsOf } from "@/lib/catalog-params";
 import { extractFulfillment, manualFulfillment } from "@/lib/fulfillment";
 import type { StreetProduct } from "@/lib/catalog";
 import {
@@ -219,7 +220,11 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
 
   // Brands switched off for sale never show in the shop grid, shelves or search.
   params.set("brands.resale_enabled", "eq.true");
-  if (filters.brand) params.set("brands.slug", `eq.${filters.brand}`);
+  if (filters.brand) {
+    const slugs = brandSlugsOf(filters.brand);
+    // Several brands: any of them. A value with no usable brand matches nothing.
+    params.set("brands.slug", slugs.length > 1 ? `in.(${slugs.join(",")})` : `eq.${slugs[0] ?? "-"}`);
+  }
   if (filters.group) params.set("street_group", `eq.${filters.group}`);
   if (filters.category) params.set("street_category", `eq.${filters.category}`);
   if (filters.type) params.set("street_type", `eq.${filters.type}`);
@@ -257,13 +262,29 @@ function selectedProductsPath(ids: string[]) {
  * on any failure so the caller can use the slower in-memory path -- this
  * keeps search itself the fast path without ever hard-depending on it.
  */
+/** The search function takes one brand, so several picked brands are searched one by one and merged by rank. */
 async function searchProductsRanked(tsQuery: string, filters: CatalogPageFilters): Promise<RankedSearchEntry[] | null> {
+  const slugs = brandSlugsOf(filters.brand);
+  if (slugs.length < 2) return searchProductsRankedForBrand(tsQuery, filters, slugs[0] ?? (filters.brand ? "-" : undefined));
+  const parts = await Promise.all(slugs.map((slug) => searchProductsRankedForBrand(tsQuery, filters, slug)));
+  if (parts.some((part) => part === null)) return null;
+  const seen = new Set<string>();
+  const merged: RankedSearchEntry[] = [];
+  for (const entry of (parts as RankedSearchEntry[][]).flat().sort((a, b) => b.rank - a.rank)) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    merged.push(entry);
+  }
+  return merged.slice(0, CANDIDATE_SCAN_CAP);
+}
+
+async function searchProductsRankedForBrand(tsQuery: string, filters: CatalogPageFilters, brand: string | undefined): Promise<RankedSearchEntry[] | null> {
   try {
     const rows = await supabaseRest<Array<{ id: string; brand_slug: string | null; rank: number }>>("rpc/search_products_ranked", {
       method: "POST",
       body: {
         p_tsquery: tsQuery,
-        p_brand: filters.brand ?? null,
+        p_brand: brand ?? null,
         p_group: filters.group ?? null,
         p_category: filters.category ?? null,
         p_type: filters.type ?? null,

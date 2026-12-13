@@ -1,4 +1,5 @@
 import { LegalPage, LegalSection, LegalList } from "@/components/legal-page";
+import { cleanMetaPixelId, cleanTikTokPixelId } from "@/lib/ad-pixels";
 
 export const metadata = {
   title: "Privacy Policy",
@@ -22,6 +23,8 @@ const toc = [
 ];
 
 export default function PrivacyPage() {
+  // The pixel wording only appears once a pixel is actually switched on.
+  const pixels = [cleanMetaPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID) ? "Meta" : null, cleanTikTokPixelId(process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID) ? "TikTok" : null].filter(Boolean).join(" and ");
   return (
     <LegalPage
       title="Privacy Policy"
@@ -42,6 +45,7 @@ export default function PrivacyPage() {
         <p><strong>Analytics.</strong> We use Google Analytics 4 to measure traffic and usage. Google may collect information through cookies and similar technologies as described in Google&rsquo;s own privacy policy.</p>
         <p><strong>Messages and applications.</strong> If you email us, use the contact form or submit the brand application form, we collect what you provide, which may include your name, email, order number, brand name, role, website and notes.</p>
         <p><strong>Email list.</strong> If you sign up for emails, we keep your email address and when you signed up. Each email has an unsubscribe link.</p>
+        <p><strong>Text messages.</strong> If you add your phone number to get texts, we keep the number, when you added it, and a record of what we told you at that moment (the sign-up wording, the page, and your IP address and browser) as proof of your consent. Texts are marketing messages such as new drops and cart reminders. Message frequency varies, and message and data rates may apply. Consent is not a condition of any purchase. Reply STOP to cancel or HELP for help. We do not share phone numbers for anyone else&rsquo;s marketing.</p>
       </LegalSection>
 
       <LegalSection id="cookies" title="Cookies and local storage">
@@ -54,7 +58,7 @@ export default function PrivacyPage() {
           <>A session cookie used only by Street&rsquo;s administrators to sign in to the admin dashboard.</>,
           <>Cookies set by Google Analytics for traffic measurement, and cookies set by Stripe on the checkout to help prevent fraud and take payment.</>,
         ]} />
-        <p>We do not use advertising or retargeting pixels. You can clear or block cookies and local storage in your browser settings, but your cart may not persist and checkout may not work.</p>
+        <p>{pixels ? `With your permission where the law asks for it, we use the ${pixels} advertising pixel to measure our ads and show Street to people who may like it. It sees which pages you view, what you add to your cart and what you buy. You can say no in the cookie banner, or turn it off in your browser.` : "We do not use advertising or retargeting pixels."} You can clear or block cookies and local storage in your browser settings, but your cart may not persist and checkout may not work.</p>
       </LegalSection>
 
       <LegalSection id="use" title="How we use information">
@@ -79,7 +83,7 @@ export default function PrivacyPage() {
           <><strong>Legal and safety.</strong> We may disclose information if required by law, to respond to a payment dispute, or to protect rights, safety or the integrity of the service.</>,
           <><strong>Business transfers.</strong> If Street is involved in a merger, acquisition or sale of assets, information may be transferred as part of that transaction.</>,
         ]} />
-        <p>We do not sell personal information and we do not share it for cross-context behavioral advertising.</p>
+        <p>{pixels ? `We do not sell personal information. The ${pixels} pixel, when it is on, sends the advertising company information about how you use Street so it can measure and show our ads.` : "We do not sell personal information and we do not share it for cross-context behavioral advertising."}</p>
       </LegalSection>
 
       <LegalSection id="brands" title="Information about brands">

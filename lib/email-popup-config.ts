@@ -45,7 +45,7 @@ export const EMAIL_POPUP_DEFAULTS: EmailPopupConfig = {
   phonePlaceholder: "(555) 555-5555",
   step2Button: "Finish",
   skipLabel: "No thanks",
-  smsFineprint: "By adding your number you agree to get texts from Street. Msg & data rates may apply. Reply STOP to opt out.",
+  smsFineprint: "By adding your number you agree to get recurring marketing texts from Street, like new drops and cart reminders, at this number. Consent is not a condition of any purchase. Msg frequency varies. Msg & data rates may apply. Reply STOP to cancel or HELP for help.",
   fineprint: "By signing up you agree to get emails from Street. Unsubscribe any time.",
   doneTitle: "You're on the list.",
   doneBody: "We'll email you the moment new pieces drop. Keep browsing in the meantime.",
@@ -72,4 +72,19 @@ export function mergePopupConfig(raw: unknown): EmailPopupConfig {
   out.imageZoom = Math.max(1, Math.min(3, Number(source.imageZoom ?? out.imageZoom) || 1));
   if (!/^#[0-9a-fA-F]{6}$/.test(out.accent)) out.accent = EMAIL_POPUP_DEFAULTS.accent;
   return out;
+}
+
+/**
+ * The text shown next to the phone box. Whatever was saved in the admin, it always says the
+ * three things a text-message sign-up must say: how to stop (STOP), how to get help (HELP),
+ * and that rates may apply. The same text is saved with the sign-up as the consent record.
+ */
+export function smsConsentText(fineprint: string | null | undefined): string {
+  let text = (fineprint ?? "").trim();
+  if (!text) text = EMAIL_POPUP_DEFAULTS.smsFineprint;
+  const lower = text.toLowerCase();
+  const extras: string[] = [];
+  if (!/msg\s*&\s*data|message and data|data rates/.test(lower)) extras.push("Msg & data rates may apply.");
+  if (!/\bstop\b/.test(lower) || !/\bhelp\b/.test(lower)) extras.push("Reply STOP to cancel or HELP for help.");
+  return extras.length ? `${text} ${extras.join(" ")}` : text;
 }

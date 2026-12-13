@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import type { EmailPopupConfig } from "@/lib/email-popup-config";
+import { smsConsentText, type EmailPopupConfig } from "@/lib/email-popup-config";
 
 const SUPPRESS_KEY = "street-email-popup-v1";
 const PAGES_KEY = "street-popup-pages-v1";
@@ -102,7 +102,7 @@ export function EmailPopupView(props: ViewProps) {
             {error ? <p role="alert" style={{ margin: "0 0 10px", fontSize: 13, color: "#b3261e" }}>{error}</p> : null}
             <button type="submit" disabled={!validPhone || busy} style={primary(validPhone)}>{busy ? "Saving…" : config.step2Button}</button>
             <button type="button" onClick={props.onSkip} style={link}>{config.skipLabel}</button>
-            <p style={fine}>{config.smsFineprint}</p>
+            <p style={fine}>{smsConsentText(config.smsFineprint)} <a href="/terms" style={{ color: "inherit" }}>Terms</a> and <a href="/privacy" style={{ color: "inherit" }}>Privacy Policy</a>.</p>
           </form>
         ) : null}
 
@@ -221,7 +221,7 @@ export function EmailPopup({ config }: { config: EmailPopupConfig }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/email/phone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.current, phone }) });
+      const res = await fetch("/api/email/phone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.current, phone, page: window.location.pathname }) });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!data.ok) { setError(data.error ?? "Something went wrong."); track("phone_error", window.location.pathname); return; }
       track("phone_submitted", window.location.pathname);

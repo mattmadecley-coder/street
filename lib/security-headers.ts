@@ -19,6 +19,10 @@
  *  - Images may come from any https host (brand storefronts, imgproxy), which
  *    matches next.config remotePatterns.
  *
+ * Ad pixels (Meta, TikTok) are not listed on purpose. Site-wide this policy only reports, so they still run. On the
+ * checkout pages, where it is enforced, they are blocked, so nothing but Stripe, Google and Cloudflare can run next to
+ * a card form. The pixels send Add to cart and the like from the pages before checkout.
+ *
  * The checkout pages (/checkout and /checkout/success) are the one place where this policy is ENFORCED, not only
  * reported: that is where cards are typed, and blocking scripts from any other origin is what stops card skimming.
  */

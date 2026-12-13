@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { sendGAEvent } from "@next/third-parties/google";
 import { createErrorEventGate } from "@/lib/error-event-gate";
 import { CONSENT_EVENT, trackingAllowedNow } from "@/lib/consent";
+import { trackAdPixelEvent } from "@/lib/ad-pixels";
 
 const VISITOR_KEY = "street-visitor-v1";
 const SESSION_KEY = "street-session-v1";
@@ -224,6 +225,7 @@ export async function trackStreetEvent(eventType: string, details: Record<string
   };
 
   trackGoogleEvent(eventType, details);
+  trackAdPixelEvent(eventType, details);
 
   try {
     await fetch("/api/analytics", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true });

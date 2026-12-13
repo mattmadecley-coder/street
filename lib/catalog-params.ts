@@ -21,6 +21,26 @@ export type CatalogParams = {
   page?: string;
 };
 
+const BRAND_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/;
+export const MAX_BRAND_FILTERS = 12;
+
+/** The brands picked in the brand filter (`brand=a,b`) as clean slugs with no repeats. */
+export function brandSlugsOf(value?: string | null): string[] {
+  if (!value) return [];
+  const out: string[] = [];
+  for (const part of value.split(",")) {
+    const slug = part.trim();
+    if (BRAND_SLUG.test(slug) && !out.includes(slug)) out.push(slug);
+    if (out.length >= MAX_BRAND_FILTERS) break;
+  }
+  return out;
+}
+
+/** The `brand` address value for these slugs, or undefined for "all brands". */
+export function brandParamOf(slugs: string[]): string | undefined {
+  return slugs.length ? slugs.join(",") : undefined;
+}
+
 export const CATALOG_PARAM_KEYS = [
   "q", "brand", "group", "category", "type", "detail", "color", "size", "availability", "sale", "min", "max", "sort", "page",
 ] as const;
@@ -33,7 +53,7 @@ export function sanitizeCatalogParams(input: unknown): CatalogParams {
   for (const key of CATALOG_PARAM_KEYS) {
     const value = source[key];
     if (typeof value !== "string") continue;
-    const trimmed = value.trim().slice(0, 120);
+    const trimmed = value.trim().slice(0, key === "brand" ? 400 : 120);
     if (trimmed) out[key] = trimmed;
   }
   return out;
@@ -77,7 +97,17 @@ export function activeFilterChips(params: CatalogParams, brandName?: (slug: stri
   };
 
   if (params.q) chips.push({ key: "q", label: `“${params.q}”`, href: without("q") });
-  if (params.brand) chips.push({ key: "brand", label: brandName?.(params.brand) ?? params.brand, href: without("brand") });
+  if (params.brand) {
+    const slugs = brandSlugsOf(params.brand);
+    if (!slugs.length) chips.push({ key: "brand", label: params.brand, href: without("brand") });
+    for (const slug of slugs) {
+      chips.push({
+        key: slugs.length === 1 ? "brand" : `brand-${slug}`,
+        label: brandName?.(slug) ?? slug,
+        href: catalogHref({ ...params, brand: brandParamOf(slugs.filter((other) => other !== slug)) }),
+      });
+    }
+  }
 
   if (params.detail) chips.push({ key: "detail", label: params.detail, href: without("detail") });
   else if (params.type) chips.push({ key: "type", label: params.type, href: without("type", "detail") });

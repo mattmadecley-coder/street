@@ -24,7 +24,19 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   };
 }
 
-type Params = { availability?: string; sort?: string; page?: string };
+type Params = { availability?: string; sort?: string; page?: string; size?: string; color?: string; price?: string; sale?: string };
+
+// The same filters as Shop all, in a form that fits a brand page.
+const CLOTHING_SIZES = ["XXS", "XS", "S", "M", "L", "XL", "XXL"];
+const SHOE_SIZES = ["6", "7", "8", "9", "10", "11", "12", "13"];
+const COLOR_FILTERS = ["black", "white", "gray", "blue", "navy", "green", "brown", "tan", "cream", "red", "purple", "yellow", "pink"];
+const PRICE_BANDS: Array<{ value: string; label: string; min?: number; max?: number }> = [
+  { value: "0-50", label: "Under $50", max: 50 },
+  { value: "50-100", label: "$50 to $100", min: 50, max: 100 },
+  { value: "100-200", label: "$100 to $200", min: 100, max: 200 },
+  { value: "200-", label: "$200 and up", min: 200 },
+];
+const pick = (value: string | undefined, allowed: string[]) => (value && allowed.includes(value) ? value : undefined);
 
 function pageHref(slug: string, params: Params, page: number) {
   const search = new URLSearchParams();
@@ -53,7 +65,11 @@ export default async function BrandPage({ params, searchParams }: { params: Prom
   if (!brand || (await getNotForSaleBrandSlugs()).has(slug)) notFound();
 
   const requestedPage = Math.max(1, Math.floor(Number(filters.page) || 1));
-  const catalog = await getCatalogPage({ brand: slug, page: requestedPage, availability: filters.availability, sort: filters.sort });
+  const size = pick(filters.size, [...CLOTHING_SIZES, ...SHOE_SIZES, "One Size"]);
+  const color = pick(filters.color, COLOR_FILTERS);
+  const band = PRICE_BANDS.find((entry) => entry.value === filters.price);
+  const onSale = filters.sale === "1";
+  const catalog = await getCatalogPage({ brand: slug, page: requestedPage, availability: filters.availability, sort: filters.sort, size, color, min: band?.min, max: band?.max, sale: onSale });
   const products = catalog?.products ?? [];
   const total = catalog?.total ?? 0;
   const currentPage = catalog?.page ?? requestedPage;
@@ -75,9 +91,24 @@ export default async function BrandPage({ params, searchParams }: { params: Prom
 
         <section className={styles.catalog}>
           <div className={styles.catalogHead}><div><h2>All products</h2></div><p className="results">{total.toLocaleString()} {total === 1 ? "item" : "items"}</p></div>
-          <form className="filters" action={`/brands/${slug}`}>
-            <select name="availability" defaultValue={filters.availability ?? "in_stock"}><option value="in_stock">In stock</option><option value="all">Include sold out</option></select>
-            <select name="sort" defaultValue={filters.sort ?? ""}>
+          <form className="filters" action={`/brands/${slug}`} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+            <select name="availability" aria-label="Availability" defaultValue={filters.availability ?? "in_stock"}><option value="in_stock">In stock</option><option value="all">Include sold out</option></select>
+            <select name="size" aria-label="Size" defaultValue={size ?? ""}>
+              <option value="">Any size</option>
+              <optgroup label="Clothing">{CLOTHING_SIZES.map((value) => <option key={value} value={value}>{value}</option>)}</optgroup>
+              <optgroup label="Shoes">{SHOE_SIZES.map((value) => <option key={value} value={value}>{value}</option>)}</optgroup>
+              <option value="One Size">One Size</option>
+            </select>
+            <select name="color" aria-label="Color" defaultValue={color ?? ""}>
+              <option value="">Any color</option>
+              {COLOR_FILTERS.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
+            </select>
+            <select name="price" aria-label="Price" defaultValue={band?.value ?? ""}>
+              <option value="">Any price</option>
+              {PRICE_BANDS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+            </select>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 10, minHeight: 44, fontSize: 13, fontWeight: 600 }}><input type="checkbox" name="sale" value="1" defaultChecked={onSale} style={{ width: 20, height: 20, padding: 0, accentColor: "#101010" }} /> On sale</label>
+            <select name="sort" aria-label="Sort by" defaultValue={filters.sort ?? ""}>
               <option value="">Relevance</option>
               <option value="best-sellers">Best sellers</option>
               <option value="newest">Newest</option>

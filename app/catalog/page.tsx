@@ -7,7 +7,7 @@ import { PriceRangeSlider } from "@/components/price-slider";
 import { CatalogChips, CatalogNoResults } from "@/components/catalog-chips";
 import { CatalogFilterBar } from "@/components/catalog-filter-bar";
 import { CatalogGrid } from "@/components/catalog-grid";
-import { catalogHref, hasActiveFilters, type CatalogParams } from "@/lib/catalog-params";
+import { brandSlugsOf, catalogHref, hasActiveFilters, type CatalogParams } from "@/lib/catalog-params";
 import "./catalog.css";
 import { getCatalog, type StreetProduct } from "@/lib/catalog";
 import {
@@ -63,19 +63,22 @@ const NON_INDEXABLE_CATALOG_PARAMS = ["q", "color", "size", "min", "max", "sort"
 
 function indexableCatalogCanonical(params: Params) {
   const search = new URLSearchParams();
+  const pickedBrands = brandSlugsOf(params.brand);
   for (const key of ["brand", "group", "category", "type", "detail"] as const) {
-    if (params[key]) search.set(key, params[key]!);
+    if (key === "brand") {
+      if (pickedBrands.length === 1) search.set(key, pickedBrands[0]);
+    } else if (params[key]) search.set(key, params[key]!);
   }
   // A brand-only filter is the same listing as the brand's own page, so point
   // search engines at /brands/{slug} instead of indexing both.
-  if (params.brand && search.size === 1) return `/brands/${encodeURIComponent(params.brand)}`;
+  if (pickedBrands.length === 1 && search.size === 1) return `/brands/${encodeURIComponent(pickedBrands[0])}`;
   const query = search.toString();
   return query ? `/catalog?${query}` : "/catalog";
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }): Promise<Metadata> {
   const params = await searchParams;
-  const hasNonIndexableFilter = NON_INDEXABLE_CATALOG_PARAMS.some((key) => Boolean(params[key]));
+  const hasNonIndexableFilter = NON_INDEXABLE_CATALOG_PARAMS.some((key) => Boolean(params[key])) || brandSlugsOf(params.brand).length !== (params.brand ? 1 : 0);
   if (hasNonIndexableFilter) {
     // Without its own canonical this inherited the root layout's "/" — so
     // every filtered catalog URL told Google it was a copy of the homepage
@@ -179,7 +182,7 @@ function fallbackFilter(products: StreetProduct[], params: Params) {
   const query = params.q?.trim();
   const sort = normalizeCatalogSort(params.sort);
   let filtered = products.filter((product) => (
-    (!params.brand || product.brandSlug === params.brand)
+    (!params.brand || brandSlugsOf(params.brand).includes(product.brandSlug))
     && (!params.group || product.streetGroup === params.group)
     && (!params.category || product.streetCategory === params.category)
     && (!params.type || product.streetType === params.type)

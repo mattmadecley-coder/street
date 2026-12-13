@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition, type ChangeEvent } from "react";
-import { catalogHref, type CatalogParams } from "@/lib/catalog-params";
+import { brandParamOf, brandSlugsOf, catalogHref, type CatalogParams } from "@/lib/catalog-params";
+import { BrandMultiSelect } from "@/components/brand-multi-select";
 
 type BrandOption = { slug: string; name: string };
 
@@ -14,7 +15,12 @@ export function CatalogFilterBar({ params, brands }: { params: CatalogParams; br
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
-  function change(key: "brand" | "availability" | "sort") {
+  function changeBrands(slugs: string[]) {
+    const next: CatalogParams = { ...params, brand: brandParamOf(slugs) };
+    startTransition(() => router.push(catalogHref(next), { scroll: false }));
+  }
+
+  function change(key: "availability" | "sort") {
     return (event: ChangeEvent<HTMLSelectElement>) => {
       const value = event.target.value;
       const next: CatalogParams = { ...params, [key]: value || undefined };
@@ -33,11 +39,8 @@ export function CatalogFilterBar({ params, brands }: { params: CatalogParams; br
 
   return (
     <form className={`filters filters-instant${pending ? " is-pending" : ""}`} action="/catalog" aria-busy={pending}>
-      <label className="sr-only" htmlFor="filter-brand">Brand</label>
-      <select id="filter-brand" name="brand" value={params.brand ?? ""} onChange={change("brand")}>
-        <option value="">All brands</option>
-        {brands.map((brand) => <option value={brand.slug} key={brand.slug}>{brand.name}</option>)}
-      </select>
+      <BrandMultiSelect brands={brands} selected={brandSlugsOf(params.brand)} onChange={changeBrands} />
+      {params.brand ? <input type="hidden" name="brand" value={params.brand} /> : null}
       <label className="sr-only" htmlFor="filter-availability">Availability</label>
       <select id="filter-availability" name="availability" value={params.availability === "all" ? "all" : "in_stock"} onChange={change("availability")}>
         <option value="in_stock">In stock</option>

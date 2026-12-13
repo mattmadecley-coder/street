@@ -1,7 +1,7 @@
 // @ts-nocheck
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeFilterChips, catalogHref, hasActiveFilters, sanitizeCatalogParams } from "../lib/catalog-params.ts";
+import { activeFilterChips, brandParamOf, brandSlugsOf, catalogHref, hasActiveFilters, sanitizeCatalogParams } from "../lib/catalog-params.ts";
 
 test("sanitizeCatalogParams keeps known keys as short strings and drops the rest", () => {
   const result = sanitizeCatalogParams({ q: "  hoodie ", brand: "cold-culture", evil: "x", min: 5, sort: "x".repeat(500) });
@@ -68,4 +68,28 @@ test("the On sale filter is kept, shown as a chip that removes only itself, and 
   assert.equal(hasActiveFilters({ sale: "1", q: "tee" }), true, "the search itself is a filter");
   assert.equal(activeFilterChips({ sale: "1", q: "tee" }).some((chip) => chip.key === "sale"), false, "sale does nothing with a search, so it is not shown");
   assert.equal(hasActiveFilters({ sale: "0" }), false);
+});
+test("brandSlugsOf keeps clean slugs, drops repeats and junk, and stops at 12", () => {
+  assert.deepEqual(brandSlugsOf("a,b, a ,,c-d"), ["a", "b", "c-d"]);
+  assert.deepEqual(brandSlugsOf("bad slug,ok"), ["ok"]);
+  assert.deepEqual(brandSlugsOf(undefined), []);
+  assert.equal(brandSlugsOf(Array.from({ length: 30 }, (_, i) => `b${i}`).join(",")).length, 12);
+  assert.equal(brandParamOf(["a", "b"]), "a,b");
+  assert.equal(brandParamOf([]), undefined);
+});
+
+test("several brands are kept in the address and each gets its own chip that removes only that brand", () => {
+  const brand = "alpha,beta,gamma";
+  assert.equal(sanitizeCatalogParams({ brand }).brand, brand);
+  assert.equal(sanitizeCatalogParams({ brand: "x".repeat(900) }).brand.length, 400);
+  const names = { alpha: "Alpha", beta: "Beta", gamma: "Gamma" };
+  const chips = activeFilterChips({ brand, sale: "1" }, (slug) => names[slug]).filter((chip) => chip.key.startsWith("brand"));
+  assert.deepEqual(chips.map((chip) => chip.label), ["Alpha", "Beta", "Gamma"]);
+  assert.equal(chips[1].href, "/catalog?brand=alpha%2Cgamma&sale=1");
+  const single = activeFilterChips({ brand: "alpha" }, (slug) => names[slug]).find((chip) => chip.key === "brand");
+  assert.equal(single.label, "Alpha");
+  assert.equal(single.href, "/catalog");
+  // A value with no usable brand still shows a chip so the shopper can remove it.
+  const junk = activeFilterChips({ brand: "not a slug" }).find((chip) => chip.key === "brand");
+  assert.equal(junk.href, "/catalog");
 });

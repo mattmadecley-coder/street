@@ -1,5 +1,6 @@
 import { supabaseRest } from "@/lib/supabase-rest";
-import { clean, clientIp, logContactEvent, normalizePhone, rateLimited } from "@/lib/email-marketing";
+import { clean, clientIp, getLivePopupConfig, logContactEvent, normalizePhone, rateLimited } from "@/lib/email-marketing";
+import { smsConsentText } from "@/lib/email-popup-config";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,14 @@ export async function POST(request: Request) {
       body: { phone, phone_added_at: now, consent_sms_at: now, updated_at: now },
     });
     if (!rows[0]) return Response.json({ ok: false, error: "Signup not found." }, { status: 404 });
-    await logContactEvent(rows[0].id, "phone_added", {});
+    // The consent record: the exact words shown, when, from where, and which device.
+    const shown = smsConsentText((await getLivePopupConfig()).smsFineprint);
+    await logContactEvent(rows[0].id, "phone_added", {
+      sms_consent_text: shown,
+      sms_consent_page: clean(body.page, 200),
+      sms_consent_ip: clientIp(request),
+      sms_consent_user_agent: clean(request.headers.get("user-agent"), 300),
+    });
     return Response.json({ ok: true });
   } catch (error) {
     console.error("email phone failed", error);
