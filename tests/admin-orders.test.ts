@@ -5,7 +5,7 @@ import * as db from "./fakes/supabase-rest.ts";
 import { clearCommerceSettingsCache } from "../lib/commerce-settings.ts";
 import {
   cancelBrandOrder, cancelPaidOrder, cleanUrl, clearBrandOrderFlag, completeReturn, declineRequest, deriveFulfillment, flagBrandOrder, markBrandOrderDelivered,
-  markBrandOrderPlaced, parseMoneyToCents, refundAmount, saveBrandTracking, saveInternalNote, syncOrderFulfillment,
+  markBrandOrderPlaced, parseMoneyToCents, refundAmount, saveBrandTracking, saveInternalNote, sendDelayNote, syncOrderFulfillment,
 } from "../lib/admin-orders.ts";
 
 const ORDER = "11111111-1111-4111-8111-111111111111";
@@ -260,4 +260,23 @@ test("a shipped part cannot be cancelled this way, and a refund never goes past 
   const result = await cancelBrandOrder({ brandOrderId: B2, reason: "x", actor: "Matt" }, { refund: okRefund(calls), email: noEmail });
   assert.equal(result.ok, true);
   assert.equal(calls[0].amountCents, 300, "only the 3.00 still refundable");
+});
+test("a delay note emails the buyer, is logged, and needs a message", async () => {
+  const sent = [];
+  const email = async (kind, ctx) => { sent.push({ kind, message: ctx.message }); return { sent: true, id: "e1" }; };
+  assert.equal((await sendDelayNote({ orderId: ORDER, message: "   ", actor: "Matt" }, { email })).ok, false);
+  const result = await sendDelayNote({ orderId: ORDER, message: "Restocking, about two weeks.", actor: "Matt" }, { email });
+  assert.equal(result.ok, true);
+  assert.deepEqual(sent, [{ kind: "delayed", message: "Restocking, about two weeks." }]);
+  assert.ok(events().includes("delay_note_sent"));
+});
+
+test("a delay note is refused on a finished order, and says so when no email could be sent", async () => {
+  const email = async () => ({ sent: false, reason: "not_configured" });
+  seed({ fulfillment: "cancelled", brands: ["cancelled", "cancelled"] });
+  assert.equal((await sendDelayNote({ orderId: ORDER, message: "Late", actor: "Matt" }, { email })).ok, false);
+  seed();
+  const result = await sendDelayNote({ orderId: ORDER, message: "Late", actor: "Matt" }, { email });
+  assert.equal(result.ok, true);
+  assert.match(result.message, /not sent/);
 });

@@ -9,7 +9,7 @@ import { can } from "@/lib/admin-permissions";
 import { adminLabel, formatAddress, loadOrderDetail, orderMoney } from "@/lib/admin-orders-data";
 import { formatCents } from "@/lib/money";
 import { BrandOrderControls } from "../brand-order-controls";
-import { cancelOrderAction, completeReturnAction, declineRequestAction, refundAction, saveNoteAction } from "../actions";
+import { cancelOrderAction, completeReturnAction, declineRequestAction, refundAction, saveNoteAction, sendDelayNoteAction } from "../actions";
 import o from "../orders.module.css";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +39,7 @@ function describeEvent(kind: string, detail: Record<string, unknown>): string {
     case "return_completed": return `Return closed, ${formatCents(cents ?? 0)} refunded`;
     case "email_not_sent": return `Email not sent (${detail.kind ?? ""}): ${detail.reason ?? ""}`;
     case "note_saved": return "Internal note saved";
+    case "delay_note_sent": return `Delay note ${detail.emailed === false ? "saved (email not sent)" : "emailed to the buyer"}${detail.message ? `: ${detail.message}` : ""}`;
     default: return kind.replace(/_/g, " ");
   }
 }
@@ -220,6 +221,18 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
               <tbody>{refunds.map((r) => <tr key={r.stripe_refund_id ?? `${r.refunded_at}-${r.amount}`}><td>{formatCents(Math.round(Number(r.amount) * 100))}</td><td>{when(r.refunded_at)}</td><td>{r.reason ?? ""}</td><td>{r.created_by ?? ""}</td></tr>)}</tbody>
             </table>
           ) : null}
+        </section>
+      ) : null}
+
+      {canManage && paid && !["cancelled", "returned", "delivered"].includes(order.fulfillment_status) ? (
+        <section className={styles.section}>
+          <div className={styles.sectionHead}><h2>Tell the buyer about a delay</h2></div>
+          <form action={sendDelayNoteAction} className={o.forms}>
+            <input type="hidden" name="orderId" value={order.id} />
+            <input type="hidden" name="return" value={returnTo} />
+            <label>What to tell them (emailed to {order.email})<textarea name="message" rows={2} maxLength={500} required placeholder="The brand is restocking. We expect to ship in about two weeks." /></label>
+            <ConfirmSubmitButton confirmText={`This emails ${order.email} that the order is taking longer. It also reminds them they can cancel before it ships.`} confirmTitle="Email the buyer?" confirmLabel="Send email" pendingText="Sending..." className={styles.buttonSecondary}>Send delay email</ConfirmSubmitButton>
+          </form>
         </section>
       ) : null}
 

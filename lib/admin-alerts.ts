@@ -10,6 +10,7 @@ import { addDaysToYmd, parseDateInput, resolveDateRange, ymdToInputValue } from 
 import { getAdminTimeZone } from "@/lib/admin-timezone";
 import { hasSupabaseCatalog, supabaseRestPage } from "@/lib/supabase-rest";
 import { createSharedResult } from "@/lib/shared-result";
+import { computeStoreAlerts, mergeStoreAlerts } from "@/lib/store-alerts";
 
 
 export type { Alert };
@@ -70,7 +71,7 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
     .filter(({ status }) => !status?.lastSuccessAt || new Date(status.lastSuccessAt).getTime() < staleCutoff)
     .map(({ brand }) => brand.name);
 
-  return evaluateAlertRules({
+  const analyticsAlerts = evaluateAlertRules({
     nowMs,
     latestEventAtMs: latestRead.rows[0] ? new Date(latestRead.rows[0].created_at).getTime() : 0,
     current: currentRollup && previousRollup ? currentRollup.stats : buildWindowStats(inWindow(events, window.startMs, window.endMs), inWindow(clicks, window.startMs, window.endMs)),
@@ -81,6 +82,12 @@ export async function computeAdminAlerts(thresholds: AlertThresholds = DEFAULT_A
     staleBrandNames,
     truncated,
   }, thresholds);
+  // Orders and payments: late orders, sold-out items, failed payments, refunds, chargebacks.
+  const storeAlerts = await computeStoreAlerts(nowMs).catch((error) => {
+    console.error("Street store alerts failed", error);
+    return [];
+  });
+  return mergeStoreAlerts(analyticsAlerts, storeAlerts);
 }
 
 export type AlertView = {

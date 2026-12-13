@@ -7,7 +7,7 @@ import { recordAudit } from "@/lib/audit";
 import { refundCapCents, type Permission } from "@/lib/admin-permissions";
 import {
   brandOrderRefundCents, cancelBrandOrder, cancelPaidOrder, clearBrandOrderFlag, completeReturn, declineRequest, flagBrandOrder, markBrandOrderDelivered, markBrandOrderPlaced,
-  orderRefundableCents, parseMoneyToCents, refundAmount, saveBrandTracking, saveInternalNote, type ActionResult,
+  orderRefundableCents, parseMoneyToCents, refundAmount, saveBrandTracking, saveInternalNote, sendDelayNote, type ActionResult,
 } from "@/lib/admin-orders";
 
 /** Only ever send the person back to an Orders page of ours. */
@@ -75,6 +75,10 @@ export async function flagAction(formData: FormData) {
 
 export async function clearFlagAction(formData: FormData) {
   await run("orders.manage", formData, "flag_cleared", "Cleared a flag on a brand order", (actor) => clearBrandOrderFlag({ brandOrderId: text(formData, "brandOrderId"), actor }));
+}
+
+export async function sendDelayNoteAction(formData: FormData) {
+  await run("orders.manage", formData, "delay_note", "Emailed the buyer about a delay", (actor) => sendDelayNote({ orderId: text(formData, "orderId"), message: formData.get("message"), actor }));
 }
 
 export async function saveNoteAction(formData: FormData) {

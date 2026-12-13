@@ -46,13 +46,14 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Operations",
     items: [
       { href: "/admin/orders", label: "Orders", icon: "send", permission: "orders.view" },
+      { href: "/admin/customers", label: "Customers", icon: "users", permission: "orders.view" },
       { href: "/admin/activity", label: "Activity", icon: "clock", permission: "audit.view" },
     ],
   },
   {
     label: "Settings",
     items: [
-      { href: "/admin/store", label: "Store", icon: "tag", permission: "commerce.write", also: ["/admin/store/brands", "/admin/store/prices"], exact: true },
+      { href: "/admin/store", label: "Store", icon: "tag", permission: "commerce.write", also: ["/admin/store/brands", "/admin/store/prices", "/admin/store/emails"], exact: true },
       { href: "/admin/settings", label: "Settings", icon: "settings", permission: "settings.write" },
       { href: "/admin/team", label: "Team", icon: "users", permission: "team.manage" },
     ],
@@ -72,7 +73,7 @@ export const PALETTE_PAGES: Array<{ href: string; label: string; hint: string }>
   { href: "/admin/brands/new", label: "Add a new brand", hint: "Action" },
   { href: "/admin/products?status=needs_review", label: "Review products that need review", hint: "Action" },
   { href: "/admin/email/analytics", label: "Email analytics", hint: "Marketing · Email" },
-  { href: "/admin/email/contacts", label: "Customers", hint: "Marketing · Email" },
+  { href: "/admin/email/contacts", label: "Email contacts", hint: "Marketing · Email" },
   { href: "/admin/email/campaigns", label: "Campaigns", hint: "Marketing · Email" },
   { href: "/admin/email/segments", label: "Segments", hint: "Marketing · Email" },
   { href: "/admin/email/templates", label: "Templates", hint: "Marketing · Email" },

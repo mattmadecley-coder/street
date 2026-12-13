@@ -306,6 +306,19 @@ export async function completeReturn(input: { requestId: string; refundCents: nu
   return done(`Return closed and $${(result.refundCents / 100).toFixed(2)} refunded.${sent.sent ? "" : " The email was not sent (no email service is set up)."}`);
 }
 
+/** Tells the buyer an order is taking longer than expected. Only for paid orders that are not finished. */
+export async function sendDelayNote(input: { orderId: string; message: unknown; actor: string }, deps: Deps = {}): Promise<ActionResult> {
+  const email = deps.email ?? sendOrderEmail;
+  const order = await getOrderById(input.orderId);
+  if (!order || order.status !== "paid") return fail("Only a paid order can get a delay note.");
+  if (["cancelled", "returned", "delivered"].includes(order.fulfillment_status)) return fail("This order is already finished.");
+  const message = cleanText(input.message, 500);
+  if (!message) return fail("Write a line for the buyer about the delay.");
+  const sent = await email("delayed", { ...(await emailContext(order)), message }, { idempotencyKey: `order-${order.id}-delayed-${Math.floor(Date.now() / 60_000)}` });
+  await recordOrderEvent(order.id, "delay_note_sent", { message, emailed: sent.sent }, input.actor);
+  return done(sent.sent ? "The buyer has been emailed." : "The email was not sent (no email service is set up). The note is saved in the history.");
+}
+
 export async function saveInternalNote(input: { orderId: string; note: unknown; actor: string }): Promise<ActionResult> {
   const order = await getOrderById(input.orderId);
   if (!order) return fail("We could not find that order.");

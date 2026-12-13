@@ -270,7 +270,7 @@ async function StoreSection({ startMs, endMs, label }: { startMs: number; endMs:
       <div className="adm-tiles">
         <StatTile label="Orders" value={report.orders.toLocaleString()} href="/admin/orders?view=all" />
         <StatTile label="Sales" value={formatCents(report.salesCents)} note={`${formatCents(report.refundedCents)} refunded`} />
-        <StatTile label="Profit" value={formatCents(report.profitCents)} note={report.allCostsKnown ? "From real costs" : "Estimate: brand costs not all entered yet"} />
+        <StatTile label="Profit" value={formatCents(report.profitCents)} note={report.orders === 0 ? undefined : report.allCostsKnown ? "From real costs" : "Estimate: brand costs not all entered yet"} />
         <StatTile label="To buy now" value={work ? work.toBuy.toLocaleString() : "Unavailable"} href="/admin/orders" note={work && work.requests ? `${work.requests} request${work.requests === 1 ? "" : "s"} waiting` : undefined} />
       </div>
       {report.truncated ? <p className={styles.rowMeta}>This range has more orders than can be added up at once. Pick a shorter range for exact numbers.</p> : null}
