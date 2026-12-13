@@ -269,17 +269,17 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const firstPiece = total ? (currentPage - 1) * CATALOG_PAGE_SIZE + 1 : 0;
   const lastPiece = Math.min(currentPage * CATALOG_PAGE_SIZE, total);
   const brandOptions = (await getAllBrands()).sort((a, b) => a.name.localeCompare(b.name));
-  const heading = params.detail || params.type || params.category || params.group || "Shop all";
+  const heading = params.detail || params.type || params.category || params.group || (params.sort === "newest" ? "New in" : "Shop all");
 
   return (
     <main>
       <Header />
       <div className="shell">
         <div className="catalog-top">
-          <div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Street catalog</p><h1>{heading}</h1></div>
+          <div><h1>{heading}</h1></div>
           <p className="results">
-            Showing {firstPiece}–{lastPiece} of {total.toLocaleString()} pieces<br />
-            {params.q ? <>Results for &ldquo;{params.q}&rdquo; · <Link className="link-small" href={clearParamHref(params, "q")}>Clear search</Link></> : sourceLabel}
+            {total.toLocaleString()} {total === 1 ? "item" : "items"}{totalPages > 1 ? <> · {firstPiece.toLocaleString()}–{lastPiece.toLocaleString()}</> : null}
+            {params.q ? <><br />Results for &ldquo;{params.q}&rdquo; · <Link className="link-small" href={clearParamHref(params, "q")}>Clear search</Link></> : databasePage ? null : <><br />{sourceLabel}</>}
           </p>
         </div>
         <div className="catalog-layout">
@@ -318,7 +318,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
             {products.length ? (
               <div className="grid">{products.map((product, index) => <ProductCard key={product.id} product={product} searchQuery={params.q} position={(currentPage - 1) * CATALOG_PAGE_SIZE + index + 1} priority={index < 16} />)}</div>
             ) : (
-              <div className="empty"><p>No pieces match those filters.</p><a className="link-small" href="/catalog">Reset filters</a></div>
+              <div className="empty"><p>Nothing matches those filters.</p><a className="link-small" href="/catalog">Reset filters</a></div>
             )}
             {total > CATALOG_PAGE_SIZE ? <nav aria-label="Catalog pages" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, margin: "28px 0 12px", fontSize: 12 }}>
               {currentPage > 1 ? <Link className="link-small" href={catalogHref(params, currentPage - 1)}>← Previous</Link> : <span />}

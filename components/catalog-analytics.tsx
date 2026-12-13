@@ -8,7 +8,7 @@ const FILTER_KEYS = ["brand", "group", "category", "type", "detail", "color", "s
 
 function catalogResultsCount() {
   const label = document.querySelector<HTMLElement>(".catalog-top .results")?.textContent ?? "";
-  const match = label.match(/of\s+([\d,]+)\s+pieces/i);
+  const match = label.match(/([\d,]+)\s+(?:items?|pieces)/i);
   if (!match) return undefined;
   const value = Number(match[1].replace(/,/g, ""));
   return Number.isFinite(value) ? value : undefined;

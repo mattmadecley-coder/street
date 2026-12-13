@@ -43,9 +43,18 @@ export default async function HomePage() {
       <div className="shell">
         <section className={`hero ${styles.heroVideo}`}>
           <HeroMedia videoUrl={heroVideoUrl} imageUrl={heroImageUrl} className={styles.heroMedia} />
+          <div className={styles.heroShade} aria-hidden="true" />
+          <div className={styles.heroCopy}>
+            <h1>Independent streetwear, all in one place.</h1>
+            <Link href="/catalog" className={styles.heroButton}>Shop all</Link>
+          </div>
           {featuredBrand ? <Link href={`/brands/${featuredBrand.slug}`} className={styles.brandSpotlight} aria-label={`View ${featuredBrand.name}`}><span className={styles.brandSpotlightLabel}>{settings.featured_brand_cta_label || "Shop this brand"}</span>{featuredBrand.logoUrl ? <CatalogImage src={featuredBrand.logoUrl} widthHint={360} fallback={<strong>{featuredBrand.name}</strong>} alt={featuredBrand.name} width={300} height={76} sizes="(max-width: 840px) 150px, 118px" className={styles.brandSpotlightLogo} style={featuredBrand.logoInvert ? { filter: "invert(1)" } : undefined} /> : <strong>{featuredBrand.name}</strong>}</Link> : null}
         </section>
-        <Link href="/catalog" className="shop-all"><span>Shop all</span><span>→</span></Link>
+        <ul className={styles.trustRow} aria-label="Why shop on Street">
+          <li>Worldwide shipping</li>
+          <li>30-day returns</li>
+          <li>Secure payment</li>
+        </ul>
 
         {featuredBrand && featured.length ? (
           <section className="section">
@@ -67,7 +76,7 @@ export default async function HomePage() {
           </section>
         ) : null}
 
-        {categoryShowcase.length ? <section className="section"><div className="section-head"><div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Browse</p><h2 className="section-title">Shop by category</h2></div></div><div className={styles.categoryGrid}>{categoryShowcase.map((item) => <Link key={`${item.group}-${item.category}`} href={`/catalog?group=${encodeURIComponent(item.group)}&category=${encodeURIComponent(item.category)}`} className={styles.categoryTile}>{item.imageUrl ? <CatalogImage src={item.imageUrl} widthHint={900} fallback={<div className={styles.categoryTileFallback} />} alt={item.category} fill loading="lazy" fetchPriority="low" sizes="(max-width: 840px) 50vw, 25vw" placeholder="blur" blurDataURL={MEDIA_BLUR_DATA_URL} /> : <div className={styles.categoryTileFallback} />}<span className={styles.categoryTileLabel}><strong>{item.category}</strong><em>{item.count} piece{item.count === 1 ? "" : "s"}</em></span></Link>)}</div></section> : null}
+        {categoryShowcase.length ? <section className="section"><div className="section-head"><div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Browse</p><h2 className="section-title">Shop by category</h2></div></div><div className={styles.categoryGrid}>{categoryShowcase.map((item) => <Link key={`${item.group}-${item.category}`} href={`/catalog?group=${encodeURIComponent(item.group)}&category=${encodeURIComponent(item.category)}`} className={styles.categoryTile}>{item.imageUrl ? <CatalogImage src={item.imageUrl} widthHint={900} fallback={<div className={styles.categoryTileFallback} />} alt={item.category} fill loading="lazy" fetchPriority="low" sizes="(max-width: 840px) 50vw, 25vw" placeholder="blur" blurDataURL={MEDIA_BLUR_DATA_URL} /> : <div className={styles.categoryTileFallback} />}<span className={styles.categoryTileLabel}><strong>{item.category}</strong><em>{item.count.toLocaleString()} {item.count === 1 ? "item" : "items"}</em></span></Link>)}</div></section> : null}
 
         {collections.map((collection) => <section className="section" key={collection.slug}><div className="section-head"><div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Collection</p><h2 className="section-title">{collection.title}</h2></div><Link href={`/collections/${collection.slug}`} className="link-small">View collection</Link></div><div className="grid">{collection.products.slice(0, 8).map((product) => <ProductCard key={product.id} product={product} />)}</div></section>)}
 
@@ -79,7 +88,7 @@ export default async function HomePage() {
           return <Link key={`${brand.slug}-${index}`} href={`/brands/${brand.slug}`} className={`${styles.brandMarqueeItem}${isClone ? ` ${styles.brandMarqueeClone}` : ""}`} aria-hidden={isClone || undefined} tabIndex={isClone ? -1 : undefined}>{brand.logoUrl ? <CatalogImage src={brand.logoUrl} widthHint={360} fallback={<strong>{brand.name}</strong>} alt={isClone ? "" : brand.name} width={260} height={80} sizes="160px" loading="lazy" style={brand.logoInvert ? { filter: "invert(1)" } : undefined} /> : <strong>{brand.name}</strong>}</Link>;
         })}</div></div></section> : null}
       </div>
-      <section className="dark-section"><div className="dark-section-inner"><p className="eyebrow">Why Street</p><div><h2>Search product names, colors, fits, and styles across independent labels.</h2><p style={{ maxWidth: 520, margin: "26px 0 0", fontSize: 15, lineHeight: 1.55, color: "rgba(244,243,238,.65)" }}>When you find something, Street sends you straight to the brand website to buy it.</p></div></div></section>
+      <section className="dark-section"><div className="dark-section-inner"><p className="eyebrow">Why Street</p><div><h2>One checkout for independent labels.</h2><p style={{ maxWidth: 520, margin: "26px 0 0", fontSize: 15, lineHeight: 1.55, color: "rgba(244,243,238,.75)" }}>Pay once and we place your order with each brand. Every order ships worldwide and can be returned within 30 days if unused.</p></div></div></section>
       <Footer />
     </main>
   );

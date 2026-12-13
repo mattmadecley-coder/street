@@ -41,14 +41,14 @@ export function EmailPopupView(props: ViewProps) {
   const input: React.CSSProperties = { padding: "13px 14px", border: `1px solid ${ink}`, background: "#fff", font: "inherit", fontSize: 16, marginBottom: 10, maxWidth: 380, boxSizing: "border-box", width: "100%" };
   const heading: React.CSSProperties = { margin: "0 0 8px", fontSize: mobile ? 26 : 34, lineHeight: 1.05, letterSpacing: "-.02em" };
   const body: React.CSSProperties = { margin: "0 0 16px", fontSize: 15, lineHeight: 1.45, maxWidth: 380 };
-  const fine: React.CSSProperties = { margin: "14px 0 0", fontSize: 11, lineHeight: 1.4, opacity: 0.6, maxWidth: 380 };
-  const link: React.CSSProperties = { alignSelf: "flex-start", marginTop: 12, border: 0, background: "none", font: "inherit", fontSize: 13, textDecoration: "underline", cursor: "pointer", color: "rgba(16,16,16,.6)", padding: 0 };
+  const fine: React.CSSProperties = { margin: "10px 0 0", fontSize: 12, lineHeight: 1.4, opacity: 0.6, maxWidth: 380 };
+  const link: React.CSSProperties = { alignSelf: "flex-start", marginTop: 4, minHeight: 44, border: 0, background: "none", font: "inherit", fontSize: 14, textDecoration: "underline", cursor: "pointer", color: "rgba(16,16,16,.7)", padding: "0 4px" };
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Join the Street email list"
       style={{ display: "flex", flexDirection: mobile ? "column" : "row", width: "100%", maxWidth: mobile ? 360 : 820, margin: "0 auto", background: "#f4f3ee", color: "#101010", boxShadow: "0 24px 70px rgba(0,0,0,.35)", position: "relative", overflow: "hidden" }}>
       <button type="button" aria-label="Close popup" onClick={props.onClose}
-        style={{ position: "absolute", top: 10, right: 12, zIndex: 2, border: 0, background: "rgba(244,243,238,.9)", width: 30, height: 30, fontSize: 18, cursor: "pointer" }}>×</button>
+        style={{ position: "absolute", top: 10, right: 12, zIndex: 2, border: 0, background: "rgba(244,243,238,.9)", width: 44, height: 44, fontSize: 24, cursor: "pointer" }}>×</button>
       <div
         style={{ flex: mobile ? "none" : "0 0 46%", height: mobile ? 180 : "auto", minHeight: mobile ? 0 : 440, background: "#e4e2da", position: "relative", overflow: "hidden", cursor: props.onImagePosition ? "grab" : undefined, touchAction: props.onImagePosition ? "none" : undefined }}
         onPointerDown={props.onImagePosition ? (e) => {
@@ -73,7 +73,7 @@ export function EmailPopupView(props: ViewProps) {
         ) : null}
       </div>
       <div style={{ flex: 1, padding: mobile ? "22px 22px 24px" : "40px 40px 32px", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: mobile ? 0 : 440 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: ".04em", marginBottom: 6 }}>{config.brandLine}</div>
+        <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: ".04em", marginBottom: 6, paddingRight: 36 }}>{config.brandLine}</div>
         {step < 3 ? (
           <div style={{ display: "flex", gap: 6, marginBottom: 18 }} aria-label={`Step ${step} of 2`}>
             {[1, 2].map((n) => <span key={n} style={{ height: 3, width: 32, background: n <= step ? ink : "rgba(16,16,16,.18)" }} />)}
@@ -155,7 +155,7 @@ export function EmailPopup({ config }: { config: EmailPopupConfig }) {
 
   const blocked = useCallback(() => {
     if (!config.enabled || shown.current) return true;
-    if (pathname.startsWith("/admin") || pathname.startsWith("/checkout") || pathname.startsWith("/cart") || pathname.startsWith("/f/")) return true;
+    if (pathname.startsWith("/admin") || pathname.startsWith("/checkout") || pathname.startsWith("/cart") || pathname.startsWith("/orders") || pathname.startsWith("/account") || pathname.startsWith("/f/")) return true;
     if (!config.showOnMobile && window.innerWidth < 700) return true;
     if (/bot|crawl|spider|headless/i.test(navigator.userAgent)) return true;
     try {

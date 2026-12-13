@@ -1,11 +1,18 @@
-.directory { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 22px; }
-.card { display: flex; flex-direction: column; justify-content: space-between; min-height: 180px; padding: 18px; border: 1px solid rgba(16,16,16,.18); background: #fff; color: inherit; text-decoration: none; transition: border-color .15s ease; }
-a.card:hover { border-color: #101010; }
-.cardDisabled { opacity: .55; cursor: default; }
-.cardLink { display: flex; flex: 1; flex-direction: column; justify-content: space-between; color: inherit; }
-.logoArea { display: grid; flex: 1; place-items: center; min-height: 84px; margin: 10px 0; }
-.logoArea img { display: block; width: min(100%, 190px); max-height: 62px; object-fit: contain; }
-.logoArea strong { font-size: 32px; line-height: .95; letter-spacing: -.06em; text-align: center; }
-.card span:last-child { font-size: 12px; color: rgba(16,16,16,.58); }
-.instagram { align-self: flex-start; margin-top: 9px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-@media (max-width: 700px) { .directory { grid-template-columns: 1fr; } }
+.tools { position: sticky; top: 0; z-index: 5; display: grid; gap: 8px; margin: 18px 0 6px; padding: 10px 0; background: #f4f3ee; }
+.search input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid rgba(16,16,16,.28); border-radius: 0; background: #fff; font-size: 16px; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.letters { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.letters::-webkit-scrollbar { display: none; }
+.letters a { flex: 0 0 auto; display: grid; place-items: center; min-width: 36px; min-height: 44px; font-size: 14px; font-weight: 800; color: #101010; text-decoration: none; }
+.group { scroll-margin-top: 130px; margin-top: 18px; }
+.letter { margin: 0 0 8px; font-size: 22px; letter-spacing: -.02em; }
+.directory { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.card { display: flex; flex-direction: column; min-height: 150px; padding: 14px; border: 1px solid rgba(16,16,16,.18); background: #fff; color: inherit; text-decoration: none; transition: border-color .15s ease; }
+.card:hover { border-color: #101010; }
+.logoArea { display: grid; flex: 1; place-items: center; min-height: 64px; margin-bottom: 10px; }
+.logoArea img { display: block; width: min(100%, 150px); max-height: 52px; object-fit: contain; }
+.logoText { font-size: 22px; font-weight: 800; line-height: .95; letter-spacing: -.05em; text-align: center; }
+.name { font-size: 14px; font-weight: 700; line-height: 1.2; }
+.count { margin-top: 2px; font-size: 12px; color: rgba(16,16,16,.62); }
+@media (max-width: 1000px) { .directory { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 700px) { .directory { grid-template-columns: repeat(2, 1fr); } .card { min-height: 128px; padding: 12px; } .group { scroll-margin-top: 120px; } }

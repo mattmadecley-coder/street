@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   // Unknown brand: stop here so the response is a real 404 (the page body also calls notFound, but by then the 200 header may already be sent).
   if (!brand) notFound();
   const title = brand.name;
-  const description = `Shop ${brand.name} on Street: ${brand.productCount ? `${brand.productCount} pieces of ` : ""}independent streetwear, shipped worldwide.`;
+  const description = `Shop ${brand.name} on Street${brand.productCount ? `: ${brand.productCount.toLocaleString()} ${brand.productCount === 1 ? "item" : "items"}` : ""}. Worldwide shipping and 30-day returns.`;
   return {
     title,
     description,
@@ -66,16 +66,15 @@ export default async function BrandPage({ params, searchParams }: { params: Prom
         <section className={styles.hero}>
           <div className={styles.identity}>
             <div className={styles.logo}>{brand.logoUrl ? <CatalogImage src={brand.logoUrl} widthHint={720} fallback={<strong>{brand.name}</strong>} alt={brand.name} width={420} height={140} sizes="(max-width: 840px) 70vw, 360px" style={brand.logoInvert ? { filter: "invert(1)" } : undefined} /> : <strong>{brand.name}</strong>}</div>
-            <div><p className="eyebrow">Independent brand on Street</p><h1>{brand.name}</h1><p>{total.toLocaleString()} piece{total === 1 ? "" : "s"} available to discover.</p></div>
+            <div><p className="eyebrow"><Link href="/brands">All brands</Link></p><h1>{brand.name}</h1><p>{total.toLocaleString()} {total === 1 ? "item" : "items"}</p></div>
           </div>
           <div className={styles.links}>
-            <a href={`/api/out?to=${encodeURIComponent(brand.storeUrl)}&brand=${encodeURIComponent(brand.slug)}&source=brand_page`} target="_blank" rel="noreferrer">Visit website ↗</a>
             {brand.instagramUrl ? <a href={brand.instagramUrl} target="_blank" rel="noreferrer">{instagramLabel(brand.instagramUrl)} ↗</a> : null}
           </div>
         </section>
 
         <section className={styles.catalog}>
-          <div className={styles.catalogHead}><div><p className="eyebrow">Shop the brand</p><h2>All products</h2></div><p className="results">{total.toLocaleString()} pieces</p></div>
+          <div className={styles.catalogHead}><div><h2>All products</h2></div><p className="results">{total.toLocaleString()} {total === 1 ? "item" : "items"}</p></div>
           <form className="filters" action={`/brands/${slug}`}>
             <select name="availability" defaultValue={filters.availability ?? "in_stock"}><option value="in_stock">In stock</option><option value="all">Include sold out</option></select>
             <select name="sort" defaultValue={filters.sort ?? ""}>
