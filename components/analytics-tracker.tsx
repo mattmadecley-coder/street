@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { sendGAEvent } from "@next/third-parties/google";
 import { createErrorEventGate } from "@/lib/error-event-gate";
+import { CONSENT_EVENT, trackingAllowedNow } from "@/lib/consent";
 
 const VISITOR_KEY = "street-visitor-v1";
 const SESSION_KEY = "street-session-v1";
@@ -31,9 +32,15 @@ function readJson<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 }
 
+/** Visitors who must be asked are not measured until they say yes. Anyone else is measured once their region is known. */
+function consentAllows() {
+  try { return trackingAllowedNow(localStorage, Date.now()); } catch { return false; }
+}
+
 function trackingDisabled() {
   if (typeof window === "undefined") return true;
   if (localStorage.getItem(DISABLED_KEY) === "true") return true;
+  if (!consentAllows()) return true;
   if (location.hostname.endsWith(".vercel.app") || location.hostname === "localhost" || location.hostname === "127.0.0.1") return true;
   const ua = navigator.userAgent.toLowerCase();
   return navigator.webdriver || /bot|crawler|spider|headless|lighthouse|pagespeed/.test(ua);
@@ -216,6 +223,14 @@ export function AnalyticsTracker() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const lastPath = useRef("");
+  // Bumped when the visitor answers the cookie banner, so measuring can start (or stop) without a reload.
+  const [consentTick, setConsentTick] = useState(0);
+
+  useEffect(() => {
+    const onChange = () => setConsentTick((tick) => tick + 1);
+    window.addEventListener(CONSENT_EVENT, onChange);
+    return () => window.removeEventListener(CONSENT_EVENT, onChange);
+  }, []);
 
   useEffect(() => {
     const current = `${pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`;
@@ -237,7 +252,7 @@ export function AnalyticsTracker() {
       const sq = searchParams.get("sq");
       if (sq) void trackStreetEvent("search_click", { ...details, query: sq, sourceComponent: "search_results" });
     }
-  }, [pathname, searchParams]);
+  }, [pathname, searchParams, consentTick]);
 
   useEffect(() => {
     if (trackingDisabled()) return;
@@ -257,7 +272,7 @@ export function AnalyticsTracker() {
     };
     document.addEventListener("click", handleClick);
     return () => document.removeEventListener("click", handleClick);
-  }, []);
+  }, [consentTick]);
 
   useEffect(() => {
     if (trackingDisabled()) return;
@@ -306,7 +321,7 @@ export function AnalyticsTracker() {
       document.removeEventListener("error", handleResourceError, true);
       window.removeEventListener("load", reportPerformance);
     };
-  }, []);
+  }, [consentTick]);
 
   return null;
 }

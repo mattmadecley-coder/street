@@ -6,12 +6,14 @@ import "./globals.css";
 import "./commerce.css";
 import "./mobile.css";
 import "./catalog-polish.css";
+import "./consent.css";
 import { SiteMascot } from "@/components/mascot/site-mascot";
 import { CartProvider } from "@/components/cart-context";
 import { SavedProvider } from "@/components/saved-context";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { CatalogAnalytics } from "@/components/catalog-analytics";
 import { EmailPopupLoader } from "@/components/email-popup-loader";
+import { ConsentBanner } from "@/components/consent-banner";
 import { isStagingSite } from "@/lib/site-env";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -83,6 +85,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body>
+        {googleAnalyticsId ? (
+          // Until a visitor's choice is known, Google's tag may not store anything. The banner (or the region check) updates this.
+          <Script id="consent-default" strategy="beforeInteractive">
+            {`window.dataLayer=window.dataLayer||[];window.gtag=function(){window.dataLayer.push(arguments)};gtag("consent","default",{analytics_storage:"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied",wait_for_update:600});`}
+          </Script>
+        ) : null}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }}
@@ -95,6 +103,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <AnalyticsTracker />
               <CatalogAnalytics />
               <EmailPopupLoader />
+              <ConsentBanner />
             </Suspense>
           </SavedProvider>
         </CartProvider>
