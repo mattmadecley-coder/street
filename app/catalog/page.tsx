@@ -4,6 +4,11 @@ import { after } from "next/server";
 import { Header, Footer, ProductCard } from "@/components/storefront";
 import { CategorySidebar } from "@/components/category-sidebar";
 import { PriceRangeSlider } from "@/components/price-slider";
+import { CatalogChips, CatalogNoResults } from "@/components/catalog-chips";
+import { CatalogFilterBar } from "@/components/catalog-filter-bar";
+import { CatalogGrid } from "@/components/catalog-grid";
+import { catalogHref, hasActiveFilters, type CatalogParams } from "@/lib/catalog-params";
+import "./catalog.css";
 import { getCatalog, type StreetProduct } from "@/lib/catalog";
 import {
   balanceProductsForRelevance,
@@ -18,22 +23,7 @@ import { logSiteEvent } from "@/lib/analytics";
 // This route reads searchParams, so Next renders it per request. The underlying
 // Supabase reads remain cached by lib/supabase-rest.ts.
 
-export type Params = {
-  q?: string;
-  brand?: string;
-  // Street taxonomy filters: group -> category -> type -> detail.
-  group?: string;
-  category?: string;
-  type?: string;
-  detail?: string;
-  color?: string;
-  size?: string;
-  availability?: string;
-  min?: string;
-  max?: string;
-  sort?: string;
-  page?: string;
-};
+export type Params = CatalogParams;
 
 const COLOR_SWATCHES: Record<string, string> = {
   black: "#101010",
@@ -130,15 +120,6 @@ function numberOrUndefined(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function catalogHref(params: Params, page: number) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (key !== "page" && value) search.set(key, value);
-  }
-  if (page > 1) search.set("page", String(page));
-  const query = search.toString();
-  return query ? `/catalog?${query}` : "/catalog";
-}
 
 function toggleHref(params: Params, key: "color" | "size", value: string) {
   const next: Params = { ...params, page: undefined, [key]: params[key] === value ? undefined : value };
@@ -269,6 +250,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const firstPiece = total ? (currentPage - 1) * CATALOG_PAGE_SIZE + 1 : 0;
   const lastPiece = Math.min(currentPage * CATALOG_PAGE_SIZE, total);
   const brandOptions = (await getAllBrands()).sort((a, b) => a.name.localeCompare(b.name));
+  const brandNames = Object.fromEntries(brandOptions.map((brand) => [brand.slug, brand.name]));
   const heading = params.detail || params.type || params.category || params.group || (params.sort === "newest" ? "New in" : "Shop all");
 
   return (
@@ -285,19 +267,8 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
         <div className="catalog-layout">
           <CategorySidebar params={params} />
           <div>
-            <form className="filters" action="/catalog">
-              <select name="brand" defaultValue={params.brand ?? ""}><option value="">Brand</option>{brandOptions.map((brand) => <option value={brand.slug} key={brand.slug}>{brand.name}</option>)}</select>
-              <select name="availability" defaultValue={params.availability ?? "in_stock"}><option value="in_stock">In stock</option><option value="all">Include sold out</option></select>
-              <select name="sort" defaultValue={params.sort ?? ""}>
-                <option value="">Relevance</option>
-                <option value="best-sellers">Best sellers</option>
-                <option value="newest">Newest</option>
-                <option value="price-low">Price: low to high</option>
-                <option value="price-high">Price: high to low</option>
-              </select>
-              <button type="submit">Apply</button>
-              <CatalogHiddenFields params={params} exclude={["brand", "availability", "sort"]} />
-            </form>
+            <CatalogFilterBar params={params} brands={brandOptions} />
+            <CatalogChips params={params} brandNames={brandNames} />
 
             <div className="filter-block">
               <p className="filter-block-label">Price</p>
@@ -316,15 +287,12 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
             <SizeChips params={params} />
 
             {products.length ? (
-              <div className="grid">{products.map((product, index) => <ProductCard key={product.id} product={product} searchQuery={params.q} position={(currentPage - 1) * CATALOG_PAGE_SIZE + index + 1} priority={index < 16} />)}</div>
+              <CatalogGrid params={params} currentPage={currentPage} total={total} pageSize={CATALOG_PAGE_SIZE} initialCount={products.length}>
+                {products.map((product, index) => <ProductCard key={product.id} product={product} searchQuery={params.q} position={(currentPage - 1) * CATALOG_PAGE_SIZE + index + 1} priority={index < 16} />)}
+              </CatalogGrid>
             ) : (
-              <div className="empty"><p>Nothing matches those filters.</p><a className="link-small" href="/catalog">Reset filters</a></div>
+              <CatalogNoResults params={params} filtered={hasActiveFilters(params)} />
             )}
-            {total > CATALOG_PAGE_SIZE ? <nav aria-label="Catalog pages" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, margin: "28px 0 12px", fontSize: 12 }}>
-              {currentPage > 1 ? <Link className="link-small" href={catalogHref(params, currentPage - 1)}>← Previous</Link> : <span />}
-              <span>Page {currentPage} of {totalPages}</span>
-              {currentPage < totalPages ? <Link className="link-small" href={catalogHref(params, currentPage + 1)}>Next →</Link> : <span />}
-            </nav> : null}
           </div>
         </div>
       </div>

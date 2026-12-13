@@ -1,0 +1,31 @@
+/* Shop page: instant filters, filter chips, Show more, no results. */
+
+.filters-instant { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.filters-instant select { padding-right: 28px; }
+.filters-instant.is-pending { opacity: .6; transition: opacity .15s; }
+
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0; }
+.filter-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(16,16,16,.3); background: #fff; color: #101010; font-size: 13px; font-weight: 600; text-decoration: none; }
+.filter-chip:hover { border-color: #101010; }
+.filter-chip-x { font-size: 18px; line-height: 1; }
+.filter-chip-clear { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; text-decoration: underline; text-underline-offset: 4px; }
+
+.load-more { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 36px 0 20px; text-align: center; }
+.load-more-count { margin: 0; font-size: 13px; color: rgba(16,16,16,.65); }
+.load-more-button { display: inline-flex; align-items: center; justify-content: center; min-width: 220px; min-height: 52px; padding: 0 28px; background: #101010; color: #fff; font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; }
+.load-more-button[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.load-more-error { margin: 0; font-size: 13px; color: #a4302a; }
+
+.no-results { padding: 64px 20px; }
+.no-results h2 { margin: 0 0 10px; font-size: clamp(24px, 4vw, 34px); letter-spacing: -.04em; }
+.no-results p { margin: 0 0 18px; font-size: 14px; color: rgba(16,16,16,.7); }
+.no-results-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 22px; }
+.no-results-button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 1px solid #101010; background: #101010; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; }
+.no-results-actions .no-results-button + .no-results-button, .no-results-actions .no-results-button:only-child { background: #fff; color: #101010; }
+.no-results-browse { line-height: 2.4; }
+.no-results-browse .link-small { display: inline-block; padding: 0 4px; }
+
+@media (max-width: 760px) {
+  .filter-chips { margin-top: 12px; }
+  .load-more-button { width: 100%; }
+}

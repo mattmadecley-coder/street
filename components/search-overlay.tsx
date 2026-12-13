@@ -4,8 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { CatalogImage } from "@/components/catalog-image";
+import { taxonomySuggestions } from "@/lib/taxonomy-suggest";
 
 type BrandOption = { slug: string; name: string };
+type ProductHit = { title: string; brand: string; price: number; image: string; href: string };
+// One row under the search box: a brand, a category, or a product.
+type Suggestion = { key: string; href: string; label: string; sub?: string; hint: string; image?: string };
+
+const MAX_BRAND_ROWS = 3;
+const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 const MAX_BRAND_SUGGESTIONS = 6;
 
@@ -42,6 +50,7 @@ export function SearchToggle() {
   const [value, setValue] = useState("");
   const [brands, setBrands] = useState<BrandOption[]>([]);
   const [highlighted, setHighlighted] = useState(-1);
+  const [productHits, setProductHits] = useState<ProductHit[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -63,7 +72,31 @@ export function SearchToggle() {
       .catch(() => setBrands([]));
   }, [open, brands.length]);
 
-  const suggestions = useMemo(() => rankBrandMatches(brands, value), [brands, value]);
+  // Product matches arrive a moment after the person pauses typing.
+  useEffect(() => {
+    const query = value.trim();
+    if (!open || query.length < 2) {
+      setProductHits([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetch(`/api/search-suggest?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+        .then((response) => (response.ok ? response.json() : { products: [] }))
+        .then((data) => setProductHits(Array.isArray(data.products) ? data.products : []))
+        .catch(() => undefined);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, value]);
+
+  const suggestions = useMemo<Suggestion[]>(() => [
+    ...rankBrandMatches(brands, value).slice(0, MAX_BRAND_ROWS).map((brand) => ({ key: `brand-${brand.slug}`, href: `/brands/${brand.slug}`, label: brand.name, hint: "Brand" })),
+    ...taxonomySuggestions(value, 3).map((entry) => ({ key: `category-${entry.href}`, href: entry.href, label: entry.label, sub: entry.hint, hint: "Category" })),
+    ...productHits.map((hit) => ({ key: `product-${hit.href}`, href: hit.href, label: hit.title, sub: hit.brand, hint: price.format(hit.price), image: hit.image })),
+  ], [brands, value, productHits]);
 
   useEffect(() => setHighlighted(-1), [value]);
 
@@ -112,9 +145,9 @@ export function SearchToggle() {
     setHighlighted(-1);
   }
 
-  function goToBrand(brand: BrandOption) {
+  function goTo(item: Suggestion) {
     close();
-    router.push(`/brands/${brand.slug}`);
+    router.push(item.href);
   }
 
   function submit(event: FormEvent) {
@@ -124,7 +157,7 @@ export function SearchToggle() {
     // normal catalog search, since a person who ignored the suggestions is
     // usually searching for a product, not a brand.
     if (highlighted >= 0 && suggestions[highlighted]) {
-      goToBrand(suggestions[highlighted]);
+      goTo(suggestions[highlighted]);
       return;
     }
     const query = value.trim();
@@ -171,7 +204,7 @@ export function SearchToggle() {
               value={value}
               onChange={(event) => setValue(event.target.value)}
               onKeyDown={onInputKeyDown}
-              placeholder="Try “black jackets” or a brand name"
+              placeholder="Search products, categories or brands"
               autoComplete="off"
               autoFocus
               role="combobox"
@@ -181,17 +214,21 @@ export function SearchToggle() {
               aria-activedescendant={highlighted >= 0 ? `${listboxId}-${highlighted}` : undefined}
             />
             {suggestions.length ? (
-              <ul className="search-brand-suggestions" id={listboxId} role="listbox" aria-label="Matching brands">
-                {suggestions.map((brand, index) => (
-                  <li key={brand.slug} role="option" id={`${listboxId}-${index}`} aria-selected={index === highlighted}>
+              <ul className="search-brand-suggestions" id={listboxId} role="listbox" aria-label="Suggestions">
+                {suggestions.map((item, index) => (
+                  <li key={item.key} role="option" id={`${listboxId}-${index}`} aria-selected={index === highlighted}>
                     <Link
-                      href={`/brands/${brand.slug}`}
+                      href={item.href}
                       className={index === highlighted ? "is-highlighted" : undefined}
                       onMouseEnter={() => setHighlighted(index)}
                       onClick={() => close()}
                     >
-                      <span className="search-brand-suggestion-label">{brand.name}</span>
-                      <span className="search-brand-suggestion-hint">Brand ↗</span>
+                      {item.image ? <CatalogImage src={item.image} widthHint={96} width={40} height={48} alt="" className="search-suggestion-thumb" /> : null}
+                      <span className="search-suggestion-text">
+                        <span className="search-brand-suggestion-label">{item.label}</span>
+                        {item.sub ? <span className="search-suggestion-sub">{item.sub}</span> : null}
+                      </span>
+                      <span className="search-brand-suggestion-hint">{item.hint}</span>
                     </Link>
                   </li>
                 ))}

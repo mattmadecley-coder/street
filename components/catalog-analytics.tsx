@@ -81,7 +81,18 @@ export function CatalogAnalytics() {
 
     const products = document.querySelectorAll<HTMLElement>("[data-product-impression]");
     products.forEach((product) => observer.observe(product));
-    return () => observer.disconnect();
+    // Cards added later by "Show more" are counted too.
+    const additions = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (!(node instanceof HTMLElement)) return;
+          if (node.matches("[data-product-impression]")) observer.observe(node);
+          node.querySelectorAll<HTMLElement>("[data-product-impression]").forEach((card) => observer.observe(card));
+        });
+      }
+    });
+    additions.observe(document.body, { childList: true, subtree: true });
+    return () => { observer.disconnect(); additions.disconnect(); };
   }, [pathname, searchParams]);
 
   return null;

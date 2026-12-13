@@ -99,3 +99,12 @@
   .desktop-nav > .category-menu > .nav-search-trigger::after,
   .search-overlay-panel .search-overlay-close { transition: none; }
 }
+
+/* Search suggestions: brand, category and product rows. */
+.search-brand-suggestions { max-height: min(420px, 60vh); }
+.search-brand-suggestions a { min-height: 48px; }
+.search-suggestion-thumb { flex: none; width: 40px; height: 48px; object-fit: cover; background: #f1f0eb; }
+.search-suggestion-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.search-suggestion-text .search-brand-suggestion-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-suggestion-sub { font-size: 12px; color: rgba(16,16,16,.55); }
+.search-brand-suggestion-hint { flex: none; }
