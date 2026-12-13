@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useShopParams } from "@/components/use-shop-params";
-import { trackStreetEvent } from "@/components/analytics-tracker";
+import { CONSENT_EVENT } from "@/lib/consent";
+import { trackingDisabled, trackStreetEvent } from "@/components/analytics-tracker";
 
 const FILTER_KEYS = ["brand", "group", "category", "type", "detail", "color", "size", "availability", "min", "max", "sale"] as const;
 
@@ -19,9 +20,18 @@ export function CatalogAnalytics() {
   const pathname = usePathname();
   const searchParams = useShopParams();
   const trackedContext = useRef("");
+  const [enabled, setEnabled] = useState(false);
+
+  // Wait for the region check or opt-in before marking visible products as seen.
+  useEffect(() => {
+    const refresh = () => setEnabled(!trackingDisabled());
+    window.addEventListener(CONSENT_EVENT, refresh);
+    refresh();
+    return () => window.removeEventListener(CONSENT_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
-    if (pathname !== "/catalog" && !pathname.startsWith("/shop/")) return;
+    if (!enabled || (pathname !== "/catalog" && !pathname.startsWith("/shop/"))) return;
     const serialized = searchParams.toString();
     if (trackedContext.current === serialized) return;
     trackedContext.current = serialized;
@@ -53,10 +63,11 @@ export function CatalogAnalytics() {
       void trackStreetEvent("filter_applied", { metadata: activeFilters, sourceComponent: "catalog_filters" });
     }
     if (sort) void trackStreetEvent("sort_changed", { metadata: { sort }, sourceComponent: "catalog_sort" });
-  }, [pathname, searchParams]);
+  }, [pathname, searchParams, enabled]);
 
   useEffect(() => {
     if (pathname !== "/catalog" && !pathname.startsWith("/shop/") && !pathname.startsWith("/brands/")) return;
+    if (!enabled || typeof IntersectionObserver === "undefined") return;
     const seen = new Set<string>();
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -94,7 +105,7 @@ export function CatalogAnalytics() {
     });
     additions.observe(document.body, { childList: true, subtree: true });
     return () => { observer.disconnect(); additions.disconnect(); };
-  }, [pathname, searchParams]);
+  }, [pathname, searchParams, enabled]);
 
   return null;
 }

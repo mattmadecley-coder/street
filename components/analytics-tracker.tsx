@@ -38,7 +38,7 @@ function consentAllows() {
   try { return trackingAllowedNow(localStorage, Date.now()); } catch { return false; }
 }
 
-function trackingDisabled() {
+export function trackingDisabled() {
   if (typeof window === "undefined") return true;
   if (localStorage.getItem(DISABLED_KEY) === "true") return true;
   if (!consentAllows()) return true;
