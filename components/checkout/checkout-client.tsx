@@ -20,7 +20,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[a-z0-9-]{2,}$/i;
 
 const APPEARANCE = {
   theme: "stripe" as const,
-  variables: { colorPrimary: "#101010", colorText: "#101010", colorDanger: "#b3261e", fontFamily: "inherit", borderRadius: "8px", spacingUnit: "4px", fontSizeBase: "16px" },
+  variables: { colorPrimary: "#101010", colorText: "#101010", colorDanger: "#b3261e", fontFamily: "Arial, Helvetica, sans-serif", borderRadius: "8px", spacingUnit: "4px", fontSizeBase: "16px" },
   rules: { ".Input": { padding: "12px" }, ".Label": { fontWeight: "600" } },
 };
 
@@ -268,7 +268,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     <div className="co-layout">
       <button type="button" className="co-summary-toggle" aria-expanded={summaryOpen} onClick={() => setSummaryOpen((open) => !open)}>
         <span>{summaryOpen ? "Hide" : "Show"} order summary</span>
-        <strong>{waitingForShipping ? "Pending" : formatCents(quote.totalCents)}</strong>
+        <strong>{waitingForShipping ? "Enter address to calculate total" : formatCents(quote.totalCents)}</strong>
       </button>
       <aside className={`co-summary${summaryOpen ? " open" : ""}`} aria-label="Order summary">
         <Summary quote={quote} quoting={quoting} />
@@ -373,7 +373,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
         <div className="co-pay-bar">
           <button type="submit" className="co-pay" disabled={!canPay} data-ready={paymentComplete && addressComplete && emailValid ? "yes" : "no"}>
-            {paying ? "Processing…" : quoting ? "Updating total…" : waitingForShipping ? "Total pending" : `Pay ${formatCents(quote.totalCents)}`}
+            {paying ? "Processing…" : quoting ? "Updating total…" : "Complete order"}
           </button>
         </div>
       </form>
@@ -382,6 +382,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 }
 
 function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
+  const waitingForShipping = quote.groups.some((group) => !group.shipping);
   return (
     <div className="co-summary-inner" aria-busy={quoting}>
       {quote.groups.map((group) => (
@@ -390,7 +391,7 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
           {quote.lines.filter((line) => line.brandSlug === group.brandSlug).map((line) => (
             <div className="co-line" key={`${line.productId}:${line.variantId ?? ""}`}>
               <div className="co-thumb">
-                {line.image ? <CatalogImage src={line.image} widthHint={160} alt="" fill sizes="64px" style={{ objectFit: "contain" }} /> : null}
+                {line.image ? <CatalogImage src={line.image} widthHint={160} alt="" fill sizes="64px" style={{ objectFit: "cover" }} /> : null}
                 <span className="co-qty" aria-label={`Quantity ${line.quantity}`}>{line.quantity}</span>
               </div>
               <div className="co-line-copy">
@@ -406,9 +407,9 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
       ))}
       <dl className="co-totals">
         <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
-        <div><dt>Shipping</dt><dd>{quote.groups.some((g) => !g.shipping) ? "-" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
+        <div><dt>Shipping</dt><dd>{waitingForShipping ? "Enter address" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
         {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
-        <div className="co-total"><dt>Total</dt><dd>{quote.groups.some(g => !g.shipping) ? "Pending" : formatCents(quote.totalCents)}</dd></div>
+        <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.totalCents)}</strong><small className="co-total-note">Enter your address to add shipping.</small></> : formatCents(quote.totalCents)}</dd></div>
       </dl>
     </div>
   );
