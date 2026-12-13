@@ -1,3 +1,7 @@
+.mobile-filter-form .brand-multi-panel { position: static; width: 100%; box-shadow: none; }
+.mobile-filter-form .mobile-sale { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.mobile-filter-form input[type="checkbox"] { flex: none; margin: 0; width: 22px; height: 22px; accent-color: #101010; }
+.mobile-filter-form .brand-multi-clear { width: 100%; min-height: 44px; background: white; border: 1px solid #101010; }
 .category-intro { max-width: 58ch; margin: 10px 0 0; line-height: 1.5; font-size: 14px; color: #484848; }
 @media (min-width: 768px) and (max-width: 1100px) {
   main .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

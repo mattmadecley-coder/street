@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useShopParams } from "@/components/use-shop-params";
 import { useEffect, useState } from "react";
 
 const FLOOR = 0;
@@ -15,8 +16,7 @@ const STEP = 5;
  */
 export function PriceRangeSlider({ initialMin, initialMax }: { initialMin?: number; initialMax?: number }) {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const searchParams = useShopParams();
   const [min, setMin] = useState(initialMin && initialMin > FLOOR ? initialMin : FLOOR);
   const [max, setMax] = useState(initialMax && initialMax < CEILING ? initialMax : CEILING);
 
@@ -30,7 +30,7 @@ export function PriceRangeSlider({ initialMin, initialMax }: { initialMin?: numb
     params.delete("page");
     if (nextMin > FLOOR) params.set("min", String(nextMin)); else params.delete("min");
     if (nextMax < CEILING) params.set("max", String(nextMax)); else params.delete("max");
-    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    router.push(`/catalog?${params.toString()}`, { scroll: false });
   }
 
   const minPercent = ((min - FLOOR) / (CEILING - FLOOR)) * 100;

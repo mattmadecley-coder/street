@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useShopParams } from "@/components/use-shop-params";
 import { trackStreetEvent } from "@/components/analytics-tracker";
 
 const FILTER_KEYS = ["brand", "group", "category", "type", "detail", "color", "size", "availability", "min", "max", "sale"] as const;
@@ -16,11 +17,11 @@ function catalogResultsCount() {
 
 export function CatalogAnalytics() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const searchParams = useShopParams();
   const trackedContext = useRef("");
 
   useEffect(() => {
-    if (pathname !== "/catalog") return;
+    if (pathname !== "/catalog" && !pathname.startsWith("/shop/")) return;
     const serialized = searchParams.toString();
     if (trackedContext.current === serialized) return;
     trackedContext.current = serialized;
