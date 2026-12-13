@@ -314,6 +314,8 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
               layout: { type: "accordion", defaultCollapsed: false, radios: "never", spacedAccordionItems: true },
               paymentMethodOrder: ["apple_pay", "google_pay", "card"],
               fields: { billingDetails: { name: "never", email: "never", phone: "never", address: "never" } },
+              // We already ask for the email above, so no second "save my info with Link" box.
+              wallets: { link: "never" },
             }}
             onChange={(event) => setPaymentComplete(event.complete)}
           />

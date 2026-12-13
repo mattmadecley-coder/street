@@ -77,3 +77,19 @@
 
 .purchase-note { display: grid; gap: 6px; margin: 12px 0 0; font-size: 13px; color: rgba(16, 16, 16, 0.65); }
 .purchase-note input { min-height: 48px; padding: 0 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; font: inherit; font-size: 16px; color: #101010; background: #fff; box-sizing: border-box; width: 100%; }
+
+/* Added-to-cart box: two clear buttons, one tap each. */
+.cart-toast { grid-template-columns: 1fr 1fr; gap: 8px; }
+.cart-toast span { grid-column: 1 / -1; margin-bottom: 4px; }
+.cart-toast a { display: grid; place-items: center; min-height: 44px; border: 1px solid rgba(244,243,238,.4); text-decoration: none; }
+.cart-toast .cart-toast-checkout { background: #f4f3ee; border-color: #f4f3ee; color: #101010; }
+
+/* Sold-out email box. */
+.notify-me { display: grid; gap: 8px; margin: 14px 0 0; }
+.notify-me label { font-size: 14px; font-weight: 700; }
+.notify-me-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.notify-me-row input[type="email"] { min-height: 48px; padding: 0 12px; border: 1px solid rgba(16,16,16,.35); background: #fff; font-size: 16px; }
+.notify-me-row button { min-height: 48px; padding: 0 20px; border: 0; background: #101010; color: #fff; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.notify-me-row button:disabled { opacity: .6; cursor: default; }
+.notify-me-error { margin: 0; font-size: 13px; color: #b3261e; }
+.notify-me-done { margin: 14px 0 0; font-size: 14px; font-weight: 700; }

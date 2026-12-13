@@ -47,6 +47,7 @@ A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migr
 - `customers` buyer accounts (email only, no password).
 - `customer_login_codes` one-time sign-in codes emailed to buyers, stored hashed.
 - `customer_sessions` signed-in buyer sessions, stored hashed.
+- `stock_alerts` "email me when it is back" requests for sold-out items (email, product, size); one restock email each, then marked as sent.
 
 ## Admin
 - `admin_users` admin accounts (scrypt password hashes).

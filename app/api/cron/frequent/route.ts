@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { runEmailQueue } from "@/lib/email-send";
 import { runBotGuard } from "@/lib/bot-guard";
+import { processStockAlerts } from "@/lib/stock-alerts";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -28,6 +29,13 @@ export async function GET(request: NextRequest) {
     ok = false;
     out.email = { error: error instanceof Error ? error.message : String(error) };
     console.error("email queue failed", error);
+  }
+  try {
+    out.restockAlerts = await processStockAlerts();
+  } catch (error) {
+    ok = false;
+    out.restockAlerts = { error: error instanceof Error ? error.message : String(error) };
+    console.error("restock alerts failed", error);
   }
   return NextResponse.json({ ok, ...out }, { status: ok ? 200 : 502 });
 }

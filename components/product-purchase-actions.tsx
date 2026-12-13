@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCart, type CartItem } from "@/components/cart-context";
 import { useProductVariantFocus } from "@/components/product-variant-context";
 import { trackStreetEvent } from "@/components/analytics-tracker";
+import { NotifyMe } from "@/components/notify-me";
 
 type PurchaseProduct = {
   id: string;
@@ -88,7 +89,10 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
   }, []);
 
   if (soldOut) {
-    return <div className="purchase-actions"><button type="button" className="cta" disabled><span>Sold out</span></button></div>;
+    return <>
+      <div className="purchase-actions"><button type="button" className="cta" disabled><span>Sold out</span></button></div>
+      <NotifyMe productId={product.id} variantId={selectedUnavailable ? selectedVariant?.externalId : undefined} label={selectedUnavailable ? selectedVariant?.label : undefined} />
+    </>;
   }
 
   return <>
@@ -102,6 +106,6 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
       <button type="button" className="cta" data-mascot-target="shop-button" onClick={buyNow} aria-label={`Buy ${product.title} now`}><span>{needsPick ? `Select ${optionLabel}` : product.isPreorder ? "Pre-order now" : "Buy now"}</span></button>
       <button type="button" className="cta cta-secondary" onClick={addToCart}><span>{added ? "Added to cart" : "Add to cart"}</span><span>{added ? "✓" : "+"}</span></button>
     </div>
-    {added ? <div className="cart-toast" role="status" aria-live="polite"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span><a href="/cart">View cart</a></div> : null}
+    {added ? <div className="cart-toast" role="status" aria-live="polite"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span><a href="/cart">View cart</a><a className="cart-toast-checkout" href="/checkout">Checkout</a></div> : null}
   </>;
 }
