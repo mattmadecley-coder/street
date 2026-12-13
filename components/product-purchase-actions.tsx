@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, type CartItem } from "@/components/cart-context";
 import { useProductVariantFocus } from "@/components/product-variant-context";
@@ -37,7 +37,7 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
   const soldOut = product.stockStatus === "sold_out" || selectedUnavailable;
   const needsPick = requiresVariant && !selectedVariant;
 
-  function buildItem(reason: "add" | "buy"): Omit<CartItem, "key" | "quantity"> | null {
+  const buildItem = useCallback((reason: "add" | "buy"): Omit<CartItem, "key" | "quantity"> | null => {
     if (requiresVariant && !selectedVariant) {
       void trackStreetEvent("add_to_cart_blocked", { productId: product.id, brandSlug: product.brandSlug, sourceComponent: "product_page", metadata: { reason: "variant_required", action: reason } });
       window.dispatchEvent(new CustomEvent("street:cart-needs-variant"));
@@ -59,7 +59,7 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
       // An empty string (not undefined) is what makes the cart show the note box for this item.
       note: sizeLess ? note.trim() : undefined,
     };
-  }
+  }, [product, requiresVariant, selectedVariant, soldOut, sizeLess, note]);
 
   function addToCart() {
     const item = buildItem("add");
@@ -70,7 +70,7 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
     window.setTimeout(() => setAdded(false), 2600);
   }
 
-  function buyNow() {
+  const buyNow = useCallback(() => {
     const item = buildItem("buy");
     if (!item) return;
     const key = `${item.productId}:${item.variantId ?? "default"}`;
@@ -78,15 +78,13 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
     if (!items.some((entry) => entry.key === key)) addItem(item);
     void trackStreetEvent("buy_now", { productId: product.id, brandSlug: product.brandSlug, price: item.price, sourceComponent: "product_page", metadata: { variantId: item.variantId ?? null } });
     router.push("/checkout");
-  }
+  }, [addItem, buildItem, items, product, router]);
 
-  const latest = useRef(buyNow);
-  latest.current = buyNow;
   useEffect(() => {
-    const onBuy = () => latest.current();
+    const onBuy = () => buyNow();
     window.addEventListener(BUY_NOW_EVENT, onBuy);
     return () => window.removeEventListener(BUY_NOW_EVENT, onBuy);
-  }, []);
+  }, [buyNow]);
 
   if (soldOut) {
     return <>

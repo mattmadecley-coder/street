@@ -120,7 +120,7 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
   if (!options.fresh && hit && nowMs() - hit.at < CACHE_TTL_MS) return hit.value;
 
   let costs: UnitCosts | undefined;
-  const useFallback = (reason: string): ShippingQuote => fallback
+  const fallbackResult = (reason: string): ShippingQuote => fallback
     ? { status: "ok", source: "fallback", costs, cachedAt: nowMs(), options: [{ code: "flat", name: fallback.name, priceCents: fallback.priceCents, transitDaysMin: fallback.transitDaysMin ?? null, transitDaysMax: fallback.transitDaysMax ?? null }] }
     : { status: "unavailable", reason };
 
@@ -160,7 +160,7 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
     }
     const add = await request(locale + "/cart/add.js", JSON.stringify({ items: items.map(item => ({ id: Number(item.variantId), quantity: item.quantity })) }));
     await add.body?.cancel();
-    if (!add.ok || !jar.size) return useFallback("cart unavailable");
+    if (!add.ok || !jar.size) return fallbackResult("cart unavailable");
     let cart = await request(locale + "/cart.js");
     if (cart.status === 301) {
       const target = new URL(cart.headers.get("location") || "/", base);
@@ -171,16 +171,16 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
         cart = await request("/cart.js");
       }
     }
-    if (!cart.ok) return useFallback("cart not verified");
+    if (!cart.ok) return fallbackResult("cart not verified");
     const snapshot = await cart.json();
     costs = verifiedCosts(snapshot, items) ?? undefined;
     if (!costs) return { status: "unavailable", reason: "unverified USD item costs" };
     const params = new URLSearchParams({ "shipping_address[zip]": address.zip, "shipping_address[country]": address.country });
     if (address.province) params.set("shipping_address[province]", address.province);
     const rates = await request(locale + "/cart/shipping_rates.json?" + params);
-    if (!rates.ok) return useFallback("shipping lookup failed");
+    if (!rates.ok) return fallbackResult("shipping lookup failed");
     const payload = await rates.json() as { shipping_rates?: (RawRate & { currency?: string })[] };
-    if (!Array.isArray(payload.shipping_rates)) return useFallback("invalid rates");
+    if (!Array.isArray(payload.shipping_rates)) return fallbackResult("invalid rates");
     if (!payload.shipping_rates.length) return { status: "unavailable", reason: "no delivery options" };
     const choices = parseShippingRates({ shipping_rates: payload.shipping_rates.filter(rate => rate && (rate.currency ?? snapshot.currency) === "USD") });
     if (!choices.length) return { status: "unavailable", reason: "no usable USD rate" };
@@ -189,6 +189,6 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
     cache.set(key, { at: nowMs(), value: result });
     return result;
   } catch {
-    return useFallback("shipping request failed");
+    return fallbackResult("shipping request failed");
   }
 }
