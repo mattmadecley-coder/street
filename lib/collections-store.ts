@@ -175,7 +175,7 @@ export async function getActiveCollectionsForHomepage(): Promise<Array<{ slug: s
     if (!productIds.length) return [];
 
     const productRows = await supabaseRest<ProductRow[]>(
-      `products?id=in.(${productIds.join(",")})&is_active=eq.true&is_hidden=eq.false&select=*,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(external_id)`
+      `products?id=in.(${productIds.join(",")})&is_active=eq.true&is_hidden=eq.false&brands.resale_enabled=eq.true&select=*,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(external_id)`
     );
     const productById = new Map(productRows.map((row) => [row.id, toStreetProduct(row)]));
 
@@ -215,7 +215,7 @@ export async function getPublicCollection(slug: string): Promise<{ title: string
 
     const productIds = links.map((link) => link.product_id);
     const productRows = await supabaseRest<ProductRow[]>(
-      `products?id=in.(${productIds.join(",")})&is_active=eq.true&is_hidden=eq.false&select=*,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(external_id)`
+      `products?id=in.(${productIds.join(",")})&is_active=eq.true&is_hidden=eq.false&brands.resale_enabled=eq.true&select=*,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(external_id)`
     );
     const bySortOrder = new Map(links.map((link) => [link.product_id, link.sort_order]));
     const products = [...productRows]

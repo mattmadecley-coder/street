@@ -37,6 +37,10 @@ const nextConfig: NextConfig = {
       { source: "/checkout/:path*", headers: CHECKOUT_ENFORCED_HEADERS },
     ];
   },
+  async rewrites() {
+    // Some crawlers and old browsers ask for /favicon.ico directly. Serve the site icon there instead of a 404.
+    return [{ source: "/favicon.ico", destination: "/icon.png" }];
+  },
   async redirects() {
     // These two brands used to have dedicated static pages before brands
     // became fully DB-driven; every brand (including these) now gets an

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_COOKIE_NAME, isValidAdminSession } from "@/lib/admin-auth";
 import { SESSION_COOKIE_NAME, sessionSigningSecret, verifySessionToken } from "@/lib/admin-session-token";
+import { brandSlugFromPath, isUnknownBrand } from "@/lib/brand-slugs";
 
-export const config = { matcher: ["/admin/:path*"] };
+export const config = { matcher: ["/admin/:path*", "/brands/:slug"] };
 
 /**
  * First, cheap gate for /admin: the request must carry a correctly signed, unexpired
@@ -15,6 +16,14 @@ export const config = { matcher: ["/admin/:path*"] };
  */
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+
+  // An address for a brand we do not have gets a real 404, not an empty page that says 200.
+  const brandSlug = brandSlugFromPath(pathname);
+  if (brandSlug !== null) {
+    if (await isUnknownBrand(brandSlug)) return NextResponse.rewrite(new URL("/404", request.url), { status: 404 });
+    return NextResponse.next();
+  }
+
   const forward = () => {
     const headers = new Headers(request.headers);
     headers.set("x-admin-pathname", pathname);
