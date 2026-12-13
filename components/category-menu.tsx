@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { categoryLink } from "@/lib/shop-categories";
 import { useEffect, useRef, useState } from "react";
 
 export type CategorySummary = { group: string; categories: string[] };
@@ -84,7 +85,7 @@ export function CategoryMenu({ summary }: { summary: CategorySummary[] }) {
                   <ul>
                     {categories.map((category) => (
                       <li key={category}>
-                        <Link href={`/catalog?group=${encodeURIComponent(group)}&category=${encodeURIComponent(category)}`} onClick={() => setOpen(false)}>{category}</Link>
+                        <Link href={categoryLink(group, category)} onClick={() => setOpen(false)}>{category}</Link>
                       </li>
                     ))}
                   </ul>

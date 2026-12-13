@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { categoryLink } from "@/lib/shop-categories";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CategorySummary } from "@/lib/catalog-store";
@@ -45,14 +46,14 @@ export function MobileNavigation({ categorySummary }: { categorySummary: Categor
                         <details key={category} className="mobile-category-item">
                           <summary>{category}<span aria-hidden="true">+</span></summary>
                           <div className="mobile-category-types">
-                            <Link href={`/catalog?group=${encodeURIComponent(group.group)}&category=${encodeURIComponent(category)}`} onClick={close}>Shop all {category}</Link>
+                            <Link href={categoryLink(group.group, category)} onClick={close}>Shop all {category}</Link>
                             {types.map((type) => (
                               <Link key={type} href={`/catalog?group=${encodeURIComponent(group.group)}&category=${encodeURIComponent(category)}&type=${encodeURIComponent(type)}`} onClick={close}>{type}</Link>
                             ))}
                           </div>
                         </details>
                       ) : (
-                        <Link key={category} href={`/catalog?group=${encodeURIComponent(group.group)}&category=${encodeURIComponent(category)}`} onClick={close}>{category}</Link>
+                        <Link key={category} href={categoryLink(group.group, category)} onClick={close}>{category}</Link>
                       );
                     })}
                   </div>

@@ -18,7 +18,7 @@ import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } f
 
 export { balanceProductsByBrand, balanceProductsForRelevance, filterProductsForSearch, rankProductsForSearch } from "@/lib/catalog-ranking";
 
-type BrandRow = { slug: string; name: string; resale_enabled?: boolean | null } | null;
+type BrandRow = { slug: string; name: string; ship_flat_rate_cents?: number | null; ship_countries?: string[] | null; resale_enabled?: boolean | null } | null;
 type ImageRow = { source_url: string; sort_order: number };
 type VariantRow = { external_id: string; title?: string | null; price?: string | number; compare_at_price?: string | number | null; street_price?: string | number | null; street_compare_at_price?: string | number | null; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; image_url?: string | null };
 type ProductRow = {
@@ -106,7 +106,7 @@ export type CatalogPageFilters = {
   sort?: string;
 };
 
-export type CatalogPage = { products: StreetProduct[]; total: number; page: number; pageSize: number };
+export type CatalogPage = { correctedQuery?: string; products: StreetProduct[]; total: number; page: number; pageSize: number };
 
 export const CATALOG_PAGE_SIZE = 50;
 
@@ -153,6 +153,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     handle: row.handle,
     brandSlug: row.brands?.slug ?? "brand",
     brandName: row.brands?.name ?? "Unknown brand",
+    brandShipping: row.brands?.ship_flat_rate_cents == null ? undefined : { cents: row.brands.ship_flat_rate_cents, countries: row.brands.ship_countries ?? null },
     resaleEnabled: row.brands?.resale_enabled !== false,
     title: row.title,
     description: row.description,
@@ -393,6 +394,7 @@ export async function getCatalogPage(filters: CatalogPageFilters): Promise<Catal
           sort === "best-sellers" ? getProductPopularityScores() : Promise.resolve(null),
         ]);
         let ranked = firstRanked;
+        let correctedQuery: string | undefined;
         // Nothing matched: retry once with obvious typos fixed ("hoddie" ->
         // "hoodie"). Only runs on an empty result, so normal searches pay nothing.
         // Also runs when the result is thin (< 24) and a word looks misspelled
@@ -402,15 +404,18 @@ export async function getCatalogPage(filters: CatalogPageFilters): Promise<Catal
           const correctedTsQuery = corrected ? buildSearchTsQuery(corrected, searchBrands) : null;
           if (correctedTsQuery && correctedTsQuery !== tsQuery) {
             const retry = await searchProductsRanked(correctedTsQuery, filters);
-            if (retry && retry.length > ranked.length) ranked = retry;
+            if (corrected && retry && retry.length > ranked.length) {
+              ranked = retry;
+              correctedQuery = corrected;
+            }
           }
         }
         if (ranked) {
           if (sort === "best-sellers" && scores) {
             const sorted = [...ranked].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || b.rank - a.rank);
-            return hydrateCandidatePage(sorted, requestedPage);
+            return { ...await hydrateCandidatePage(sorted, requestedPage), correctedQuery };
           }
-          return hydrateCandidatePage(balanceRankedEntriesForRelevance(ranked), requestedPage);
+          return { ...await hydrateCandidatePage(balanceRankedEntriesForRelevance(ranked), requestedPage), correctedQuery };
         }
       }
     }
@@ -506,7 +511,7 @@ export async function getStoredProduct(slug: string): Promise<StreetProduct | nu
   if (!brandSlug || !handle) return null;
 
   const params = new URLSearchParams();
-  params.set("select", "*,brands!inner(slug,name,resale_enabled),product_images(source_url,sort_order),product_variants(*)");
+  params.set("select", "*,brands!inner(slug,name,resale_enabled,ship_flat_rate_cents,ship_countries),product_images(source_url,sort_order),product_variants(*)");
   params.set("brands.slug", `eq.${brandSlug}`);
   params.set("handle", `eq.${handle}`);
   params.set("is_active", "eq.true");

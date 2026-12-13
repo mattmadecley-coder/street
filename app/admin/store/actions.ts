@@ -2,6 +2,7 @@
 
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { sandboxTaxReady } from "@/lib/stripe-tax";
 import { after } from "next/server";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import {
@@ -35,6 +36,9 @@ export async function saveStoreSettingsAction(formData: FormData) {
   const parsed = parseStoreSettingsForm(formData);
   if (!parsed.ok) back(formData, "/admin/store", false, parsed.message);
   const before = await getCommerceSettings({ fresh: true });
+  if (parsed.value.taxMode === "stripe" && !(await sandboxTaxReady().catch(() => false))) {
+    back(formData, "/admin/store", false, "Check Stripe test keys, business address, tax registration and STREET_PRODUCT_TAX_CODE before turning on tax.");
+  }
   const { markupChanged } = await saveStoreSettings(parsed.value);
   const changes = describeSettingsChange(before, parsed.value);
   await recordAudit(actor, {

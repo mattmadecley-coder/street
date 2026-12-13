@@ -1,3 +1,4 @@
+import { TaxUnavailable } from "@/lib/stripe-tax";
 import { NextResponse } from "next/server";
 import { clientIp, rateLimited } from "@/lib/email-marketing";
 import { computeQuote } from "@/lib/checkout-data";
@@ -37,11 +38,12 @@ export async function POST(request: Request) {
   if (!shipTo) return NextResponse.json({ error: "Enter your delivery address.", field: "address" }, { status: 400 });
 
   try {
-    const { quote, settings } = await computeQuote(body.items, { country: shipTo.country, state: shipTo.state, postalCode: shipTo.postalCode });
+    const { quote, settings, taxCalculationId } = await computeQuote(body.items, shipTo);
     if (!settings.checkoutEnabled) return NextResponse.json({ error: "Checkout is closed right now. Please try again soon.", quote: publicQuote(quote) }, { status: 409 });
     if (quote.issues.length) return NextResponse.json({ error: quote.issues[0].message, quote: publicQuote(quote) }, { status: 409 });
     if (quote.totalCents < MIN_CHARGE_CENTS) return NextResponse.json({ error: "The order total is too small to charge." }, { status: 400 });
 
+    if (settings.taxMode === "stripe" && !taxCalculationId) throw new TaxUnavailable();
     const expected = Math.round(Number(body.expectedTotalCents));
     if (!Number.isFinite(expected) || expected !== quote.totalCents) {
       // Something moved (a price, the shipping cost). Show the new numbers and let the shopper confirm.
@@ -84,7 +86,7 @@ export async function POST(request: Request) {
       attribution,
     });
     try {
-      const intent = await createPaymentIntent({ id: created.orderId, orderNumber: created.orderNumber, totalCents: quote.totalCents, email, shipTo, itemCount: quote.lines.reduce((sum, line) => sum + line.quantity, 0) });
+      const intent = await createPaymentIntent({ taxCalculationId, id: created.orderId, orderNumber: created.orderNumber, totalCents: quote.totalCents, email, shipTo, itemCount: quote.lines.reduce((sum, line) => sum + line.quantity, 0) });
       if (!intent.client_secret) throw new Error("Stripe returned no client secret.");
       const returnUrl = `${siteUrl()}/checkout/success?order=${encodeURIComponent(created.orderNumber)}&t=${encodeURIComponent(created.accessToken)}`;
       return NextResponse.json({ clientSecret: intent.client_secret, orderId: created.orderId, orderNumber: created.orderNumber, token: created.accessToken, returnUrl });
@@ -94,6 +96,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "We could not start the payment. Please try again." }, { status: 502 });
     }
   } catch (error) {
+    if (error instanceof TaxUnavailable) return NextResponse.json({ error: error.message }, { status: 503 });
     console.error("Street checkout failed", error);
     return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
   }

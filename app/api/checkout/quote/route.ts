@@ -1,3 +1,4 @@
+import { TaxUnavailable } from "@/lib/stripe-tax";
 import { NextResponse } from "next/server";
 import { clientIp, rateLimited } from "@/lib/email-marketing";
 import { computeQuote } from "@/lib/checkout-data";
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
       paymentsReady: stripeMode() !== null,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (error instanceof TaxUnavailable) return NextResponse.json({ error: error.message }, { status: 503 });
     console.error("Street quote failed", error);
     return NextResponse.json({ error: "We could not price your cart. Please try again." }, { status: 500 });
   }

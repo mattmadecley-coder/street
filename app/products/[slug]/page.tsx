@@ -1,3 +1,4 @@
+import { shippingDetails } from "@/lib/product-shipping-schema";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -61,6 +62,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     brand: { "@type": "Brand", name: product.brandName },
     category: product.streetCategory ?? product.category,
     offers: {
+      shippingDetails: shippingDetails(product),
       "@type": "Offer",
       url: `${siteBase}/products/${product.slug}`,
       priceCurrency: "USD",

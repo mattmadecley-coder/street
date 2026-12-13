@@ -54,7 +54,10 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
     () => items.map((item) => ({ productId: item.productId, variantId: item.variantId ?? null, quantity: item.quantity, note: item.note ?? "", seenPriceCents: Math.round(item.price * 100) })),
     [items],
   );
-  const quoteKey = JSON.stringify([cartLines, address.country, address.state, address.postalCode, refresh]);
+  const destination = address.name && address.line1 && address.city
+    ? { ...address, phone: "" }
+    : { country: address.country, state: address.state, postalCode: address.postalCode };
+  const quoteKey = JSON.stringify([cartLines, destination, refresh]);
 
   // The server said the price changed while paying: get a fresh quote.
   useEffect(() => {
@@ -72,7 +75,7 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ items: cartLines, destination: { country: address.country, state: address.state, postalCode: address.postalCode } }),
+        body: JSON.stringify({ items: cartLines, destination }),
       })
         .then(async (response) => {
           const data = (await response.json().catch(() => null)) as (QuoteResponse & { error?: string }) | null;
@@ -173,7 +176,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const hasIssues = quote.issues.length > 0;
   const closed = meta?.checkoutOpen === false;
   const emailValid = EMAIL.test(email.trim());
-  const canPay = Boolean(stripe && elements) && !paying && !quoting && !hasIssues && !closed && quote.totalCents >= 50;
+  const canPay = Boolean(stripe && elements) && !paying && !quoting && !quoteError && !hasIssues && !closed && quote.totalCents >= 50;
 
   const pay = useCallback(async () => {
     if (!stripe || !elements) return;

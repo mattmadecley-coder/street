@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { trackStreetEvent } from "@/components/analytics-tracker";
 
-const FILTER_KEYS = ["brand", "group", "category", "type", "detail", "color", "size", "availability", "min", "max"] as const;
+const FILTER_KEYS = ["brand", "group", "category", "type", "detail", "color", "size", "availability", "min", "max", "sale"] as const;
 
 function catalogResultsCount() {
   const label = document.querySelector<HTMLElement>(".catalog-top .results")?.textContent ?? "";
@@ -55,7 +55,7 @@ export function CatalogAnalytics() {
   }, [pathname, searchParams]);
 
   useEffect(() => {
-    if (pathname !== "/catalog") return;
+    if (pathname !== "/catalog" && !pathname.startsWith("/shop/") && !pathname.startsWith("/brands/")) return;
     const seen = new Set<string>();
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {

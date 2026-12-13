@@ -1,3 +1,5 @@
+import { calculateTax } from "@/lib/stripe-tax";
+import { cleanShipTo } from "@/lib/orders";
 import { supabaseRest } from "@/lib/supabase-rest";
 import { getCommerceSettings, type CommerceSettings } from "@/lib/commerce-settings";
 import { getShippingQuote } from "@/lib/shipping-quote";
@@ -151,7 +153,7 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
 }
 
 /** The whole server-side price: load, validate, price shipping, total. */
-export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings } = {}): Promise<{ quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination }> {
+export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings } = {}): Promise<{ taxCalculationId?: string; quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination }> {
   const settings = options.settings ?? await getCommerceSettings();
   const cart = cleanCart(cartRaw).filter((line) => line.quantity > 0);
   const destination = cleanDestination(destinationRaw);
@@ -159,5 +161,10 @@ export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, op
   const planned = planCart(cart, products, destination.country);
   const shipping = planned.groups.length ? await priceShipping(planned.groups, products, destination, settings) : {};
   const quote = finishQuote(planned, shipping, destination.country, 0, settings);
+  const address = settings.taxMode === "stripe" ? cleanShipTo(destinationRaw) : null;
+  if (address && !quote.issues.length && quote.lines.length) {
+    const tax = await calculateTax(quote, address);
+    return { taxCalculationId: tax.id, quote: finishQuote(planned, shipping, destination.country, tax.cents, settings), products, settings, cart, destination };
+  }
   return { quote, products, settings, cart, destination };
 }

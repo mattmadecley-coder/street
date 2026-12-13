@@ -24,6 +24,7 @@ export type StoreSettingsInput = {
   supportEmail: string;
   defaultShippingCents: number;
   defaultShippingName: string;
+  taxMode?: "off" | "stripe";
   testModeBanner: boolean;
 };
 
@@ -53,6 +54,7 @@ export function parseStoreSettingsForm(formData: FormData): Parsed<StoreSettings
       supportEmail,
       defaultShippingCents: Math.round(shipping * 100),
       defaultShippingName,
+      taxMode: checked(formData, "stripeTax") ? "stripe" : "off",
       testModeBanner: checked(formData, "testModeBanner"),
     },
   };
@@ -172,6 +174,7 @@ export async function saveStoreSettings(input: StoreSettingsInput): Promise<{ ma
     ["support_email", input.supportEmail],
     ["default_shipping_cents", input.defaultShippingCents],
     ["default_shipping_name", input.defaultShippingName],
+    ["tax_mode", input.taxMode ?? "off"],
     ["test_mode_banner", input.testModeBanner],
   ];
   for (const [key, value] of pairs) await saveCommerceSetting(key, value);
@@ -187,6 +190,7 @@ export function describeSettingsChange(before: CommerceSettings, after: StoreSet
   if (before.returnDays !== after.returnDays) changes.push(`return window ${before.returnDays} to ${after.returnDays} days`);
   if (before.supportEmail !== after.supportEmail) changes.push("support email");
   if (before.defaultShippingCents !== after.defaultShippingCents || before.defaultShippingName !== after.defaultShippingName) changes.push("default shipping");
+  if (before.taxMode !== (after.taxMode ?? "off")) changes.push(after.taxMode === "stripe" ? "sandbox tax on" : "tax off");
   if (before.testModeBanner !== after.testModeBanner) changes.push(after.testModeBanner ? "test banner on" : "test banner off");
   return changes;
 }

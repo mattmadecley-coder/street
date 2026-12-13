@@ -14,7 +14,7 @@ export function describeOrderForStripe(orderNumber: string, itemCount: number): 
 }
 
 /** Creates the card payment for an order. The amount is the order's own total, never anything from the browser. */
-export async function createPaymentIntent(order: { id: string; orderNumber: string; totalCents: number; email: string; shipTo: ShipTo; itemCount: number }): Promise<StripePaymentIntent> {
+export async function createPaymentIntent(order: { taxCalculationId?: string; id: string; orderNumber: string; totalCents: number; email: string; shipTo: ShipTo; itemCount: number }): Promise<StripePaymentIntent> {
   const params: Record<string, string> = {
     amount: String(order.totalCents),
     currency: "usd",
@@ -28,6 +28,7 @@ export async function createPaymentIntent(order: { id: string; orderNumber: stri
     "shipping[address][city]": order.shipTo.city,
     "shipping[address][country]": order.shipTo.country,
   };
+  if (order.taxCalculationId) params["hooks[inputs][tax][calculation]"] = order.taxCalculationId;
   if (order.shipTo.line2) params["shipping[address][line2]"] = order.shipTo.line2;
   if (order.shipTo.state) params["shipping[address][state]"] = order.shipTo.state;
   if (order.shipTo.postalCode) params["shipping[address][postal_code]"] = order.shipTo.postalCode;

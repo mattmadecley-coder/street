@@ -76,6 +76,10 @@ export default async function AdminStorePage({ searchParams }: { searchParams: P
             <input type="checkbox" name="testModeBanner" defaultChecked={settings.testModeBanner} style={{ width: "auto" }} />
             <span>Show a &ldquo;test payments only&rdquo; strip while Stripe is in test mode</span>
           </label>
+          <label style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <input type="checkbox" name="stripeTax" defaultChecked={settings.taxMode === "stripe"} style={{ width: "auto" }} />
+            <span>Calculate tax with Stripe (test mode only)</span>
+          </label>
           <div className={o.buttons}><SubmitButton pendingText="Saving…" className={styles.button}>Save settings</SubmitButton></div>
         </div>
       </form>

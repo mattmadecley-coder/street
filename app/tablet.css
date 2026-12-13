@@ -1,0 +1,16 @@
+.category-intro { max-width: 58ch; margin: 10px 0 0; line-height: 1.5; font-size: 14px; color: #484848; }
+@media (min-width: 768px) and (max-width: 1100px) {
+  main .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .header { display: flex; justify-content: space-between; align-items: center; padding: 0 14px; gap: 10px; }
+  .header .desktop-nav, .header .desktop-cart-link { display: flex; align-items: center; gap: 14px; }
+  .header .mobile-cart-link, .header .mobile-navigation { display: none; }
+  .header .header-actions { gap: 14px; }
+  .header .desktop-nav, .header .desktop-cart-link a, .header .nav-search-trigger {
+    font-size: 12px; letter-spacing: .04em; font-weight: 700; text-transform: uppercase;
+  }
+  .header .nav-search-trigger { padding: 0; }
+}
+@media (max-width: 767px) {
+  .catalog-top:has(.category-intro) { display: block; }
+  .catalog-top:has(.category-intro) .results { max-width: none; margin-top: 10px; text-align: left; }
+}

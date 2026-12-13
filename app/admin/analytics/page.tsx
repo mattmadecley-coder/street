@@ -112,6 +112,12 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // by the Audience retention view, not by the main dashboard.
   const needsAudience = tab === "audience";
   const needsDiscovery = tab === "discovery";
+  const orderCounts = needsDiscovery ? await (await import("@/lib/supabase-rest")).supabaseRest<{
+    added: number; started: number; orders: number; seen: number; converted: number;
+  }>("rpc/discovery_order_counts", {
+    method: "POST", noStore: true,
+    body: { p_start: new Date(rangeInfo.startMs).toISOString(), p_end: new Date(rangeInfo.endMs).toISOString() },
+  }).catch(() => null) : null;
   const needsCommerce = tab === "commerce";
   const needsCatalog = tab === "catalog";
   const needsHealth = tab === "health";
@@ -477,14 +483,19 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
       {tab === "discovery" ? (
         <>
       <div className={styles.section}>
-        <div className={styles.sectionHead}><h2>Discovery → brand funnel</h2></div>
+        <div className={styles.sectionHead}><h2>Discovery and orders</h2></div>
         <div className={styles.analyticsDetailGrid}>
           <Metric label="Sessions" value={sessions} />
           <Metric label="Searched" value={searchSessions} note={percent(searchSessions, sessions)} />
           <Metric label="Product impressions" value={impressions} />
           <Metric label="Product clicks" value={productClicks} note={percent(productClicks, impressions)} />
           <Metric label="Product-view sessions" value={productViewSessions} note={percent(productViewSessions, sessions)} />
-          <Metric label="Outbound sessions" value={intent.uniqueSessions} note={percent(intent.uniqueSessions, sessions)} />
+          {orderCounts ? <>
+            <Metric label="Added to cart" value={orderCounts.added} note="Tracked sessions" />
+            <Metric label="Started checkout" value={orderCounts.started} note="Tracked sessions" />
+            <Metric label="Paid orders" value={orderCounts.orders} note="Excludes test orders" />
+            <Metric label="Ordered after an impression" value={orderCounts.converted} note={orderCounts.seen ? percent(orderCounts.converted, orderCounts.seen) + " of sessions with impressions" : "No tracked impressions"} />
+          </> : <p>Order metrics unavailable.</p>}
         </div>
       </div>
 

@@ -1,3 +1,4 @@
+import { shopCategories } from "@/lib/shop-categories";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { after } from "next/server";
@@ -61,8 +62,15 @@ function sizeOptionsForFilter(group?: string, category?: string): string[] | nul
 // than a finite set of taxonomy pages, so they're not worth indexing.
 const NON_INDEXABLE_CATALOG_PARAMS = ["q", "color", "size", "min", "max", "sort", "availability", "sale", "page"] as const;
 
+function categoryLanding(params: Params) {
+  if (params.type || params.detail || params.brand || params.q) return undefined;
+  return shopCategories.find(entry => entry.group === params.group && entry.category === params.category);
+}
+
 function indexableCatalogCanonical(params: Params) {
   const search = new URLSearchParams();
+  const landing = categoryLanding(params);
+  if (landing) return "/shop/" + landing.slug;
   const pickedBrands = brandSlugsOf(params.brand);
   for (const key of ["brand", "group", "category", "type", "detail"] as const) {
     if (key === "brand") {
@@ -264,10 +272,13 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
       <Header />
       <div className="shell">
         <div className="catalog-top">
-          <div><h1>{heading}</h1></div>
+          <div><h1>{heading}</h1>
+            {categoryLanding(params) && <p className="category-intro">{categoryLanding(params)?.intro}</p>}
+            {databasePage?.correctedQuery && <p>Showing results for <Link href={catalogHref({ ...params, q: databasePage.correctedQuery })}>{databasePage.correctedQuery}</Link> instead of &ldquo;{params.q}&rdquo;.</p>}
+          </div>
           <p className="results">
             {total.toLocaleString()} {total === 1 ? "item" : "items"}{totalPages > 1 ? <> · {firstPiece.toLocaleString()}–{lastPiece.toLocaleString()}</> : null}
-            {params.q ? <><br />Results for &ldquo;{params.q}&rdquo; · <Link className="link-small" href={clearParamHref(params, "q")}>Clear search</Link></> : databasePage ? null : <><br />{sourceLabel}</>}
+            {params.q && databasePage?.correctedQuery ? <Link className="link-small" href={clearParamHref(params, "q")}>Clear search</Link> : params.q ? <><br />Results for &ldquo;{params.q}&rdquo; · <Link className="link-small" href={clearParamHref(params, "q")}>Clear search</Link></> : databasePage ? null : <><br />{sourceLabel}</>}
           </p>
         </div>
         <div className="catalog-layout">

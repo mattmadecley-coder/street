@@ -38,7 +38,9 @@ export default async function sitemap(props: { id?: Promise<string> | string | n
   // first sitemap file rather than repeating (or dropping) them per page.
   if (id !== 0) return productRoutes;
 
+  const { shopCategories } = await import("@/lib/shop-categories");
   const staticRoutes: MetadataRoute.Sitemap = [
+    ...shopCategories.map(({ slug }) => ({ url: `${siteUrl}/shop/${slug}`, changeFrequency: "daily" as const, priority: 0.8 })),
     { url: `${siteUrl}/`, changeFrequency: "daily", priority: 1 },
     { url: `${siteUrl}/catalog`, changeFrequency: "hourly", priority: 0.9 },
     { url: `${siteUrl}/brands`, changeFrequency: "daily", priority: 0.6 },
