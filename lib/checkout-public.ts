@@ -4,7 +4,9 @@ import { shipsLine, type PriceIncrease, type Quote, type QuoteIssue } from "@/li
 export type PublicQuote = {
   lines: Array<{
     productId: string; variantId: string | null; slug: string; title: string; variantLabel: string; brandSlug: string; brandName: string; image: string | null;
-    quantity: number; unitCents: number; lineCents: number; note: string; shipsLine: string | null; maxQuantity: number;
+    quantity: number; unitCents: number; lineCents: number; note: string; shipsLine: string | null;
+    fulfillment: { shipDaysMin: number | null; shipDaysMax: number | null; note: string | null };
+    maxQuantity: number;
   }>;
   groups: Array<{ brandSlug: string; brandName: string; subtotalCents: number; shipping: { name: string; cents: number; daysMin: number | null; daysMax: number | null } | null }>;
   subtotalCents: number;
@@ -34,6 +36,7 @@ export function publicQuote(quote: Quote): PublicQuote {
       lineCents: line.lineCents,
       note: line.note,
       shipsLine: shipsLine(line.fulfillment),
+      fulfillment: { shipDaysMin: line.fulfillment.shipDaysMin, shipDaysMax: line.fulfillment.shipDaysMax, note: line.fulfillment.note },
       maxQuantity: line.maxQuantity,
     })),
     groups: quote.groups.map((group) => ({

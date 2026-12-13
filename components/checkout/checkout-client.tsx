@@ -17,6 +17,7 @@ type Attempt = { signature: string; clientSecret: string; orderId: string; token
 
 const EMPTY_ADDRESS: Address = { name: "", phone: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "US" };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[a-z0-9-]{2,}$/i;
+const DEFAULT_DELIVERY = { min: 7, max: 14 };
 
 const APPEARANCE = {
   theme: "stripe" as const,
@@ -157,6 +158,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const stripe = useStripe();
   const elements = useElements();
   const [email, setEmail] = useState(initialEmail);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [note, setOrderNote] = useState("");
   const [addressComplete, setAddressComplete] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
@@ -245,6 +247,13 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         current = { signature, clientSecret: data.clientSecret, orderId: data.orderId, token: data.token, returnUrl: data.returnUrl };
         attempt.current = current;
       }
+      if (marketingOptIn) {
+        void fetch("/api/email/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), source: "checkout", pagePath: "/checkout" }),
+        }).catch(() => undefined);
+      }
       const billing = {
         name: address.name,
         email: email.trim(),
@@ -262,7 +271,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     } finally {
       setPaying(false);
     }
-  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note]);
+  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note, marketingOptIn]);
 
   return (
     <div className="co-layout">
@@ -290,6 +299,10 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
             <span>Email</span>
             <input ref={emailRef} type="email" name="email" autoComplete="email" inputMode="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required />
           </label>
+          <label className="co-check co-marketing-check">
+            <input type="checkbox" checked={marketingOptIn} onChange={(event) => setMarketingOptIn(event.target.checked)} />
+            <span>Email me about new drops, products, and offers. Unsubscribe anytime.</span>
+          </label>
         </section>
 
         <section className="co-section">
@@ -311,23 +324,12 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
               });
             }}
           />
-          {quote.groups.length ? (
-            <div className="co-shipping">
-              {quote.groups.map((group) => {
-                const transit = group.shipping ? transitText(group.shipping.daysMin, group.shipping.daysMax) : null;
-                return (
-                  <div className="co-ship-row" key={group.brandSlug}>
-                    <span>
-                      <strong>{group.brandName}</strong>
-                      {group.shipping ? <small>{group.shipping.name}{transit ? ` · ${transit}` : ""}</small> : <small>{quoting ? "Checking price and shipping…" : addressComplete ? "Price or shipping unavailable" : "Enter your delivery address"}</small>}
-                    </span>
-                    <span>{group.shipping ? formatCents(group.shipping.cents, { free: "Free" }) : "-"}</span>
-                  </div>
-                );
-              })}
-              {quote.groups.length > 1 ? <p className="co-muted">Items ship separately from each brand, so they may arrive on different days.</p> : null}
-            </div>
-          ) : null}
+          <div className="co-delivery-estimate">
+            <strong>Estimated delivery</strong>
+            <span>{deliveryEstimate(quote)}</span>
+            <small>We’ll email your order confirmation and tracking updates when your order ships.</small>
+            {!addressComplete ? <small>Shipping is calculated after you enter your delivery address.</small> : null}
+          </div>
         </section>
 
         <section className="co-section">
@@ -385,16 +387,15 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
   const waitingForShipping = quote.groups.some((group) => !group.shipping);
   return (
     <div className="co-summary-inner" aria-busy={quoting}>
-      {quote.groups.map((group) => (
-        <div className="co-group" key={group.brandSlug}>
-          <p className="co-group-title">From {group.brandName}</p>
-          {quote.lines.filter((line) => line.brandSlug === group.brandSlug).map((line) => (
+      <div className="co-group">
+          {quote.lines.map((line) => (
             <div className="co-line" key={`${line.productId}:${line.variantId ?? ""}`}>
               <div className="co-thumb">
                 {line.image ? <CatalogImage src={line.image} widthHint={160} alt="" fill sizes="64px" style={{ objectFit: "cover" }} /> : null}
                 <span className="co-qty" aria-label={`Quantity ${line.quantity}`}>{line.quantity}</span>
               </div>
               <div className="co-line-copy">
+                <p className="co-muted co-line-brand">{line.brandName}</p>
                 <p className="co-line-title">{line.title}</p>
                 {line.variantLabel ? <p className="co-muted">{line.variantLabel}</p> : null}
                 {line.shipsLine ? <p className="co-ships">{line.shipsLine}</p> : null}
@@ -403,14 +404,27 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
               <p className="co-line-price">{formatCents(line.lineCents)}</p>
             </div>
           ))}
-        </div>
-      ))}
+      </div>
       <dl className="co-totals">
         <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
-        <div><dt>Shipping</dt><dd>{waitingForShipping ? "Enter address" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
         {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
-        <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.totalCents)}</strong><small className="co-total-note">Enter your address to add shipping.</small></> : formatCents(quote.totalCents)}</dd></div>
+        <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.totalCents)}</strong><small className="co-total-note">Enter your address to add shipping and confirm your final total.</small></> : formatCents(quote.totalCents)}</dd></div>
       </dl>
     </div>
   );
+}
+
+function deliveryEstimate(quote: PublicQuote): string {
+  const ranges = quote.groups.map((group) => {
+    const shippingRange = group.shipping?.daysMin != null && group.shipping.daysMax != null
+      ? { min: group.shipping.daysMin, max: group.shipping.daysMax }
+      : null;
+    const lines = quote.lines.filter((line) => line.brandSlug === group.brandSlug);
+    const mins = lines.map((line) => line.fulfillment.shipDaysMin).filter((value): value is number => value != null);
+    const maxs = lines.map((line) => line.fulfillment.shipDaysMax).filter((value): value is number => value != null);
+    return shippingRange ?? (mins.length && maxs.length ? { min: Math.min(...mins), max: Math.max(...maxs) } : DEFAULT_DELIVERY);
+  });
+  const min = Math.min(...ranges.map((range) => range.min));
+  const max = Math.max(...ranges.map((range) => range.max));
+  return transitText(min, max) ?? "7–14 business days";
 }
