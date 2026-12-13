@@ -1,3 +1,5 @@
+import { backupPath } from "@/lib/image-backup";
+
 const SHOPIFY_CDN_HOSTS = new Set(["cdn.shopify.com", "cdn.shopifycdn.net"]);
 
 function isShopifyCdnHost(hostname: string) {
@@ -78,6 +80,11 @@ export function catalogImageCandidates(source: string, widthHint: number): strin
     }
 
     candidates.push(normalized);
+    const backup = process.env.NEXT_PUBLIC_STREET_IMAGE_BACKUP_URL?.trim().replace(/\/+$/, "");
+    if (backup && /^https:\/\/[a-z0-9.-]+$/i.test(backup)) {
+      const path = backupPath(normalized);
+      if (path) candidates.push(backup + "/" + path);
+    }
     return [...new Set(candidates)];
   } catch {
     // Relative/local paths and unusual but valid image strings should still be

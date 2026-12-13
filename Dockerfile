@@ -11,6 +11,9 @@ FROM node:22-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Optional public backup origin, used only after existing image sources fail.
+ARG NEXT_PUBLIC_STREET_IMAGE_BACKUP_URL
+ARG NEXT_PUBLIC_IMAGE_PROXY_URL
 # Real values are injected at container runtime via Coolify env vars, not baked into the image.
 RUN npm run build
 
