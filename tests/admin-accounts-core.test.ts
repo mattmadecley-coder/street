@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { hashPassword, verifyPassword, passwordProblem, generateTemporaryPassword } from "../lib/admin-passwords.ts";
 import { base32Decode, base32Encode, totpCode, verifyTotp, generateTotpSecret, otpauthUrl } from "../lib/admin-totp.ts";
-import { can, isRole, requiresTwoFactor, twoStepEnabled, ROLES, PERMISSIONS } from "../lib/admin-permissions.ts";
+import { can, isRole, refundCapCents, requiresTwoFactor, twoStepEnabled, ROLES, PERMISSIONS } from "../lib/admin-permissions.ts";
 import { createSessionToken, verifySessionToken, sessionSigningSecret } from "../lib/admin-session-token.ts";
 
 test("passwords: hash then verify; wrong, empty and malformed hashes fail", async () => {
@@ -136,4 +136,17 @@ test("signing secret prefers the dedicated variable and never returns an empty s
   assert.equal(sessionSigningSecret({ ADMIN_PASSWORD: "c" }), "c");
   assert.equal(sessionSigningSecret({}), null);
   assert.equal(sessionSigningSecret({ ADMIN_SESSION_SECRET: "" }), null);
+});
+
+test("new staff roles: Fulfilment handles orders only, Support can refund up to a cap", () => {
+  assert.deepEqual(ROLES.filter((role) => can(role, "orders.manage")).sort(), ["admin", "fulfilment", "owner", "support"]);
+  assert.equal(can("fulfilment", "orders.refund"), false);
+  assert.equal(can("fulfilment", "catalog.write"), false);
+  assert.equal(can("support", "orders.refund"), true);
+  assert.equal(can("support", "commerce.write"), false);
+  assert.equal(can("support", "settings.write"), false);
+  assert.equal(refundCapCents("support"), 10000);
+  assert.equal(refundCapCents("admin"), null);
+  assert.equal(refundCapCents("owner"), null);
+  assert.equal(refundCapCents(undefined), null);
 });

@@ -213,6 +213,47 @@ export async function cancelPaidOrder(input: { orderId: string; reason: unknown;
   return done(`Order cancelled and ${refundedCents ? `$${(refundedCents / 100).toFixed(2)} refunded` : "nothing left to refund"}.${placedNote}${emailNote}`);
 }
 
+/**
+ * One brand's part of a paid order cannot be filled (sold out, price jumped, brand closed). Cancels just that part,
+ * refunds exactly its items and delivery, and emails the buyer. The rest of the order carries on.
+ */
+export async function cancelBrandOrder(input: { brandOrderId: string; reason: unknown; actor: string }, deps: Deps = {}): Promise<ActionResult> {
+  const refund = deps.refund ?? refundOrder;
+  const email = deps.email ?? sendOrderEmail;
+  const brandOrder = await getBrandOrder(input.brandOrderId);
+  if (!brandOrder) return fail("We could not find that brand order.");
+  const order = await paidOrderFor(brandOrder);
+  if (!order) return fail("Only a paid order can be changed.");
+  const reason = cleanText(input.reason, 300) || "Sold out at the brand";
+  const previous = brandOrder.status;
+  const claimed = await claim(brandOrder.id, ["queued", "placed", "needs_attention"], { status: "cancelled", note: reason });
+  if (!claimed) return fail("This part cannot be cancelled right now. It may have shipped or already been cancelled.");
+
+  const remaining = (order.total_cents ?? 0) - (await totalRefundedCents(order.id));
+  const amount = Math.min((brandOrder.brand_subtotal_cents ?? 0) + (brandOrder.brand_shipping_cents ?? 0), remaining);
+  let refundedCents = 0;
+  if (amount > 0) {
+    const result = await refund({ orderId: order.id, amountCents: amount, reason, actor: input.actor, key: `brand-cancel-${brandOrder.id}` });
+    if (!result.ok) {
+      // Put it back as it was so nothing is half-cancelled.
+      await supabaseRest(`brand_orders?id=eq.${brandOrder.id}`, { method: "PATCH", body: { status: previous, note: brandOrder.note ?? null }, prefer: "return=minimal", noStore: true }).catch(() => undefined);
+      return fail(result.message);
+    }
+    refundedCents = result.refundCents;
+  }
+
+  const all = await getBrandOrders(order.id);
+  if (all.length && all.every((b) => b.status === "cancelled")) {
+    await supabaseRest(`orders?id=eq.${order.id}`, { method: "PATCH", body: { fulfillment_status: "cancelled" }, prefer: "return=minimal", noStore: true });
+  } else {
+    await syncOrderFulfillment(order.id);
+  }
+  await recordOrderEvent(order.id, "brand_cancelled", { brand: brandOrder.brand_slug, reason, refundCents: refundedCents, wasBought: previous === "placed" }, input.actor);
+  const sent = await email("refunded", { ...(await emailContext(order)), refundCents: refundedCents, message: reason });
+  const boughtNote = previous === "placed" ? " It was already bought from the brand: ask them to cancel, or the cost is Street's." : "";
+  return done(`Cancelled this part and refunded $${(refundedCents / 100).toFixed(2)}.${boughtNote}${sent.sent ? "" : " The email was not sent (no email service is set up)."}`);
+}
+
 /** A refund of a chosen amount, for a returned item, a price mistake or goodwill. */
 export async function refundAmount(input: { orderId: string; amountCents: number | null; reason: unknown; actor: string }, deps: Deps = {}): Promise<ActionResult> {
   const refund = deps.refund ?? refundOrder;
@@ -272,4 +313,17 @@ export async function saveInternalNote(input: { orderId: string; note: unknown; 
   await supabaseRest(`orders?id=eq.${order.id}`, { method: "PATCH", body: { internal_note: note || null }, prefer: "return=minimal", noStore: true });
   await recordOrderEvent(order.id, "note_saved", { length: note.length }, input.actor);
   return done("Note saved.");
+}
+
+
+/** What cancelling this brand's part would refund (its items plus delivery), or null if it cannot be found. */
+export async function brandOrderRefundCents(brandOrderId: string): Promise<number | null> {
+  const brandOrder = await getBrandOrder(brandOrderId);
+  return brandOrder ? (brandOrder.brand_subtotal_cents ?? 0) + (brandOrder.brand_shipping_cents ?? 0) : null;
+}
+
+/** What is still refundable on an order (its total less earlier refunds), or null if it cannot be found. */
+export async function orderRefundableCents(orderId: string): Promise<number | null> {
+  const order = await getOrderById(orderId);
+  return order ? Math.max(0, (order.total_cents ?? 0) - (await totalRefundedCents(order.id))) : null;
 }

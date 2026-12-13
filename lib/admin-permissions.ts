@@ -2,7 +2,7 @@
  * Who can do what in the admin. One table, checked both when a page is shown
  * (to hide buttons) and again inside every Server Action (the real gate).
  */
-export const ROLES = ["owner", "admin", "editor", "marketing", "analyst"] as const;
+export const ROLES = ["owner", "admin", "editor", "marketing", "analyst", "fulfilment", "support"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, { label: string; description: string }> = {
@@ -11,6 +11,8 @@ export const ROLE_LABELS: Record<Role, { label: string; description: string }> =
   editor: { label: "Catalog editor", description: "Brands, products and collections. Cannot delete or send emails." },
   marketing: { label: "Marketing", description: "Homepage, brand report drafts, email segments and templates, social and chart notes. Cannot change the catalog or send email." },
   analyst: { label: "Analyst", description: "Read-only access to everything except settings, team and activity." },
+  fulfilment: { label: "Fulfilment", description: "Orders only: buy from the brands, enter tracking, flag problems. Cannot refund or change the catalog." },
+  support: { label: "Support", description: "Orders and customers: answer buyers, handle returns and refunds up to a set amount. Larger refunds need an admin." },
 };
 
 export const PERMISSIONS = [
@@ -41,7 +43,15 @@ const MATRIX: Record<Role, ReadonlySet<Permission>> = {
   editor: new Set<Permission>(["view", "catalog.write", "analytics.write"]),
   marketing: new Set<Permission>(["view", "homepage.write", "reports.manage", "email.write", "analytics.write"]),
   analyst: new Set<Permission>(["view"]),
+  fulfilment: new Set<Permission>(["view", "orders.view", "orders.manage"]),
+  support: new Set<Permission>(["view", "orders.view", "orders.manage", "orders.refund"]),
 };
+
+/** The most one refund action may be for a role, in cents. null means no limit. */
+export const SUPPORT_REFUND_CAP_CENTS = 10_000;
+export function refundCapCents(role: Role | undefined): number | null {
+  return role === "support" ? SUPPORT_REFUND_CAP_CENTS : null;
+}
 
 export function can(role: Role | undefined, permission: Permission): boolean {
   return Boolean(role && MATRIX[role]?.has(permission));

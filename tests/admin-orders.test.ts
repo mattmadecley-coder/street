@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as db from "./fakes/supabase-rest.ts";
 import { clearCommerceSettingsCache } from "../lib/commerce-settings.ts";
 import {
-  cancelPaidOrder, cleanUrl, clearBrandOrderFlag, completeReturn, declineRequest, deriveFulfillment, flagBrandOrder, markBrandOrderDelivered,
+  cancelBrandOrder, cancelPaidOrder, cleanUrl, clearBrandOrderFlag, completeReturn, declineRequest, deriveFulfillment, flagBrandOrder, markBrandOrderDelivered,
   markBrandOrderPlaced, parseMoneyToCents, refundAmount, saveBrandTracking, saveInternalNote, syncOrderFulfillment,
 } from "../lib/admin-orders.ts";
 
@@ -218,4 +218,46 @@ test("the internal note is saved on the order and logged without its text", asyn
 test("syncing never touches an unpaid order", async () => {
   seed({ fulfillment: "awaiting_payment", brands: ["awaiting_payment"] });
   assert.equal(await syncOrderFulfillment(ORDER), "awaiting_payment");
+});
+
+const noEmail = async () => ({ sent: false, reason: "not_configured" });
+
+test("cannot get one brand's item: cancels that part, refunds its items and delivery, the rest carries on", async () => {
+  seed({ brands: ["queued", "queued"] });
+  const calls = [];
+  const emails = [];
+  const result = await cancelBrandOrder({ brandOrderId: B1, reason: "Sold out", actor: "Matt" }, { refund: okRefund(calls), email: async (kind, ctx) => { emails.push([kind, ctx.refundCents]); return { sent: true }; } });
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].amountCents, 5400, "brand items 50.00 plus its delivery 4.00");
+  assert.equal(calls[0].key, `brand-cancel-${B1}`);
+  assert.equal(brand(B1).status, "cancelled");
+  assert.equal(brand(B2).status, "queued");
+  assert.notEqual(order().fulfillment_status, "cancelled");
+  assert.deepEqual(emails, [["refunded", 5400]]);
+  assert.ok(events().includes("brand_cancelled"));
+});
+
+test("cancelling the last live brand part cancels the whole order", async () => {
+  seed({ brands: ["cancelled", "queued"] });
+  const result = await cancelBrandOrder({ brandOrderId: B2, reason: "", actor: "Matt" }, { refund: okRefund(), email: noEmail });
+  assert.equal(result.ok, true);
+  assert.equal(order().fulfillment_status, "cancelled");
+});
+
+test("a failed refund puts the brand order back", async () => {
+  seed({ brands: ["queued", "placed"] });
+  const result = await cancelBrandOrder({ brandOrderId: B2, reason: "x", actor: "Matt" }, { refund: badRefund, email: noEmail });
+  assert.equal(result.ok, false);
+  assert.equal(brand(B2).status, "placed");
+});
+
+test("a shipped part cannot be cancelled this way, and a refund never goes past what is left", async () => {
+  seed({ brands: ["shipped", "queued"] });
+  assert.equal((await cancelBrandOrder({ brandOrderId: B1, reason: "x", actor: "Matt" }, { refund: okRefund(), email: noEmail })).ok, false);
+  db.__push("order_refunds", { id: "r1", order_id: ORDER, amount: "125.00", stripe_refund_id: "re_x" });
+  const calls = [];
+  const result = await cancelBrandOrder({ brandOrderId: B2, reason: "x", actor: "Matt" }, { refund: okRefund(calls), email: noEmail });
+  assert.equal(result.ok, true);
+  assert.equal(calls[0].amountCents, 300, "only the 3.00 still refundable");
 });

@@ -93,6 +93,8 @@ Some crawlers run real browsers, rotate their identities and arrive as thousands
 | Catalog editor | Brands, products, collections. Cannot delete or send email |
 | Marketing | Homepage, report drafts, social, chart notes. Cannot change the catalog |
 | Analyst | Read only |
+| Fulfilment | Orders only: buy from the brands, enter tracking, flag problems. No refunds, no catalog |
+| Support | Orders: answer buyers, returns, and refunds up to $100 at a time. Larger refunds need an Admin |
 
 Every Server Action checks the role itself (`requirePermission`); hiding a button is never the only protection.
 

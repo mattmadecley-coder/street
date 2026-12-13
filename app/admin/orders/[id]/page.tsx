@@ -31,6 +31,7 @@ function describeEvent(kind: string, detail: Record<string, unknown>): string {
     case "flag_cleared": return `Flag cleared${brand}`;
     case "refunded": return `Refunded ${cents === null ? "" : formatCents(cents)}${detail.reason ? `: ${detail.reason}` : ""}`;
     case "cancelled": return `Cancelled${cents ? `, ${formatCents(cents)} refunded` : ""}${detail.reason ? `: ${detail.reason}` : ""}`;
+    case "brand_cancelled": return `Cancelled one brand${brand}${cents ? `, ${formatCents(cents)} refunded` : ""}${detail.reason ? `: ${detail.reason}` : ""}`;
     case "cancelled_by_buyer": return `Cancelled by the buyer, ${formatCents(cents ?? 0)} refunded`;
     case "cancel_requested": return `Buyer asked to cancel${detail.reason ? `: ${detail.reason}` : ""}`;
     case "return_requested": return `Buyer asked to return${detail.reason ? `: ${detail.reason}` : ""}`;
@@ -137,7 +138,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
                   {brandOrder.placed_at ? <><dt>Bought</dt><dd>{when(brandOrder.placed_at)}{brandOrder.placed_by ? ` by ${brandOrder.placed_by}` : ""}</dd></> : null}
                   {brandOrder.tracking_number ? <><dt>Tracking</dt><dd>{brandOrder.tracking_url ? <a href={brandOrder.tracking_url} target="_blank" rel="noopener noreferrer">{brandOrder.tracking_number}</a> : brandOrder.tracking_number}{brandOrder.tracking_carrier ? ` (${brandOrder.tracking_carrier})` : ""}</dd></> : null}
                 </dl>
-                {canManage && paid && order.fulfillment_status !== "cancelled" ? <BrandOrderControls brandOrder={brandOrder} returnTo={returnTo} /> : null}
+                {canManage && paid && order.fulfillment_status !== "cancelled" ? <BrandOrderControls brandOrder={brandOrder} returnTo={returnTo} canRefund={canRefund} /> : null}
               </article>
             ))}
           </div>

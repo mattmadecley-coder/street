@@ -1,11 +1,11 @@
 import styles from "@/app/admin/admin.module.css";
 import { SubmitButton } from "@/components/admin/submit-button";
 import type { BrandOrderRow } from "@/lib/orders";
-import { clearFlagAction, flagAction, markDeliveredAction, markPlacedAction, saveTrackingAction } from "./actions";
+import { cancelBrandOrderAction, clearFlagAction, flagAction, markDeliveredAction, markPlacedAction, saveTrackingAction } from "./actions";
 import o from "./orders.module.css";
 
 /** The buttons for one brand order, matching where it is in its journey. */
-export function BrandOrderControls({ brandOrder, returnTo }: { brandOrder: BrandOrderRow; returnTo: string }) {
+export function BrandOrderControls({ brandOrder, returnTo, canRefund = false }: { brandOrder: BrandOrderRow; returnTo: string; canRefund?: boolean }) {
   const hidden = (
     <>
       <input type="hidden" name="brandOrderId" value={brandOrder.id} />
@@ -13,6 +13,19 @@ export function BrandOrderControls({ brandOrder, returnTo }: { brandOrder: Brand
     </>
   );
   const { status } = brandOrder;
+  const refundCents = (brandOrder.brand_subtotal_cents ?? 0) + (brandOrder.brand_shipping_cents ?? 0);
+  // Sold out, or the brand cannot ship it: cancel just this part and refund it. The rest of the order carries on.
+  const cannotFill = canRefund && (status === "queued" || status === "needs_attention" || status === "placed") ? (
+    <details>
+      <summary>Cannot get this item</summary>
+      <form action={cancelBrandOrderAction} className={o.forms}>
+        {hidden}
+        <label>Why? The buyer sees this<textarea name="reason" rows={2} maxLength={300} required defaultValue="Sold out at the brand" /></label>
+        <p className={o.muted}>Cancels this brand&rsquo;s part and refunds ${(refundCents / 100).toFixed(2)} (items and delivery). Other brands in the order are not affected. The buyer gets an email.</p>
+        <div className={o.buttons}><SubmitButton pendingText="Cancelling…" className={styles.buttonSecondary}>Cancel this part and refund</SubmitButton></div>
+      </form>
+    </details>
+  ) : null;
 
   if (status === "queued" || status === "needs_attention") {
     return (
@@ -41,6 +54,7 @@ export function BrandOrderControls({ brandOrder, returnTo }: { brandOrder: Brand
             </form>
           </details>
         ) : null}
+        {cannotFill}
       </div>
     );
   }
@@ -73,6 +87,7 @@ export function BrandOrderControls({ brandOrder, returnTo }: { brandOrder: Brand
             </form>
           </details>
         )}
+        {cannotFill}
       </div>
     );
   }

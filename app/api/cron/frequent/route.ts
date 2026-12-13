@@ -3,6 +3,7 @@ import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { runEmailQueue } from "@/lib/email-send";
 import { runBotGuard } from "@/lib/bot-guard";
 import { processStockAlerts } from "@/lib/stock-alerts";
+import { cleanupAbandonedOrders } from "@/lib/order-cleanup";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -36,6 +37,13 @@ export async function GET(request: NextRequest) {
     ok = false;
     out.restockAlerts = { error: error instanceof Error ? error.message : String(error) };
     console.error("restock alerts failed", error);
+  }
+  try {
+    out.abandonedOrders = await cleanupAbandonedOrders();
+  } catch (error) {
+    ok = false;
+    out.abandonedOrders = { error: error instanceof Error ? error.message : String(error) };
+    console.error("abandoned order cleanup failed", error);
   }
   return NextResponse.json({ ok, ...out }, { status: ok ? 200 : 502 });
 }
