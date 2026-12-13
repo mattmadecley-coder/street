@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { SECURITY_HEADERS } from "./lib/security-headers";
+import { CHECKOUT_ENFORCED_HEADERS, SECURITY_HEADERS } from "./lib/security-headers";
 
 const nextConfig: NextConfig = {
   // Do not advertise the framework (audit A2).
@@ -31,7 +31,11 @@ const nextConfig: NextConfig = {
     remotePatterns: [{ protocol: "https", hostname: "**" }],
   },
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      // Matches /checkout and everything under it.
+      { source: "/checkout/:path*", headers: CHECKOUT_ENFORCED_HEADERS },
+    ];
   },
   async redirects() {
     // These two brands used to have dedicated static pages before brands

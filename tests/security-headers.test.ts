@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import nextConfig from "../next.config.ts";
-import { SECURITY_HEADERS, CONTENT_SECURITY_POLICY_REPORT_ONLY, PERMISSIONS_POLICY } from "../lib/security-headers.ts";
+import { CHECKOUT_ENFORCED_HEADERS, SECURITY_HEADERS, CONTENT_SECURITY_POLICY_REPORT_ONLY, PERMISSIONS_POLICY } from "../lib/security-headers.ts";
 import { isStagingSite } from "../lib/site-env.ts";
 
 const header = (name) => SECURITY_HEADERS.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
@@ -24,12 +24,25 @@ test("header values are the intended ones", () => {
   assert.equal(header("X-Content-Type-Options"), "nosniff");
   assert.equal(header("X-Frame-Options"), "SAMEORIGIN");
   assert.equal(header("Referrer-Policy"), "strict-origin-when-cross-origin");
-  assert.match(header("Strict-Transport-Security"), /^max-age=\d+$/, "no includeSubDomains or preload");
+  assert.equal(header("Strict-Transport-Security"), "max-age=31536000; includeSubDomains");
+  assert.doesNotMatch(header("Strict-Transport-Security"), /preload/);
 });
 
-test("the CSP is report-only: an enforcing CSP header must not be sent yet", () => {
+test("site-wide the CSP is report-only; only the checkout pages enforce it", () => {
   assert.equal(header("Content-Security-Policy"), undefined);
   assert.ok(header("Content-Security-Policy-Report-Only"));
+  assert.deepEqual(CHECKOUT_ENFORCED_HEADERS, [{ key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY_REPORT_ONLY }]);
+});
+
+test("the enforced checkout policy allows Stripe, Google Pay and Google Analytics but no other script origin", () => {
+  const directives = Object.fromEntries(CONTENT_SECURITY_POLICY_REPORT_ONLY.split("; ").map((d) => [d.split(" ")[0], d]));
+  const scriptOrigins = directives["script-src"].split(" ").filter((part) => part.startsWith("https://"));
+  assert.deepEqual(scriptOrigins.sort(), [
+    "https://*.js.stripe.com", "https://js.stripe.com", "https://maps.googleapis.com", "https://static.cloudflareinsights.com", "https://www.googletagmanager.com",
+  ].sort());
+  assert.match(directives["frame-src"], /https:\/\/pay\.google\.com/);
+  assert.match(directives["connect-src"], /https:\/\/www\.google-analytics\.com/);
+  assert.doesNotMatch(CONTENT_SECURITY_POLICY_REPORT_ONLY, /\*(?!\.)/, "no bare wildcard source");
 });
 
 test("the CSP locks down plugins, base tag, form targets and framing", () => {
@@ -80,9 +93,11 @@ test("only the staging site is told to stay out of search", () => {
 test("next.config hides X-Powered-By and applies the headers to every path", async () => {
   assert.equal(nextConfig.poweredByHeader, false);
   const rules = await nextConfig.headers();
-  assert.equal(rules.length, 1);
+  assert.equal(rules.length, 2);
   assert.equal(rules[0].source, "/:path*");
   assert.deepEqual(rules[0].headers, SECURITY_HEADERS);
+  assert.equal(rules[1].source, "/checkout/:path*");
+  assert.deepEqual(rules[1].headers, CHECKOUT_ENFORCED_HEADERS);
 });
 
 test("the existing redirects are untouched", async () => {

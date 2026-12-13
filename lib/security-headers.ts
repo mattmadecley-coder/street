@@ -14,8 +14,13 @@
  *    (connect): Cloudflare Web Analytics, injected by Cloudflare at the edge.
  *  - js.stripe.com (script, frame), api.stripe.com and m.stripe.network
  *    (connect), hooks.stripe.com (frame): Stripe card form on /checkout.
+ *  - www.googletagmanager.com (script) and the google-analytics.com family
+ *    (connect): Google Analytics on the live site.
  *  - Images may come from any https host (brand storefronts, imgproxy), which
  *    matches next.config remotePatterns.
+ *
+ * The checkout pages (/checkout and /checkout/success) are the one place where this policy is ENFORCED, not only
+ * reported: that is where cards are typed, and blocking scripts from any other origin is what stops card skimming.
  */
 
 import { isStagingSite } from "./site-env";
@@ -23,13 +28,13 @@ import { isStagingSite } from "./site-env";
 export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
   "default-src 'self'",
   // 'unsafe-inline' is required by Next.js inline hydration scripts (see above).
-  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://js.stripe.com",
+  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://js.stripe.com https://*.js.stripe.com https://maps.googleapis.com https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://cloudflareinsights.com https://api.stripe.com https://m.stripe.network",
+  "connect-src 'self' https://cloudflareinsights.com https://api.stripe.com https://m.stripe.network https://q.stripe.com https://r.stripe.com https://merchant-ui-api.stripe.com https://maps.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net",
   // The admin previews email HTML in same-origin srcdoc iframes.
-  "frame-src 'self' about: https://js.stripe.com https://hooks.stripe.com https://m.stripe.network",
+  "frame-src 'self' about: https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://m.stripe.network https://pay.google.com",
   "media-src 'self' https:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -59,10 +64,15 @@ export type HeaderEntry = { key: string; value: string };
 /** The staging copy must never show up in search results or caches. */
 export const STAGING_ROBOTS_VALUE = "noindex, nofollow, noarchive, nosnippet";
 
+/** Same policy, enforced. Sent only on the checkout pages. */
+export const CHECKOUT_ENFORCED_HEADERS: HeaderEntry[] = [
+  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY_REPORT_ONLY },
+];
+
 export const SECURITY_HEADERS: HeaderEntry[] = [
   ...(isStagingSite() ? [{ key: "X-Robots-Tag", value: STAGING_ROBOTS_VALUE }] : []),
-  // 180 days, no includeSubDomains and no preload: easy to back out of.
-  { key: "Strict-Transport-Security", value: "max-age=15552000" },
+  // One year, subdomains included, no preload (preload is the part that cannot be undone).
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
