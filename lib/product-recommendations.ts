@@ -66,7 +66,7 @@ const SELECT = "id,handle,title,description,source_url,price,compare_at_price,st
 export async function getRelatedProducts(product: StreetProduct, limit = 8): Promise<StreetProduct[]> {
   if (!hasSupabaseCatalog()) return [];
   try {
-    const common = `products?select=${SELECT}&is_active=eq.true&is_hidden=eq.false&id=neq.${encodeURIComponent(product.id)}&order=last_synced_at.desc&limit=${limit}`;
+    const common = `products?select=${SELECT}&is_active=eq.true&is_hidden=eq.false&brands.resale_enabled=eq.true&id=neq.${encodeURIComponent(product.id)}&order=last_synced_at.desc&limit=${limit}`;
     const brandQuery = `${common}&brands.slug=eq.${encodeURIComponent(product.brandSlug)}`;
     const category = product.streetCategory || product.category;
     const categoryQuery = category

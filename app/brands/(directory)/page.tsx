@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Header, Footer } from "@/components/storefront";
-import { getBrandDirectory } from "@/lib/catalog-store";
+import { getBrandDirectory, getNotForSaleBrandSlugs } from "@/lib/catalog-store";
 import { BrandDirectory } from "./brand-directory";
 
 export const revalidate = 3600;
@@ -12,9 +12,10 @@ export const metadata: Metadata = {
 };
 
 export default async function BrandsPage() {
-  // Brands with nothing to buy yet are left out.
-  const brands = (await getBrandDirectory())
-    .filter((brand) => brand.productCount > 0)
+  // Brands with nothing to buy yet, or switched off for sale, are left out.
+  const [directory, notForSale] = await Promise.all([getBrandDirectory(), getNotForSaleBrandSlugs()]);
+  const brands = directory
+    .filter((brand) => brand.productCount > 0 && !notForSale.has(brand.slug))
     .map((brand) => ({ slug: brand.slug, name: brand.name, logoUrl: brand.logoUrl, logoInvert: brand.logoInvert, productCount: brand.productCount }));
   return (
     <main>

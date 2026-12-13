@@ -225,3 +225,30 @@ export async function savePriceOverride(productId: string, price: number | null)
   await repriceBrand(rows[0].brand_id);
   return { ok: true, message: price === null ? "Back to the markup price." : `Price set to $${price.toFixed(2)}.` };
 }
+
+export type BrandHealthRow = { id: string; slug: string; name: string; resale_enabled: boolean | null };
+export type BrandHealthStatus = { lastStatus: "running" | "success" | "failed" | null; lastFailureKind: "protected_storefront" | "error" | null };
+export type BrandToStop<T> = T & { reason: "closed" | "failed" };
+
+/**
+ * Brands still on sale whose latest import failed. A password page or closed store ("closed") is clear cut;
+ * any other failure ("failed") may just be a bad day, so the screen only ticks the closed ones.
+ */
+export function brandsToStopSelling<T extends BrandHealthRow>(brands: T[], statuses: Map<string, BrandHealthStatus>): Array<BrandToStop<T>> {
+  const out: Array<BrandToStop<T>> = [];
+  for (const brand of brands) {
+    if (brand.resale_enabled === false) continue;
+    const status = statuses.get(brand.slug);
+    if (!status || status.lastStatus !== "failed") continue;
+    out.push({ ...brand, reason: status.lastFailureKind === "protected_storefront" ? "closed" : "failed" });
+  }
+  return out.sort((a, b) => (a.reason === b.reason ? a.name.localeCompare(b.name) : a.reason === "closed" ? -1 : 1));
+}
+
+/** Switches the given brands off for sale and returns their names. Anything that is not a brand id is ignored. */
+export async function stopSellingBrands(ids: string[]): Promise<string[]> {
+  const clean = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))].slice(0, 200);
+  if (!clean.length) return [];
+  const rows = await supabaseRest<Array<{ name: string }>>(`brands?id=in.(${clean.join(",")})&select=name`, { method: "PATCH", prefer: "return=representation", body: { resale_enabled: false }, noStore: true });
+  return rows.map((row) => row.name);
+}

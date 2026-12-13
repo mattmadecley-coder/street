@@ -210,6 +210,8 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   params.set("or", keptOutFilter());
   params.set("order", sort === "price-low" ? "street_price.asc,id.asc" : sort === "price-high" ? "street_price.desc,id.desc" : "updated_at.desc,id.desc");
 
+  // Brands switched off for sale never show in the shop grid, shelves or search.
+  params.set("brands.resale_enabled", "eq.true");
   if (filters.brand) params.set("brands.slug", `eq.${filters.brand}`);
   if (filters.group) params.set("street_group", `eq.${filters.group}`);
   if (filters.category) params.set("street_category", `eq.${filters.category}`);
@@ -233,6 +235,7 @@ function selectedProductsPath(ids: string[]) {
   params.append("primary_image_url", "neq.");
   params.set("street_price", "gt.0");
   params.set("or", keptOutFilter());
+  params.set("brands.resale_enabled", "eq.true");
   params.set("id", `in.(${ids.join(",")})`);
   return `products?${params.toString()}`;
 }
@@ -281,7 +284,7 @@ let searchBrandsCache: { at: number; brands: SearchBrand[] } | null = null;
 async function getSearchBrands(): Promise<SearchBrand[]> {
   if (searchBrandsCache && Date.now() - searchBrandsCache.at < SEARCH_BRANDS_TTL_MS) return searchBrandsCache.brands;
   try {
-    const rows = await supabaseRest<Array<{ slug: string; name: string }>>("brands?select=slug,name&is_active=eq.true&limit=1000");
+    const rows = await supabaseRest<Array<{ slug: string; name: string }>>("brands?select=slug,name&is_active=eq.true&resale_enabled=eq.true&limit=1000");
     const brands = rows.filter((row) => row.slug && row.name).map((row) => ({ slug: row.slug, name: row.name }));
     searchBrandsCache = { at: Date.now(), brands };
     return brands;

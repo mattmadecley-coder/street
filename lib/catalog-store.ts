@@ -123,6 +123,18 @@ export async function getAllBrands(): Promise<StreetBrand[]> {
   }
 }
 
+/** Brands switched off for sale in admin. They drop out of the shop's brand list, filters, search and sitemap. */
+export async function getNotForSaleBrandSlugs(): Promise<Set<string>> {
+  if (!hasSupabaseCatalog()) return new Set();
+  try {
+    const rows = await supabaseRest<Array<{ slug: string }>>("brands?select=slug&resale_enabled=eq.false&is_active=eq.true&limit=500", { revalidateSeconds: 60 });
+    return new Set(rows.map((row) => row.slug));
+  } catch (error) {
+    console.error("Street not-for-sale brand read failed", error);
+    return new Set();
+  }
+}
+
 export async function getBrandBySlug(slug: string): Promise<StreetBrand | null> {
   if (hasSupabaseCatalog()) {
     try {

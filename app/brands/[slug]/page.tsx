@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Header, Footer, ProductCard } from "@/components/storefront";
 import { CatalogImage } from "@/components/catalog-image";
 import { CATALOG_PAGE_SIZE, getCatalogPage } from "@/lib/catalog-page";
-import { getBrandDirectory } from "@/lib/catalog-store";
+import { getBrandDirectory, getNotForSaleBrandSlugs } from "@/lib/catalog-store";
 
 import styles from "./brand.module.css";
 
@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const brand = (await getBrandDirectory()).find((entry) => entry.slug === slug);
   // Unknown brand: stop here so the response is a real 404 (the page body also calls notFound, but by then the 200 header may already be sent).
-  if (!brand) notFound();
+  if (!brand || (await getNotForSaleBrandSlugs()).has(slug)) notFound();
   const title = brand.name;
   const description = `Shop ${brand.name} on Street${brand.productCount ? `: ${brand.productCount.toLocaleString()} ${brand.productCount === 1 ? "item" : "items"}` : ""}. Worldwide shipping and 30-day returns.`;
   return {
@@ -50,7 +50,7 @@ export default async function BrandPage({ params, searchParams }: { params: Prom
   const { slug } = await params;
   const filters = await searchParams;
   const brand = (await getBrandDirectory()).find((entry) => entry.slug === slug);
-  if (!brand) notFound();
+  if (!brand || (await getNotForSaleBrandSlugs()).has(slug)) notFound();
 
   const requestedPage = Math.max(1, Math.floor(Number(filters.page) || 1));
   const catalog = await getCatalogPage({ brand: slug, page: requestedPage, availability: filters.availability, sort: filters.sort });

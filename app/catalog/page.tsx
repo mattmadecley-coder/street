@@ -17,7 +17,7 @@ import {
   getCatalogPage,
   normalizeCatalogSort,
 } from "@/lib/catalog-page";
-import { getAllBrands } from "@/lib/catalog-store";
+import { getAllBrands, getNotForSaleBrandSlugs } from "@/lib/catalog-store";
 import { logSiteEvent } from "@/lib/analytics";
 
 // This route reads searchParams, so Next renders it per request. The underlying
@@ -249,7 +249,8 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const totalPages = Math.max(1, Math.ceil(total / CATALOG_PAGE_SIZE));
   const firstPiece = total ? (currentPage - 1) * CATALOG_PAGE_SIZE + 1 : 0;
   const lastPiece = Math.min(currentPage * CATALOG_PAGE_SIZE, total);
-  const brandOptions = (await getAllBrands()).sort((a, b) => a.name.localeCompare(b.name));
+  const [allBrands, notForSale] = await Promise.all([getAllBrands(), getNotForSaleBrandSlugs()]);
+  const brandOptions = allBrands.filter((brand) => !notForSale.has(brand.slug)).sort((a, b) => a.name.localeCompare(b.name));
   const brandNames = Object.fromEntries(brandOptions.map((brand) => [brand.slug, brand.name]));
   const heading = params.detail || params.type || params.category || params.group || (params.sort === "newest" ? "New in" : "Shop all");
 

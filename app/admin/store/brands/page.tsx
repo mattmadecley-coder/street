@@ -6,7 +6,9 @@ import { requireUser } from "@/lib/admin-guard";
 import { can } from "@/lib/admin-permissions";
 import { getCommerceSettings } from "@/lib/commerce-settings";
 import { supabaseRest } from "@/lib/supabase-rest";
-import { saveBrandSellingAction } from "../actions";
+import { saveBrandSellingAction, stopSellingBrandsAction } from "../actions";
+import { brandsToStopSelling } from "@/lib/admin-commerce";
+import { getBrandSyncStatuses } from "@/lib/catalog-store";
 import { STORE_TABS } from "../tabs";
 import o from "@/app/admin/orders/orders.module.css";
 
@@ -26,11 +28,15 @@ export default async function AdminStoreBrandsPage({ searchParams }: { searchPar
   if (!can(principal.role, "commerce.write")) redirect("/admin/forbidden?needs=commerce.write");
   const { q = "", notice, error } = await searchParams;
   const search = q.replace(/[^a-zA-Z0-9 \-]/g, "").trim().slice(0, 60);
-  const [settings, brands] = await Promise.all([
+  const [settings, allBrands, syncStatuses, brands] = await Promise.all([
     getCommerceSettings(),
+    supabaseRest<Array<{ id: string; slug: string; name: string; resale_enabled: boolean | null }>>("brands?select=id,slug,name,resale_enabled&deleted_at=is.null&is_active=eq.true&order=name.asc&limit=500", { noStore: true }),
+    getBrandSyncStatuses(),
     supabaseRest<BrandRow[]>(`brands?select=${COLUMNS}&deleted_at=is.null&order=name.asc&limit=300${search ? `&name=ilike.*${encodeURIComponent(search)}*` : ""}`, { noStore: true }),
   ]);
   const returnTo = `/admin/store/brands${search ? `?q=${encodeURIComponent(search)}` : ""}`;
+  const toStop = brandsToStopSelling(allBrands, syncStatuses);
+  const offCount = allBrands.filter((brand) => brand.resale_enabled === false).length;
 
   return (
     <div>
@@ -38,11 +44,32 @@ export default async function AdminStoreBrandsPage({ searchParams }: { searchPar
       <Tabs label="Store sections" active="/admin/store/brands" tabs={STORE_TABS} />
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
+      {toStop.length ? (
+        <section className={o.card} style={{ marginBottom: 16 }}>
+          <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>{toStop.length} brand{toStop.length === 1 ? "" : "s"} may not be buyable right now</h2>
+          <p className={o.muted}>Their last catalog update failed. Closed or password-protected stores are ticked. Stopping a brand hides it from the shop; you can turn it back on below.</p>
+          <form action={stopSellingBrandsAction} className={o.forms}>
+            <input type="hidden" name="return" value={returnTo} />
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
+              {toStop.map((brand) => (
+                <li key={brand.id}>
+                  <label style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <input type="checkbox" name="brandId" value={brand.id} defaultChecked={brand.reason === "closed"} style={{ width: "auto" }} />
+                    <strong>{brand.name}</strong>
+                    <Badge tone={brand.reason === "closed" ? "danger" : "warn"}>{brand.reason === "closed" ? "Store closed" : "Update failed"}</Badge>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className={o.buttons}><SubmitButton pendingText="Saving..." className={styles.button}>Stop selling the ticked brands</SubmitButton></div>
+          </form>
+        </section>
+      ) : null}
       <form className={o.search} action="/admin/store/brands">
         <input name="q" defaultValue={search} placeholder="Find a brand" aria-label="Find a brand" />
         <button className={styles.buttonSecondary} type="submit">Search</button>
       </form>
-      <p className={o.muted}>Empty fields use the store rule: {settings.markupPct}% markup, {(settings.defaultShippingCents / 100).toFixed(2)} shipping, shipping worldwide. Turn a brand off to stop selling it (it stays visible but can not be bought).</p>
+      <p className={o.muted}>Empty fields use the store rule: {settings.markupPct}% markup, {(settings.defaultShippingCents / 100).toFixed(2)} shipping, shipping worldwide. Turn a brand off to hide it from the shop.{offCount ? ` ${offCount} brand${offCount === 1 ? " is" : "s are"} off right now.` : ""}</p>
 
       {brands.length === 0 ? <EmptyState title="No brands found">Try another name.</EmptyState> : (
         <div className={o.cards}>

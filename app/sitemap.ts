@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getAllProductSitemapEntries, getBrandDirectory } from "@/lib/catalog-store";
+import { getAllProductSitemapEntries, getBrandDirectory, getNotForSaleBrandSlugs } from "@/lib/catalog-store";
 import { PRODUCTS_PER_SITEMAP, resolveSitemapId, sitemapPageCount } from "@/lib/sitemap-index";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -50,9 +50,9 @@ export default async function sitemap(props: { id?: Promise<string> | string | n
   // — a brand still importing (or one Street can't scrape yet) has nothing
   // to index, so it's left out rather than pointing crawlers at an empty
   // page.
-  const brands = await getBrandDirectory();
+  const [brands, notForSale] = await Promise.all([getBrandDirectory(), getNotForSaleBrandSlugs()]);
   const brandRoutes: MetadataRoute.Sitemap = brands
-    .filter((brand) => brand.productCount > 0)
+    .filter((brand) => brand.productCount > 0 && !notForSale.has(brand.slug))
     .map((brand) => ({
       url: `${siteUrl}/brands/${brand.slug}`,
       changeFrequency: "daily",

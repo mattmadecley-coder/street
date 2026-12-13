@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import {
-  describeSettingsChange, parseBrandSellingForm, parsePriceOverride, parseStoreSettingsForm, repriceBrandsUsingStoreMarkup, saveBrandSelling, savePriceOverride, saveStoreSettings,
+  describeSettingsChange, parseBrandSellingForm, parsePriceOverride, parseStoreSettingsForm, repriceBrandsUsingStoreMarkup, saveBrandSelling, savePriceOverride, saveStoreSettings, stopSellingBrands,
 } from "@/lib/admin-commerce";
 import { recordAudit } from "@/lib/audit";
 import { getCommerceSettings } from "@/lib/commerce-settings";
@@ -76,6 +76,25 @@ export async function saveBrandSellingAction(formData: FormData) {
   if (result.ok) refreshCatalog();
   revalidatePath("/admin/store/brands");
   back(formData, "/admin/store/brands", result.ok, result.message);
+}
+
+/** One click on the "closed or broken stores" panel: switch every ticked brand off for sale. */
+export async function stopSellingBrandsAction(formData: FormData) {
+  const principal = await requirePermission("commerce.write");
+  const actor = actorOf(principal);
+  const ids = formData.getAll("brandId").map(String);
+  const names = await stopSellingBrands(ids);
+  if (!names.length) back(formData, "/admin/store/brands", false, "Tick at least one brand first.");
+  await recordAudit(actor, {
+    action: "store.brands_stopped",
+    targetType: "store",
+    summary: `Stopped selling ${names.length} brand${names.length === 1 ? "" : "s"}: ${names.join(", ").slice(0, 300)}`,
+    details: { brandIds: ids.slice(0, 200) },
+  });
+  refreshCatalog();
+  revalidatePath("/admin/store/brands");
+  revalidatePath("/brands");
+  back(formData, "/admin/store/brands", true, `Stopped selling ${names.length} brand${names.length === 1 ? "" : "s"}. They are hidden from the shop now. Turn one back on below any time.`);
 }
 
 export async function savePriceOverrideAction(formData: FormData) {
