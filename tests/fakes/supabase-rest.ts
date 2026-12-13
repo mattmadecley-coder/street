@@ -13,7 +13,15 @@ export const CATALOG_REVALIDATE_SECONDS = 3600;
 export const ANALYTICS_CACHE_TAG = "street-analytics";
 export const ANALYTICS_REVALIDATE_SECONDS = 300;
 
+const failures = new Map<string, Error>();
+/** Test helper: make every call to a table throw this error (pass null to stop). */
+export function __fail(name: string, error: Error | null) {
+  if (error) failures.set(name, error);
+  else failures.delete(name);
+}
+
 export function __reset() {
+  failures.clear();
   tables.clear();
   rpcs.clear();
   identity = 0;
@@ -143,6 +151,8 @@ function checkUnique(table: string, rows: Row[], candidate: Row, ignore?: Row) {
 
 export async function supabaseRest<T>(path: string, options: { method?: string; body?: any; prefer?: string; noStore?: boolean } = {}): Promise<T> {
   const { table, params } = parse(path);
+  const injected = failures.get(table);
+  if (injected) throw injected;
   if (table.startsWith("rpc/")) {
     const handler = rpcs.get(table.slice(4));
     if (!handler) throw new Error(`Could not find the function public.${table.slice(4)} in the schema cache`);
