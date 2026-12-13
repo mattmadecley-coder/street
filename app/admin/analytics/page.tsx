@@ -77,6 +77,31 @@ function sourceLabel(event: SiteEventRow) {
   try { return new URL(event.referrer).hostname.replace(/^www\./, ""); } catch { return "Direct / unknown"; }
 }
 
+async function CampaignCoverage({ startMs, endMs }: { startMs: number; endMs: number }) {
+  const data = await (await import("@/lib/supabase-rest")).supabaseRest<{
+    views: number; tagged: number; complete: number;
+    campaigns: { source: string | null; medium: string | null; campaign: string | null; views: number }[];
+  }>("rpc/admin_campaign_coverage", {
+    method: "POST", noStore: true,
+    body: { p_start: new Date(startMs).toISOString(), p_end: new Date(endMs).toISOString() },
+  }).catch(() => null);
+  return (
+    <section className={styles.section}>
+      <div className={styles.sectionHead}><h2>Campaign tags</h2></div>
+      {!data ? <p>Campaign data unavailable. Reload to try again.</p> : <>
+        <p>{data.tagged.toLocaleString()} of {data.views.toLocaleString()} page views included at least one campaign tag. {data.complete.toLocaleString()} included all three.</p>
+        {data.tagged === data.complete && data.tagged > 0 ? null : <p className={styles.rowMeta}>Use utm_source, utm_medium and utm_campaign together on campaign links. A dash means the tag was missing.</p>}
+        {data.campaigns.length > 0 && <div className="u-scroll-x"><table className={styles.table}>
+          <thead><tr><th>Source</th><th>Medium</th><th>Campaign</th><th>Page views</th></tr></thead>
+          <tbody>{data.campaigns.map(row => <tr key={JSON.stringify([row.source, row.medium, row.campaign])}>
+            <td>{row.source || "—"}</td><td>{row.medium || "—"}</td><td>{row.campaign || "—"}</td><td>{row.views.toLocaleString()}</td>
+          </tr>)}</tbody>
+        </table></div>}
+      </>}
+    </section>
+  );
+}
+
 function Metric({ label, value, note, featured = false }: { label: string; value: string | number; note?: string; featured?: boolean }) {
   return (
     <div className={styles.analyticsMetricCard} data-featured={featured}>
@@ -473,6 +498,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
         </div>        {retention.cohorts.length ? <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontSize: 13 }}>Return rate by first-visit day</summary><table className={styles.table} style={{ marginTop: 8 }}><thead><tr><th>First visit</th><th>Visitors</th><th>Came back</th><th>Return rate</th></tr></thead><tbody>{retention.cohorts.map(([date, row]) => <tr key={date}><td>{date}</td><td>{row.visitors}</td><td>{row.returned}</td><td>{percent(row.returned, row.visitors)}</td></tr>)}</tbody></table></details> : null}
       </div>
 
+      <CampaignCoverage startMs={rangeInfo.startMs} endMs={rangeInfo.endMs} />
       <div className="u-cards-300">
         <CountTable title="Traffic sources" rows={topSources} first="Source / campaign" second="Page views" />
         <CountTable title="Devices" rows={devices} first="Device" second="Page views" />
@@ -488,6 +514,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
           <Metric label="Sessions" value={sessions} />
           <Metric label="Searched" value={searchSessions} note={percent(searchSessions, sessions)} />
           <Metric label="Product impressions" value={impressions} />
+          {orderCounts && <Metric label="Sessions with impressions" value={orderCounts.seen} note="At least one product seen" />}
           <Metric label="Product clicks" value={productClicks} note={percent(productClicks, impressions)} />
           <Metric label="Product-view sessions" value={productViewSessions} note={percent(productViewSessions, sessions)} />
           {orderCounts ? <>

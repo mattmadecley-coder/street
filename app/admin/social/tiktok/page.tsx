@@ -16,7 +16,7 @@ const TARGET = 6;
 
 export default async function TikTokDashboard() {
   await requireUser();
-  const [all, jobs, traffic] = await Promise.all([getSocialPosts("tiktok"), getJobs(), getTraffic()]);
+  const [all, { jobs, syncWarning }, traffic] = await Promise.all([getSocialPosts("tiktok"), getJobs(), getTraffic()]);
   const today = todayET();
   const yesterday = addDays(today, -1);
   const posts = all.filter((p) => p.status === "posted" && p.posted_at);
@@ -69,6 +69,7 @@ export default async function TikTokDashboard() {
         <div className={s.stamp}>Eastern time · as of {nowStamp()}</div>
       </div>
       <SocialTabs active="/admin/social/tiktok" />
+      {syncWarning && <Alerts items={[{ level: "warn", text: syncWarning }]} />}
 
       <div className={s.todayGrid}>
         <TodayHero
@@ -90,7 +91,7 @@ export default async function TikTokDashboard() {
       </div>
 
       <SectionTitle title="Needs attention" hint={alerts.length ? `${alerts.length} item${alerts.length === 1 ? "" : "s"}` : undefined} />
-      <Alerts items={alerts} />
+      {!syncWarning && <Alerts items={alerts} />}
 
       <SectionTitle title="Lined up" hint={`Hook photo runway: ${Object.entries(hooks).map(([k, v]) => `${k} ${v}`).join(" · ") || "unknown"}`} />
       {next.length ? <div className={s.queue}>{next.slice(0, 6).map((d) => <span key={d}>{fmtWhen(d)}</span>)}</div> : <div className={s.empty}>No upcoming posting runs found.</div>}

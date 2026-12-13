@@ -1,5 +1,5 @@
 import { supabaseRest } from "@/lib/supabase-rest";
-import { clean, clientIp, getLivePopupConfig, logContactEvent, normalizePhone, rateLimited } from "@/lib/email-marketing";
+import { clean, clientIp, getLivePopupConfig, normalizePhone, rateLimited } from "@/lib/email-marketing";
 import { smsConsentText } from "@/lib/email-popup-config";
 
 export const dynamic = "force-dynamic";
@@ -14,29 +14,30 @@ export async function POST(request: Request) {
   }
   if (rateLimited(`phone:${clientIp(request)}`)) return Response.json({ ok: false, error: "Too many tries. Wait a minute." }, { status: 429 });
 
+  if (!body || typeof body !== "object") return Response.json({ ok: false, error: "Bad request" }, { status: 400 });
   const token = clean(body.token, 60);
-  if (!token || !/^[0-9a-f-]{36}$/i.test(token)) return Response.json({ ok: false, error: "Missing signup. Start again." }, { status: 400 });
+  if (!token || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(token)) return Response.json({ ok: false, error: "Missing signup. Start again." }, { status: 400 });
   const phone = normalizePhone(body.phone);
   if (!phone) return Response.json({ ok: false, error: "Enter a valid phone number." }, { status: 400 });
 
-  const now = new Date().toISOString();
   try {
-    const rows = await supabaseRest<{ id: string }[]>(`email_contacts?token=eq.${token}`, {
-      method: "PATCH",
-      body: { phone, phone_added_at: now, consent_sms_at: now, updated_at: now },
-    });
-    if (!rows[0]) return Response.json({ ok: false, error: "Signup not found." }, { status: 404 });
-    // The consent record: the exact words shown, when, from where, and which device.
     const shown = smsConsentText((await getLivePopupConfig()).smsFineprint);
-    await logContactEvent(rows[0].id, "phone_added", {
-      sms_consent_text: shown,
-      sms_consent_page: clean(body.page, 200),
-      sms_consent_ip: clientIp(request),
-      sms_consent_user_agent: clean(request.headers.get("user-agent"), 300),
+    if (body.consentText !== shown) {
+      return Response.json({ ok: false, error: "The signup wording changed. Refresh the page and try again." }, { status: 409 });
+    }
+    const saved = await supabaseRest<boolean>("rpc/record_popup_sms_consent", {
+      method: "POST",
+      body: { p_token: token, p_phone: phone, p_meta: {
+        sms_consent_text: shown,
+        sms_consent_page: clean(body.page, 200),
+        sms_consent_ip: clientIp(request),
+        sms_consent_user_agent: clean(request.headers.get("user-agent"), 300),
+      } },
     });
+    if (!saved) return Response.json({ ok: false, error: "Signup not found." }, { status: 404 });
     return Response.json({ ok: true });
-  } catch (error) {
-    console.error("email phone failed", error);
+  } catch {
+    console.error("Phone consent could not be saved.");
     return Response.json({ ok: false, error: "Something went wrong. Try again." }, { status: 500 });
   }
 }

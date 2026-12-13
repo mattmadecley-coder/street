@@ -15,7 +15,7 @@ const TARGET: Partial<Record<Platform, number>> = { tiktok: 6, pinterest: 10 };
 
 export default async function SocialOverviewPage() {
   await requireUser();
-  const [posts, jobs, traffic] = await Promise.all([getSocialPosts(), getJobs(), getTraffic()]);
+  const [posts, { jobs, syncWarning }, traffic] = await Promise.all([getSocialPosts(), getJobs(), getTraffic()]);
   const today = todayET();
   const yesterday = addDays(today, -1);
   const now = Date.now();
@@ -81,6 +81,7 @@ export default async function SocialOverviewPage() {
         <div className={s.stamp}>Eastern time · as of {stamp}</div>
       </div>
       <SocialTabs active="/admin/social" />
+      {syncWarning && <Alerts items={[{ level: "warn", text: syncWarning }]} />}
       <div className={styles.dashboardIntro}>
         <div>
           <p className="eyebrow">Marketing workspace</p>
@@ -123,7 +124,7 @@ export default async function SocialOverviewPage() {
       </div>
 
       <SectionTitle title="Needs attention" hint={alerts.length ? `${alerts.length} item${alerts.length === 1 ? "" : "s"}` : undefined} />
-      <Alerts items={alerts} />
+      {!syncWarning && <Alerts items={alerts} />}
 
       <SectionTitle title="Traffic over time" hint="Visits that arrived from each channel" />
       <div className={s.two}>

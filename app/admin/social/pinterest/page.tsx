@@ -15,7 +15,7 @@ const TARGET = 10;
 
 export default async function PinterestDashboard() {
   await requireUser();
-  const [all, jobs, traffic] = await Promise.all([getSocialPosts("pinterest"), getJobs(), getTraffic()]);
+  const [all, { jobs, syncWarning }, traffic] = await Promise.all([getSocialPosts("pinterest"), getJobs(), getTraffic()]);
   const today = todayET();
   const yesterday = addDays(today, -1);
   const when = (p: (typeof all)[number]) => p.scheduled_for ?? p.posted_at;
@@ -64,6 +64,7 @@ export default async function PinterestDashboard() {
         <div className={s.stamp}>Eastern time · as of {nowStamp()}</div>
       </div>
       <SocialTabs active="/admin/social/pinterest" />
+      {syncWarning && <Alerts items={[{ level: "warn", text: syncWarning }]} />}
 
       <div className={s.todayGrid}>
         <TodayHero
@@ -87,7 +88,7 @@ export default async function PinterestDashboard() {
       </div>
 
       <SectionTitle title="Needs attention" hint={alerts.length ? `${alerts.length} item${alerts.length === 1 ? "" : "s"}` : undefined} />
-      <Alerts items={alerts} />
+      {!syncWarning && <Alerts items={alerts} />}
 
       <SectionTitle title="Trends" />
       <div className={s.two}>

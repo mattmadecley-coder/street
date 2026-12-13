@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { smsConsentText, type EmailPopupConfig } from "@/lib/email-popup-config";
+import { smsConsentText, suppressSignup, type EmailPopupConfig } from "@/lib/email-popup-config";
 
 const SUPPRESS_KEY = "street-email-popup-v1";
 const PAGES_KEY = "street-popup-pages-v1";
@@ -155,7 +155,7 @@ export function EmailPopup({ config }: { config: EmailPopupConfig }) {
 
   const blocked = useCallback(() => {
     if (!config.enabled || shown.current) return true;
-    if (pathname.startsWith("/admin") || pathname.startsWith("/checkout") || pathname.startsWith("/cart") || pathname.startsWith("/orders") || pathname.startsWith("/account") || pathname.startsWith("/f/")) return true;
+    if (suppressSignup(pathname)) return true;
     if (!config.showOnMobile && window.innerWidth < 700) return true;
     if (/bot|crawl|spider|headless/i.test(navigator.userAgent)) return true;
     try {
@@ -175,6 +175,7 @@ export function EmailPopup({ config }: { config: EmailPopupConfig }) {
 
   // Count pages seen this session.
   useEffect(() => {
+    if (suppressSignup(pathname)) { setOpen(false); return; }
     try {
       const count = Number(window.sessionStorage.getItem(PAGES_KEY) ?? 0) + 1;
       window.sessionStorage.setItem(PAGES_KEY, String(count));
@@ -221,7 +222,7 @@ export function EmailPopup({ config }: { config: EmailPopupConfig }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/email/phone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.current, phone, page: window.location.pathname }) });
+      const res = await fetch("/api/email/phone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.current, phone, page: window.location.pathname, consentText: smsConsentText(config.smsFineprint) }) });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!data.ok) { setError(data.error ?? "Something went wrong."); track("phone_error", window.location.pathname); return; }
       track("phone_submitted", window.location.pathname);
@@ -250,7 +251,7 @@ export function EmailPopup({ config }: { config: EmailPopupConfig }) {
     setPhone(value);
   }
 
-  if (!open) return null;
+  if (!open || suppressSignup(pathname)) return null;
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(16,16,16,.55)", display: "grid", placeItems: "center", padding: 16, overflowY: "auto" }}
       onClick={(e) => { if (e.target === e.currentTarget) close(); }}>

@@ -118,9 +118,21 @@ export async function getSocialDaily(platform?: Platform): Promise<SocialDaily[]
   const filter = platform ? `&platform=eq.${platform}` : "";
   return restAll<SocialDaily>(`social_daily?select=day,platform,metric,value&day=gte.${since}${filter}`, 1000, 20000).catch(() => []);
 }
-export async function getJobs(): Promise<AutomationJob[]> {
-  if (!hasSupabaseCatalog()) return [];
-  return supabaseRest<AutomationJob[]>("automation_jobs?select=*&order=job.asc", { noStore: true }).catch(() => []);
+export function socialSyncWarning(jobs: AutomationJob[] | null): string | null {
+  if (!jobs) return "Social sync status unavailable. Reload to check the data before taking action.";
+  const sync = jobs.find(job => job.job === "dashboard_sync");
+  if (!sync?.last_success_at) return "No successful dashboard sync recorded. Posting totals and queues are unconfirmed.";
+  if (jobHealth(sync).level !== "ok") {
+    return `Last successful sync on ${fmtWhen(sync.last_success_at)} ET. Today's posting totals and queues may be out of date. Check the dashboard sync before retrying any posts.`;
+  }
+  return null;
+}
+
+export async function getJobs() {
+  const rows = hasSupabaseCatalog()
+    ? await supabaseRest<AutomationJob[]>("automation_jobs?select=*&order=job.asc", { noStore: true }).catch(() => null)
+    : null;
+  return { jobs: rows ?? [], syncWarning: socialSyncWarning(rows) };
 }
 export async function getFollowLog(): Promise<FollowLog[]> {
   if (!hasSupabaseCatalog()) return [];

@@ -74,6 +74,10 @@ export function mergePopupConfig(raw: unknown): EmailPopupConfig {
   return out;
 }
 
+export function suppressSignup(path: string): boolean {
+  return /^\/(admin|checkout|cart|orders?|account|f)(\/|$)/.test(path);
+}
+
 /**
  * The text shown next to the phone box. Whatever was saved in the admin, it always says the
  * three things a text-message sign-up must say: how to stop (STOP), how to get help (HELP),

@@ -49,10 +49,11 @@ function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current
   return describeChange(pick(snapshot.current), pick(snapshot.compare));
 }
 
-async function AttentionPanel({ needsReview, pending, interruptedSyncs, toBuy, requests }: { needsReview: number; pending: number; interruptedSyncs: number; toBuy: number; requests: number }) {
+async function AttentionPanel({ needsReview, pending, interruptedSyncs, toBuy, requests, workFailed }: { needsReview: number; pending: number; interruptedSyncs: number; toBuy: number; requests: number; workFailed: boolean }) {
   const alerts = await getAlertViewShared().then((shared) => shared.view).catch(() => null);
   const actionableAlerts = alerts?.active ?? [];
   const attention: Array<{ key: string; tone: "danger" | "warn" | "info"; title: string; detail?: string; href: string; action: string }> = [
+    ...(workFailed ? [{ key: "queue-unavailable", tone: "warn" as const, title: "Order counts unavailable", detail: "Check the queue and return requests in Orders or reload to retry.", href: "/admin/orders", action: "Open Orders" }] : []),
     ...(toBuy > 0 ? [{ key: "to-buy", tone: "warn" as const, title: `${toBuy.toLocaleString()} order${toBuy === 1 ? "" : "s"} to buy from the brands`, detail: "Paid by the shopper, waiting for you to place with the brand.", href: "/admin/orders", action: "Open queue" }] : []),
     ...(requests > 0 ? [{ key: "requests", tone: "warn" as const, title: `${requests.toLocaleString()} cancel or return request${requests === 1 ? "" : "s"}`, href: "/admin/orders?view=requests", action: "Review" }] : []),    ...actionableAlerts.slice(0, 4).map((alert, index) => ({ key: `alert-${index}`, tone: alert.severity === "critical" ? ("danger" as const) : ("warn" as const), title: alert.title, detail: alert.detail, href: alert.href ?? "/admin/analytics/alerts", action: alert.action ?? "View" })),
     ...(needsReview > 0 ? [{ key: "review", tone: "info" as const, title: `${needsReview.toLocaleString()} products need review`, detail: "The AI classifier was not confident about these.", href: "/admin/products?status=needs_review", action: "Review products" }] : []),
@@ -109,7 +110,7 @@ async function SupportingSections({ canOrders }: { canOrders: boolean }) {
     readSiteEvents(1),
     countFallbackProducts(),
     readAdminState<UptimeStatus | null>("uptime_status", null).catch(() => ({ value: null, available: false })),
-    canOrders ? countWork().catch(() => ({ toBuy: 0, requests: 0 })) : Promise.resolve({ toBuy: 0, requests: 0 }),
+    canOrders ? countWork().catch(() => null) : Promise.resolve(null),
   ]);
   const latestEvents = latestEventsRead.rows;
   const needsReview = needsReviewRaw ?? 0;
@@ -136,7 +137,7 @@ async function SupportingSections({ canOrders }: { canOrders: boolean }) {
     <>
       <div className={`${styles.section} u-cards-320`}>
         <Suspense fallback={<AttentionFallback />}>
-          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} toBuy={work.toBuy} requests={work.requests} />
+          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} toBuy={work?.toBuy ?? 0} requests={work?.requests ?? 0} workFailed={canOrders && work === null} />
         </Suspense>
       </div>
 

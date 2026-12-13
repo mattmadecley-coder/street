@@ -1,4 +1,4 @@
-import { supabaseRest } from "@/lib/supabase-rest";
+import { supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
 import { loadOrderSource, sourceDetail } from "@/lib/order-sources";
 import { getBrandOrders, getOrderById, getOrderItems, type BrandOrderRow, type OrderItemRow, type OrderRow } from "@/lib/orders";
 
@@ -146,10 +146,10 @@ export function orderMoney(detail: Pick<OrderDetail, "order" | "items" | "brandO
 
 export async function countWork(): Promise<{ toBuy: number; requests: number }> {
   const [queued, requests] = await Promise.all([
-    supabaseRest<Array<{ id: string }>>("brand_orders?status=in.(queued,needs_attention)&select=id&limit=500", { noStore: true }).catch(() => []),
-    supabaseRest<Array<{ id: string }>>("order_requests?status=eq.requested&select=id&limit=200", { noStore: true }).catch(() => []),
+    supabaseRestPage("brand_orders?status=in.(queued,needs_attention)&select=id", { from: 0, to: 0 }, { noStore: true, requireTotal: true }),
+    supabaseRestPage("order_requests?status=eq.requested&select=id", { from: 0, to: 0 }, { noStore: true, requireTotal: true }),
   ]);
-  return { toBuy: queued.length, requests: requests.length };
+  return { toBuy: queued.total, requests: requests.total };
 }
 
 export function adminLabel(status: string): string {

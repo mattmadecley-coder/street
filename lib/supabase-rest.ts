@@ -105,7 +105,7 @@ export async function supabaseRest<T>(path: string, options: RestOptions = {}): 
   return data as T;
 }
 
-export async function supabaseRestPage<T>(path: string, range: { from: number; to: number }, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[]; /** Ask for the exact total (default). A count scans every matching row, so pages that do not need it pass false. */ count?: boolean } = {}): Promise<{ data: T[]; total: number }> {
+export async function supabaseRestPage<T>(path: string, range: { from: number; to: number }, restOptions: { noStore?: boolean; revalidateSeconds?: number; tags?: string[]; /** Ask for the exact total (default). A count scans every matching row, so pages that do not need it pass false. */ count?: boolean; requireTotal?: boolean } = {}): Promise<{ data: T[]; total: number }> {
   const config = getConfig();
   if (!config) throw new Error("Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");
 
@@ -126,7 +126,8 @@ export async function supabaseRestPage<T>(path: string, range: { from: number; t
   const data = text ? JSON.parse(text) : null;
   if (!response.ok) throw new Error(responseError(data, response.status));
 
-  const totalText = response.headers.get("content-range")?.split("/")[1] ?? "0";
+  const totalText = response.headers.get("content-range")?.split("/")[1] ?? "";
+  if (restOptions.requireTotal && (!/^\d+$/.test(totalText) || !Array.isArray(data))) throw new Error("Exact count unavailable");
   const total = Number(totalText);
   return { data: Array.isArray(data) ? data as T[] : [], total: Number.isFinite(total) ? total : 0 };
 }

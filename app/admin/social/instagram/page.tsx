@@ -14,7 +14,7 @@ const C = CHANNEL_COLOR.instagram;
 
 export default async function InstagramDashboard() {
   await requireUser();
-  const [all, history, daily, follows, jobs, traffic] = await Promise.all([
+  const [all, history, daily, follows, { jobs, syncWarning }, traffic] = await Promise.all([
     getSocialPosts("instagram"), getSocialPosts("instagram", true), getSocialDaily("instagram"), getFollowLog(), getJobs(), getTraffic(),
   ]);
   const today = todayET();
@@ -76,6 +76,7 @@ export default async function InstagramDashboard() {
         <div className={s.stamp}>Eastern time · as of {nowStamp()}</div>
       </div>
       <SocialTabs active="/admin/social/instagram" />
+      {syncWarning && <Alerts items={[{ level: "warn", text: syncWarning }]} />}
 
       <div className={s.todayGrid}>
         <TodayHero
@@ -104,7 +105,7 @@ export default async function InstagramDashboard() {
       </div>
 
       <SectionTitle title="Needs attention" hint={alerts.length ? `${alerts.length} item${alerts.length === 1 ? "" : "s"}` : undefined} />
-      <Alerts items={alerts} />
+      {!syncWarning && <Alerts items={alerts} />}
 
       <SectionTitle title="Bot health" />
       <HealthList jobs={jobs.filter((j) => j.platform === "instagram" || j.job === "dashboard_sync")} />

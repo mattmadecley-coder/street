@@ -71,7 +71,8 @@ test("the order link token must match exactly", async () => {
   const created = await newOrder();
   const order = await getOrderById(created.orderId);
   assert.equal(tokenMatches(order, created.accessToken), true);
-  assert.equal(tokenMatches(order, created.accessToken.slice(0, -1) + "x"), false);
+  const different = created.accessToken.endsWith("x") ? "y" : "x";
+  assert.equal(tokenMatches(order, created.accessToken.slice(0, -1) + different), false);
   assert.equal(tokenMatches(order, ""), false);
   assert.equal(tokenMatches(order, undefined), false);
   assert.equal(tokenMatches({ access_token: null }, "anything"), false);

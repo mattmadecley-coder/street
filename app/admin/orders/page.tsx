@@ -76,7 +76,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   const params = await searchParams;
   const view = pickView(params.view);
   const q = (params.q ?? "").slice(0, 80);
-  const work = await countWork();
+  const work = await countWork().catch(() => null);
   const returnTo = `/admin/orders?view=${view}`;
   const [groups, rows] = view === "queue" ? [await loadQueue(), []] : [[], await listOrders(view, q)];
 
@@ -85,10 +85,11 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
       <PageHeader title="Orders" subtitle="Buy each order from the brand, add the tracking, and the buyer is emailed." />
       {params.notice ? <Banner tone="success">{params.notice}</Banner> : null}
       {params.error ? <Banner tone="danger">{params.error}</Banner> : null}
+      {!work && <Banner tone="warn">Queue and request counts are unavailable. <a href={returnTo}>Retry</a></Banner>}
       <Tabs
         label="Order views"
         active={`/admin/orders?view=${view}`}
-        tabs={ORDER_VIEWS.map((v) => ({ href: `/admin/orders?view=${v.id}`, label: v.label, badge: v.id === "queue" ? work.toBuy || undefined : v.id === "requests" ? work.requests || undefined : undefined }))}
+        tabs={ORDER_VIEWS.map((v) => ({ href: `/admin/orders?view=${v.id}`, label: v.label, badge: v.id === "queue" ? work?.toBuy || undefined : v.id === "requests" ? work?.requests || undefined : undefined }))}
       />
 
       {view !== "queue" ? (
