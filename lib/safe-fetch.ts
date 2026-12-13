@@ -139,7 +139,7 @@ export async function safeFetch(input: string | URL, init: SafeFetchOptions = {}
   let url = await assertSafeUrl(input, deps.resolve);
   for (let hop = 0; ; hop += 1) {
     const response = await fetchImpl(url.toString(), { ...rest, redirect: "manual" });
-    if (response.status >= 300 && response.status < 400 && response.headers.get("location")) {
+    if (rest.redirect !== "manual" && response.status >= 300 && response.status < 400 && response.headers.get("location")) {
       if (hop >= maxRedirects) throw new UnsafeUrlError("Too many redirects.");
       await response.body?.cancel().catch(() => {});
       url = await assertSafeUrl(new URL(response.headers.get("location") as string, url), deps.resolve);

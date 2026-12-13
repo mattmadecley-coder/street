@@ -13,7 +13,7 @@ function fakeFetch(calls: string[], opts: { addStatus?: number; ratesStatus?: nu
     const u = String(url);
     calls.push(`${init?.method ?? "GET"} ${u}`);
     if (u.endsWith("/localization")) return new Response("{}");
-    if (u.endsWith("/cart.js")) return Response.json({currency:"USD",items:[{variant_id:111,quantity:1}]});
+    if (u.endsWith("/cart.js")) return Response.json({currency:"USD",items:[{variant_id:111,quantity:1,original_price:9000}]});
     if (u.endsWith("/cart/add.js")) {
       const headers = new Headers();
       headers.append("set-cookie", "cart=abc123; path=/; HttpOnly");
@@ -117,6 +117,6 @@ test("checkout waits for a complete ZIP and never substitutes the general estima
     assert.equal((await quote("30303")).shop,null);
     assert.ok(calls>0);
     brand.flatRateCents=0;
-    assert.equal((await quote("30303")).shop?.cents,0);
+    assert.equal((await quote("30303")).shop,null,"even a free shipping rule cannot confirm item costs");
   } finally {globalThis.fetch=original;}
 });

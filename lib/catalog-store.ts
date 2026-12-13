@@ -412,7 +412,18 @@ function databaseProduct(brandId: string, product: ImportedProduct) {
   return { brand_id: brandId, external_id: product.externalId, handle: product.handle, title: product.title, description: product.description, source_url: product.sourceUrl, price: product.price, compare_at_price: product.compareAtPrice ?? null, stock_status: product.stockStatus, is_preorder: product.isPreorder, category: product.category, tags: product.tags, colors: product.colors, sizes: product.sizes, primary_image_url: product.images[0] ?? null, is_active: true, last_synced_at: new Date().toISOString() };
 }
 
-type ExistingProductRow = { id: string; is_active: boolean; external_id: string; handle: string; price: string | number; compare_at_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_preorder: boolean; title: string; category: string; tags: string[]; colors: string[]; sizes: string[] };
+type ExistingProductRow = { id: string; is_active: boolean; external_id: string; handle: string; price: string | number; compare_at_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_preorder: boolean; title: string; category: string; tags: string[]; colors: string[]; sizes: string[];
+  product_variants?: Pick<VariantRow, "external_id" | "price" | "compare_at_price" | "available">[];
+};
+
+// A change to a second size need not affect the displayed product price.
+function variantsChanged(row: ExistingProductRow, incoming: ImportedProduct) {
+  const existing = new Map((row.product_variants ?? []).map(v => [v.external_id, v]));
+  return existing.size !== incoming.variants.length || incoming.variants.some(v => {
+    const prev = existing.get(v.externalId);
+    return !prev || Number(prev.price) !== v.price || Number(prev.compare_at_price ?? 0) !== (v.compareAtPrice ?? 0) || prev.available !== v.available;
+  });
+}
 
 /** Same page-looping shape as supabaseRestAll, but noStore — for reads that feed a same-run diff/write decision and can't risk a cached snapshot. */
 async function fetchAllNoStore<T>(path: string, pageSize = 500): Promise<T[]> {
@@ -460,7 +471,7 @@ export async function syncSingleBrand(brand: StreetBrand, options?: { approveLar
   try {
     const [imported, existingRows, health] = await Promise.all([
       importBrandCatalog(brand),
-      fetchAllNoStore<ExistingProductRow>(`products?select=id,is_active,external_id,handle,price,compare_at_price,stock_status,is_preorder,title,category,tags,colors,sizes&brand_id=eq.${brandRow.id}`),
+      fetchAllNoStore<ExistingProductRow>(`products?select=id,is_active,external_id,handle,price,compare_at_price,stock_status,is_preorder,title,category,tags,colors,sizes,product_variants(external_id,price,compare_at_price,available)&brand_id=eq.${brandRow.id}&order=id.asc`),
       // No automated job currently re-checks storefront health on its own
       // schedule (see app/api/cron/storefront-health), so a manual/scheduled
       // catalog sync is the one reliable place left to keep this brand's
@@ -528,7 +539,7 @@ export async function syncSingleBrand(brand: StreetBrand, options?: { approveLar
       // Treat a handle change as a change too, so the rename always goes
       // through the update path (and its handle-vacating update above) even
       // when nothing else on the product moved.
-      return !existing || existing.handle !== product.handle || existingSignature(existing) !== importedSignature(product);
+      return !existing || existing.handle !== product.handle || existingSignature(existing) !== importedSignature(product) || variantsChanged(existing, product);
     });
     const changedExternalIds = new Set(changedOrNew.map((product) => product.externalId));
     const unchangedEntries = dedupedImported

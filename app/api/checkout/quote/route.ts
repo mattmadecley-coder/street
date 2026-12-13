@@ -12,14 +12,14 @@ export async function POST(request: Request) {
   if (rateLimited(`quote:${clientIp(request)}`, 90, 60_000)) {
     return NextResponse.json({ error: "Too many requests. Wait a moment." }, { status: 429 });
   }
-  let body: { items?: unknown; destination?: unknown };
+  let body: { items?: unknown; destination?: unknown; retry?: boolean };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Bad request." }, { status: 400 });
   }
   try {
-    const { quote, settings } = await computeQuote(body.items, body.destination);
+    const { quote, settings } = await computeQuote(body.items, body.destination, { freshShipping: body.retry === true });
     return NextResponse.json({
       quote: publicQuote(quote),
       checkoutOpen: settings.checkoutEnabled,

@@ -32,6 +32,16 @@ function seed(count: number) {
 
 beforeEach(() => source.__setFeed(null));
 
+test("a size-only cost change updates variants even when the first size stays the same", async () => {
+  seed(1);
+  rest.__update("products", () => true, { product_variants: ["S", "M"].map(external_id => ({ external_id, price: 10, available: true })) });
+  source.__setFeed(() => [importedProduct(0, { variants: ["S", "M"].map(externalId => ({
+    externalId, title: externalId, price: externalId === "S" ? 10 : 15, available: true,
+  })) })]);
+  assert.equal((await store.syncSingleBrand(BRAND)).ok, true);
+  assert.equal(rest.__rows("product_variants").find(row => row.external_id === "M")?.price, 15);
+});
+
 test("an unchanged feed leaves every product live", async () => {
   seed(100);
   source.__setFeed(() => Array.from({ length: 100 }, (_, i) => importedProduct(i)));

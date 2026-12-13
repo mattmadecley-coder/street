@@ -208,7 +208,20 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
       }
       const signature = JSON.stringify([quote.totalCents, quote.lines.map((l) => [l.productId, l.variantId, l.quantity, l.note]), email.trim().toLowerCase(), address, note, preorderOk, dutiesOk]);
       let current = attempt.current;
-      if (!current || current.signature !== signature) {
+      if (current && current.signature === signature) {
+        const response = await fetch("/api/checkout/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: quote.lines, destination: address, retry: true }),
+        });
+        const next: PublicQuote | undefined = response.ok ? (await response.json()).quote : undefined;
+        if (!next || next.issues.length || next.totalCents !== quote.totalCents ||
+            next.lines.some((line, i) => line.unitCents !== quote.lines[i]?.unitCents)) {
+          setError(next?.issues[0]?.message ?? "Please review the updated total and try again.");
+          window.dispatchEvent(new Event("street:requote"));
+          return;
+        }
+      } else {
         const response = await fetch("/api/checkout/intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -223,10 +236,10 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
             attribution: readAttribution(),
           }),
         });
-        const data = (await response.json().catch(() => null)) as { error?: string; clientSecret?: string; orderId?: string; token?: string; returnUrl?: string; changed?: boolean } | null;
+        const data = (await response.json().catch(() => null)) as { error?: string; clientSecret?: string; orderId?: string; token?: string; returnUrl?: string; changed?: boolean; quote?: PublicQuote } | null;
         if (!response.ok || !data?.clientSecret || !data.orderId || !data.token || !data.returnUrl) {
           setError(data?.error ?? "We could not start your payment. Please try again.");
-          if (data?.changed) window.dispatchEvent(new Event("street:requote"));
+          if (data?.changed || data?.quote?.issues?.length) window.dispatchEvent(new Event("street:requote"));
           return;
         }
         current = { signature, clientSecret: data.clientSecret, orderId: data.orderId, token: data.token, returnUrl: data.returnUrl };
@@ -265,7 +278,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         {meta?.testMode ? <p className="co-test" role="note">Test mode: payments are not real. Use card 4242 4242 4242 4242, any future date, any code.</p> : null}
         {closed ? <p className="co-alert" role="alert">Checkout is closed right now. Please try again soon.</p> : null}
         {quoteError ? <p className="co-alert" role="alert">{quoteError}</p> : null}
-        {waitingForShipping && addressComplete && !quoting && <button type="button" className="co-link-button" onClick={() => window.dispatchEvent(new Event("street:requote"))}>Retry shipping</button>}
+        {waitingForShipping && addressComplete && !quoting && <button type="button" className="co-link-button" onClick={() => window.dispatchEvent(new Event("street:requote"))}>Retry price and shipping</button>}
         {quote.issues.filter(issue => issue.code !== "shipping" || (addressComplete && !quoting)).map((issue, index) => (
           <p className="co-alert" role="alert" key={`${issue.code}-${index}`}>{issue.message} <Link href="/cart">Change cart</Link></p>
         ))}
@@ -306,7 +319,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
                   <div className="co-ship-row" key={group.brandSlug}>
                     <span>
                       <strong>{group.brandName}</strong>
-                      {group.shipping ? <small>{group.shipping.name}{transit ? ` · ${transit}` : ""}</small> : <small>{quoting ? "Checking shipping…" : addressComplete ? "No confirmed rate" : "Enter your delivery address"}</small>}
+                      {group.shipping ? <small>{group.shipping.name}{transit ? ` · ${transit}` : ""}</small> : <small>{quoting ? "Checking price and shipping…" : addressComplete ? "Price or shipping unavailable" : "Enter your delivery address"}</small>}
                     </span>
                     <span>{group.shipping ? formatCents(group.shipping.cents, { free: "Free" }) : "-"}</span>
                   </div>
@@ -360,7 +373,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
         <div className="co-pay-bar">
           <button type="submit" className="co-pay" disabled={!canPay} data-ready={paymentComplete && addressComplete && emailValid ? "yes" : "no"}>
-            {paying ? "Processing…" : quoting ? "Updating total…" : waitingForShipping ? "Shipping pending" : `Pay ${formatCents(quote.totalCents)}`}
+            {paying ? "Processing…" : quoting ? "Updating total…" : waitingForShipping ? "Total pending" : `Pay ${formatCents(quote.totalCents)}`}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { applyVerifiedCosts } from "@/lib/market-cost";
 import { calculateTax } from "@/lib/stripe-tax";
 import { cleanShipTo } from "@/lib/orders";
 import { supabaseRest } from "@/lib/supabase-rest";
@@ -14,10 +15,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_CART_LINES = 40;
 
 type ProductRow = {
+  street_price_override: number | string | null;
   id: string; handle: string; title: string; description: string | null; tags: string[] | null; source_url: string; primary_image_url: string | null;
   price: string | number; street_price: string | number | null; stock_status: "in_stock" | "sold_out"; is_active: boolean; is_hidden: boolean; deleted_at: string | null; street_category?: string | null;
   fulfillment_type: string | null; ship_days_min: number | null; ship_days_max: number | null; ship_note: string | null; ship_manual_override: boolean | null;
   brands: {
+    markup_pct: number | string | null;
     slug: string; name: string; store_url: string; is_active: boolean; deleted_at: string | null; resale_enabled: boolean | null; ship_countries: string[] | null;
     ship_flat_rate_cents: number | null; ship_flat_rate_name: string | null; ship_days_min: number | null; ship_days_max: number | null;
   };
@@ -25,9 +28,9 @@ type ProductRow = {
 };
 
 const SELECT = [
-  "id,handle,title,description,tags,source_url,primary_image_url,price,street_price,stock_status,is_active,is_hidden,deleted_at,street_category",
+  "id,handle,title,description,tags,source_url,primary_image_url,price,street_price,street_price_override,stock_status,is_active,is_hidden,deleted_at,street_category",
   "fulfillment_type,ship_days_min,ship_days_max,ship_note,ship_manual_override",
-  "brands!inner(slug,name,store_url,is_active,deleted_at,resale_enabled,ship_countries,ship_flat_rate_cents,ship_flat_rate_name,ship_days_min,ship_days_max)",
+  "brands!inner(markup_pct,slug,name,store_url,is_active,deleted_at,resale_enabled,ship_countries,ship_flat_rate_cents,ship_flat_rate_name,ship_days_min,ship_days_max)",
   "product_variants(external_id,title,price,street_price,street_compare_at_price,available,image_url)",
 ].join(",");
 
@@ -44,6 +47,7 @@ export function toProductRecord(row: ProductRow): ProductRecord {
     sourceUrl: row.source_url,
     image: row.primary_image_url,
     price: Number(row.price),
+    priceOverride: num(row.street_price_override),
     streetPrice: num(row.street_price),
     stockStatus: row.stock_status,
     active: row.is_active,
@@ -58,6 +62,7 @@ export function toProductRecord(row: ProductRow): ProductRecord {
     },
     brand: {
       slug: row.brands.slug,
+      markupPct: num(row.brands.markup_pct),
       name: row.brands.name,
       storeUrl: row.brands.store_url,
       active: row.brands.is_active,
@@ -128,35 +133,39 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
     const brand = byBrand.get(group.brandSlug)!;
     const fallback = brand.flatRateCents == null ? null : fallbackShipping(brand, settings);
     const numericItems = group.lines.every((line) => line.variantId && /^\d+$/.test(line.variantId));
-    if (!destination.postalCode || !numericItems || (destination.country === "US" && !/^\d{5}(-\d{4})?$/.test(destination.postalCode))) return [group.brandSlug, fallback];
+    if (!destination.postalCode || !numericItems || (destination.country === "US" && !/^\d{5}(-\d{4})?$/.test(destination.postalCode))) return [group.brandSlug, null];
     try {
       const result = await getShippingQuote({
         fresh,
+        fallback: fallback && { name: fallback.name, priceCents: fallback.cents },
         storeUrl: group.storeUrl,
         items: group.lines.map((line) => ({ variantId: line.variantId as string, quantity: Math.min(line.quantity, MAX_LINE_QUANTITY) })),
         address: { country: destination.country, province: destination.state, zip: destination.postalCode },
       });
-      if (result.status === "unavailable" && result.reason === "no delivery options") return [group.brandSlug, null];
-      if (result.status === "ok" && result.source === "brand_rates" && result.options[0]) {
+      if (result.status !== "ok" || !result.costs ||
+          !applyVerifiedCosts(group, products, result.costs, settings.markupPct)) return [group.brandSlug, null];
+      if (result.source === "fallback") return [group.brandSlug, fallback];
+      if (result.options[0]) {
         const best = result.options[0];
         return [group.brandSlug, { name: best.name, cents: best.priceCents, source: "brand_rates", daysMin: best.transitDaysMin, daysMax: best.transitDaysMax }];
       }
     } catch {
-      // fall through to the fallback rate
+      // A flat shipping price cannot establish the merchandise cost.
     }
-    return [group.brandSlug, fallback];
+    return [group.brandSlug, null];
   }));
   return Object.fromEntries(entries);
 }
 
 /** The whole server-side price: load, validate, price shipping, total. */
 export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings; freshShipping?: boolean } = {}): Promise<{ taxCalculationId?: string; quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination }> {
-  const settings = options.settings ?? await getCommerceSettings();
+  const settings = options.settings ?? await getCommerceSettings({ fresh: options.freshShipping });
   const cart = cleanCart(cartRaw).filter((line) => line.quantity > 0);
   const destination = cleanDestination(destinationRaw);
   const products = await loadProducts(cart.map((line) => line.productId));
+  const initial = planCart(cart, products, destination.country);
+  const shipping = initial.groups.length ? await priceShipping(initial.groups, products, destination, settings, options.freshShipping) : {};
   const planned = planCart(cart, products, destination.country);
-  const shipping = planned.groups.length ? await priceShipping(planned.groups, products, destination, settings, options.freshShipping) : {};
   const quote = finishQuote(planned, shipping, destination.country, 0, settings);
   const address = settings.taxMode === "stripe" ? cleanShipTo(destinationRaw) : null;
   if (address && !quote.issues.length && quote.lines.length) {

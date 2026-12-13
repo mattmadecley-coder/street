@@ -1,3 +1,4 @@
+import { catalogMarket } from "@/lib/catalog-market";
 import { safeFetch } from "@/lib/safe-fetch";
 import type { StreetBrand } from "@/lib/brands";
 
@@ -55,14 +56,13 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean): Importe
 // cron batch until Vercel's own function timeout kills the whole run — this
 // timeout ensures one slow/unresponsive brand only ever costs its own budget.
 const FETCH_TIMEOUT_MS = 15_000;
-async function json<T>(url: string): Promise<T | null> { try { const response = await safeFetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); return response.ok ? JSON.parse(await response.text()) as T : null; } catch { return null; } }
 type PageResult<T> = { ok: true; data: T } | { ok: false; retryable: boolean };
 
 /** Like json(), but says why it failed: a timeout, a 429 or a 5xx is worth retrying; a 404/403 or a non-JSON page is not. */
-async function jsonPage<T>(url: string): Promise<PageResult<T>> {
+async function jsonPage<T>(read: (path: string) => Promise<Response>, path: string): Promise<PageResult<T>> {
   let text: string;
   try {
-    const response = await safeFetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await read(path);
     if (!response.ok) return { ok: false, retryable: response.status === 429 || response.status >= 500 };
     text = await response.text();
   } catch {
@@ -412,12 +412,19 @@ async function importViaGenericScrape(brand: StreetBrand): Promise<ImportedProdu
     const html = await fetchHtml(url);
     if (!html) return null;
     const hydrationProduct = extractHydrationProduct(html);
-    if (hydrationProduct) {
+    if (hydrationProduct && (hydrationProduct.currencyCode ?? hydrationProduct.currency) === "USD") {
       const normalized = normalizeHydrationProduct(hydrationProduct, url);
       if (normalized) return normalized;
     }
     const jsonLdProduct = extractJsonLdProduct(html);
-    if (jsonLdProduct) return normalizeJsonLdProduct(jsonLdProduct, url);
+    if (jsonLdProduct) {
+      const offers = [jsonLdProduct.offers].flat();
+      if (!offers.length || !offers.every(offer => offer && typeof offer === "object" && "priceCurrency" in offer && offer.priceCurrency === "USD")) {
+        throw new Error("Cannot confirm USD pricing for this catalog. Existing prices retained.");
+      }
+      return normalizeJsonLdProduct(jsonLdProduct, url);
+    }
+    if (hydrationProduct) throw new Error("Catalog has no confirmed USD pricing.");
     return null;
   });
 
@@ -429,18 +436,28 @@ const MAX_FEED_PAGES = 40;
 
 export async function importBrandCatalog(brand: StreetBrand): Promise<ImportedProduct[]> {
   const base = brand.storeUrl.replace(/\/$/, "");
+  const market = await catalogMarket(base);
+  if (!market) return importViaGenericScrape(brand);
   // Shopify caps products.json at 250 per page, so walk every page. (Reading only the first page
   // silently capped each brand at 250 products.) Stops on a short/empty page or a repeated page.
-  const feedProducts = await collectFeedProducts((page) => jsonPage<{ products?: RawProduct[] }>(`${base}/products.json?limit=250&page=${page}`));
-  if (feedProducts.length) return feedProducts.map((product) => normalize(product, brand, false));
+  const feedProducts = await collectFeedProducts((page) => jsonPage<{ products?: RawProduct[] }>(market.read, `/products.json?limit=250&page=${page}`));
+  if (feedProducts.length) {
+    await market.verify();
+    return feedProducts.map((product) => normalize(product, brand, false));
+  }
 
   const productHandles = await handles(base);
   const products = await Promise.all(productHandles.map(async (handle) => {
-    const product = await json<RawProduct>(`${base}/products/${handle}.js`);
+    const response = await market.read(`/products/${handle}.js`);
+    if (!response.ok) throw new Error("Incomplete USD catalog. Existing prices retained.");
+    const product = await response.json() as RawProduct;
     return product ? normalize(product, brand, true) : null;
   }));
   const found = products.filter((product): product is ImportedProduct => product !== null);
-  if (found.length) return found;
+  if (found.length) {
+    await market.verify();
+    return found;
+  }
 
   return importViaGenericScrape(brand);
 }

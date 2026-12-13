@@ -23,6 +23,7 @@ export type CartLineInput = {
 export type Destination = { country: string; state?: string; postalCode?: string };
 
 export type BrandRules = {
+  markupPct?: number | null;
   slug: string;
   name: string;
   storeUrl: string;
@@ -39,6 +40,7 @@ export type BrandRules = {
 export type VariantRecord = { externalId: string; title: string; price: number; streetPrice: number | null; streetCompareAtPrice: number | null; available: boolean; imageUrl: string | null };
 
 export type ProductRecord = {
+  priceOverride?: number | null;
   id: string;
   handle: string;
   title: string;
@@ -261,7 +263,7 @@ export function finishQuote(planned: PlannedCart, shipping: Record<string, Shipp
   if (settings && !settings.checkoutEnabled) issues.unshift({ code: "closed", message: "Checkout is closed right now. Please try again soon." });
   const groups = planned.groups.map((group) => ({ ...group, shipping: shipping[group.brandSlug] ?? null }));
   for (const group of groups) {
-    if (!group.shipping) issues.push({ code: "shipping", message: `We cannot price shipping from ${group.brandName} right now.`, brandSlug: group.brandSlug });
+    if (!group.shipping) issues.push({ code: "shipping", message: `We couldn’t confirm the price and delivery for ${group.brandName}. Try again or remove those items.`, brandSlug: group.brandSlug });
   }
   const subtotalCents = groups.reduce((sum, group) => sum + group.subtotalCents, 0);
   const shippingCents = groups.reduce((sum, group) => sum + (group.shipping?.cents ?? 0), 0);
