@@ -4,7 +4,7 @@
 // every click (or even every checkout) turns into a sale, so this weights each
 // shopper+product by the furthest step that shopper reached:
 //   clicked through to the store  -> CLICK_WEIGHT of the price
-//   added it to their StreetBag   -> BAG_WEIGHT
+//   added it to their cart      -> BAG_WEIGHT
 //   clicked checkout for that brand -> CHECKOUT_WEIGHT
 // These are rough industry rules of thumb (typical store conversion ~2-3%,
 // cart abandonment ~70%), NOT measured Street conversion rates. Adjust them

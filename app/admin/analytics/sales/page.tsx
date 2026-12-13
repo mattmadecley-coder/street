@@ -9,6 +9,7 @@ import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
 import { loadRangeRollup } from "@/lib/analytics-range";
 import { cacheFriendlySinceMs, timeZoneLabel } from "@/lib/date-range";
 import { appEnvironment } from "@/lib/environment";
+import { loadCheckoutStarts } from "@/lib/analytics-store-funnel";
 import { checkoutFunnel, currentMs, EMPTY_SALES, hasLiveOrders, loadSales, salesMode } from "@/lib/sales";
 
 export const dynamic = "force-dynamic";
@@ -28,10 +29,11 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const range = await getAdminRange(await searchParams);
   const now = currentMs();
   const environment = appEnvironment();
-  const [live, sales, funnelRollup] = await Promise.all([
+  const [live, sales, funnelRollup, starts] = await Promise.all([
     hasLiveOrders(now),
     loadSales(range.timeZone, range.startDateInput, range.endDateInput),
     loadRangeRollup(range, now, true),
+    loadCheckoutStarts(range.startMs, range.endMs),
   ]);
   const mode = salesMode(live);
   const data = sales ?? EMPTY_SALES;
@@ -39,7 +41,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   // or a database with no daily job), read the raw events instead of showing 0 sessions, the way Home does.
   const raw = funnelRollup ? null : await loadRawFunnel(range);
   const stats = funnelRollup?.stats ?? raw?.stats;
-  const funnel = checkoutFunnel({ sessions: stats?.sessions ?? 0, bagAdds: stats?.bagAdds ?? 0, checkoutClicks: stats?.handoffs.checkoutClicks ?? 0 }, data.orders);
+  const funnel = checkoutFunnel({ sessions: stats?.sessions ?? 0, bagAdds: stats?.bagAdds ?? 0, checkoutClicks: starts?.sessions ?? 0 }, data.orders);
   const estimated = funnelRollup?.estimatedValue ?? raw?.estimatedValue ?? 0;
   const intent = stats?.intentValue ?? 0;
   const customers = data.newCustomers + data.returningCustomers;
@@ -59,10 +61,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   );
   const preSaleTiles = (
     <div className="adm-tiles u-my-18">
-      <StatTile emphasis={mode === "live" ? "muted" : "primary"} label={mode === "live" ? "Estimated value (pre-sale estimate)" : "Estimated value"} value={money.format(estimated)} note={mode === "live" ? "A weighted guess made before orders existed. Net sales above is the real figure." : "Expected purchase value sent to brands (weighted clicks, bag adds, checkout starts). An estimate, not revenue."} />
-      <StatTile emphasis="muted" label="Intent value (listed price)" value={money.format(intent)} note="Full price of every clicked item. Not sales." />
-      <StatTile label="Checkouts started" value={funnel.checkoutsInitiated.toLocaleString()} note="Shoppers sent to a brand's checkout" />
-      <StatTile label="Bag adds" value={funnel.addToCartEvents.toLocaleString()} note="Add-to-bag events from likely-human visitors" />
+      <StatTile label="Checkouts started" value={starts ? funnel.checkoutsInitiated.toLocaleString() : "Unknown"} note={starts ? "Visits that opened the checkout page" : "The event log could not be read"} />
+      <StatTile label="Cart adds" value={funnel.addToCartEvents.toLocaleString()} note="Add-to-cart events from likely-human visitors" />
     </div>
   );
 
@@ -76,19 +76,19 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       {environment !== "production" ? <Banner tone="warn">This is the {environment} site. Its numbers are separate from the live store and are not real sales.</Banner> : null}
       {live === null ? <Banner tone="warn">The orders tables could not be read, so this page is showing the pre-sale view. Sales figures below are missing, not zero.</Banner> : null}
       {mode === "presale" ? (
-        <Banner tone="info">Pre-sale: no real orders are recorded yet, because shoppers check out on each brand&apos;s own site. Street can measure intent (checkouts started, bag adds, Estimated value) but not completed orders, refunds or conversion. The sales figures fill in as soon as orders are recorded, and Net sales becomes the headline number then.</Banner>
+        <Banner tone="info">No paid orders yet. Cart adds and checkouts started are shown now. Sales, refunds and conversion fill in as soon as the first order is paid.</Banner>
       ) : null}
 
       {mode === "live" ? (
         <>
           <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Sales</p><h2>Performance at a glance</h2></div></div>
           {salesTiles}
-          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Before orders existed</p><h2>Pre-sale signals</h2></div></div>
+          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Shopping activity</p><h2>Carts and checkouts</h2></div></div>
           {preSaleTiles}
         </>
       ) : (
         <>
-          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Pre-sale</p><h2>Intent signals</h2></div></div>
+          <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Shopping activity</p><h2>Carts and checkouts</h2></div></div>
           {preSaleTiles}
           <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Sales</p><h2>Orders (none recorded yet)</h2></div></div>
           {salesTiles}
@@ -102,11 +102,11 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             <thead><tr><th>Step</th><th>Count</th><th>Note</th></tr></thead>
             <tbody>
               <tr><td>Sessions</td><td>{funnel.sessions.toLocaleString()}</td><td>Likely-human sessions</td></tr>
-              <tr><td>Added to bag</td><td>{funnel.addToCartEvents.toLocaleString()}</td><td>Add-to-bag events</td></tr>
-              <tr><td>Checkouts initiated</td><td>{funnel.checkoutsInitiated.toLocaleString()}</td><td>Clicks from the bag to a brand&apos;s checkout</td></tr>
+              <tr><td>Added to cart</td><td>{funnel.addToCartEvents.toLocaleString()}</td><td>Add-to-cart events</td></tr>
+              <tr><td>Started checkout</td><td>{starts ? funnel.checkoutsInitiated.toLocaleString() : "Unknown"}</td><td>Visits that opened the checkout page</td></tr>
               <tr><td>Orders completed</td><td>{funnel.ordersCompleted.toLocaleString()}</td><td>{noOrders ? "None recorded" : "Recorded paid orders"}</td></tr>
               <tr><td>Conversion rate</td><td>{pct(funnel.conversionRate)}</td><td>Orders ÷ sessions</td></tr>
-              <tr><td>Checkout completion</td><td>{pct(funnel.checkoutCompletionRate)}</td><td>{funnel.checkoutCompletionRate === null ? "Unknown until orders are recorded" : "Orders ÷ checkouts initiated (capped at 100%)"}</td></tr>
+              <tr><td>Checkout completion</td><td>{pct(funnel.checkoutCompletionRate)}</td><td>{funnel.checkoutCompletionRate === null ? "Unknown until orders are recorded" : "Orders ÷ checkout visits (capped at 100%)"}</td></tr>
               <tr><td>Checkout abandonment</td><td>{pct(funnel.checkoutAbandonmentRate)}</td><td>{funnel.checkoutAbandonmentRate === null ? "Unknown until orders are recorded" : "1 − completion"}</td></tr>
             </tbody>
           </table>

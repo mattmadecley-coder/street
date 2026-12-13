@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Footer, Header } from "@/components/storefront";
 import { AccountPrompt } from "@/components/checkout/account-prompt";
 import { ClearCartOnSuccess } from "@/components/clear-cart-on-success";
+import { PurchaseTracker } from "@/components/purchase-tracker";
 import { currentCustomer } from "@/lib/customer-session";
 import { formatCents } from "@/lib/money";
 import { getOrderByNumber, getOrderItems, tokenMatches, type OrderRow } from "@/lib/orders";
@@ -59,6 +60,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
           {result.state === "paid" ? (
             <>
               <ClearCartOnSuccess />
+              <PurchaseTracker orderNumber={current.order_number} totalCents={current.total_cents ?? 0} shippingCents={current.shipping_cents ?? 0} itemCount={items.reduce((sum, item) => sum + item.quantity, 0)} test={current.is_test} />
               <h1>Thank you. Your order is in.</h1>
               <p>Order <strong>{current.order_number}</strong>. We sent a confirmation to {current.email}.</p>
               {current.is_test ? <p className="co-test" role="note">Test order. No real payment was taken.</p> : null}

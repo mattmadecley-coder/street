@@ -135,6 +135,17 @@ function trackGoogleEvent(eventType: string, details: Record<string, unknown>) {
     }));
     return;
   }
+  if (eventType === "checkout_started") {
+    sendGAEvent("event", "begin_checkout", compact({ currency: "USD", value: details.price }));
+    return;
+  }
+  if (eventType === "purchase") {
+    const metadata = details.metadata && typeof details.metadata === "object" ? details.metadata as Record<string, unknown> : {};
+    // Test orders never reach the real analytics property.
+    if (metadata.test) return;
+    sendGAEvent("event", "purchase", compact({ transaction_id: metadata.orderNumber, currency: "USD", value: details.price, shipping: metadata.shipping }));
+    return;
+  }
   if (eventType === "outbound_click_intent") {
     sendGAEvent("event", "outbound_click", compact({
       item_id: details.productId,

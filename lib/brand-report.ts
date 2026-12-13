@@ -8,7 +8,7 @@
 // send straight away when BRAND_REPORTS_AUTO_SEND=1 (daily only).
 //
 // Everything is counted in SHOPPERS (distinct people), not raw clicks: one
-// person often clicks through twice (product page, then StreetBag).
+// person often clicks through twice (product page, then cart).
 
 import { supabaseRest, supabaseRestAll, supabaseRestPage } from "@/lib/supabase-rest";
 
@@ -19,7 +19,7 @@ export type ReportKind = "daily" | "recap";
 export type ReportProduct = {
   slug: string; title: string; price: number | null; imageUrl: string | null;
   clicks: number; shoppers?: number; // clicked through to the brand's store
-  bagShoppers?: number; // added it to their StreetBag
+  bagShoppers?: number; // added it to their cart
 };
 export type ReportStats = {
   date: string; // last day covered (YYYY-MM-DD, Eastern)
@@ -28,7 +28,7 @@ export type ReportStats = {
   shoppers: number; // distinct shoppers sent to the store
   productViews: number;
   impressions: number;
-  bagShoppers?: number; // distinct shoppers who added this brand to their StreetBag
+  bagShoppers?: number; // distinct shoppers who added this brand to their cart
   checkoutShoppers?: number; // distinct shoppers who clicked checkout for this brand
   allTimeClicks: number;
   allTimeShoppers?: number;
@@ -215,7 +215,7 @@ export function renderBrandReport(input: RenderInput): { subject: string; html: 
 
   // Only show numbers that aren't zero, so nothing reads like a mistake.
   const boxes: Array<[number, string]> = [[stats.shoppers, "Shoppers sent to your store"], [stats.productViews, "Product views"]];
-  if (bag > 0) boxes.push([bag, "Added to StreetBag"]);
+  if (bag > 0) boxes.push([bag, "Added to cart"]);
   if (checkout > 0) boxes.push([checkout, "Checkout clicks"]);
   const boxWidth = `${Math.floor(100 / boxes.length)}%`;
   const statBoxes = boxes.map(([value, label]) => `
@@ -225,7 +225,7 @@ export function renderBrandReport(input: RenderInput): { subject: string; html: 
     </td>`).join("");
 
   const explainer = bag > 0 || checkout > 0
-    ? `<strong style="color:#101010;">StreetBag</strong> is Street's cart: shoppers save pieces from different brands, then check out on each brand's own store.${checkout > 0 ? ` A <strong style="color:#101010;">checkout click</strong> means a shopper left their bag to pay on your site.` : ""}`
+    ? `<strong style="color:#101010;">Cart</strong> is Street's cart: shoppers save pieces from different brands, then check out.${checkout > 0 ? ` A <strong style="color:#101010;">checkout click</strong> means a shopper left their bag to pay on your site.` : ""}`
     : "";
 
   const productLines = (product: ReportProduct) => [

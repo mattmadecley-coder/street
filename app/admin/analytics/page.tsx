@@ -8,6 +8,7 @@ import { getAnalyticsRowsForTab, getAnalyticsRowsLight, type SiteEventRow, type 
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
 import { loadAudienceRollup, loadRangeRollup } from "@/lib/analytics-range";
 import { loadLiveSalesForRange } from "@/lib/sales";
+import { loadCheckoutStarts } from "@/lib/analytics-store-funnel";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
 import { getAdminRange } from "@/lib/admin-range";
 import { buildWindowStats, EMPTY_STATS, inWindow, type WindowStats } from "@/lib/analytics-metrics";
@@ -28,7 +29,7 @@ const ANALYTICS_TABS = [
   { key: "overview", label: "Overview" },
   { key: "audience", label: "Audience" },
   { key: "discovery", label: "Discovery & search" },
-  { key: "commerce", label: "Bag & checkout" },
+  { key: "commerce", label: "Cart & checkout" },
   { key: "catalog", label: "Products & brands" },
   { key: "health", label: "Tracking health" },
 ] as const;
@@ -149,6 +150,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     : [null, null];
   // Real sales exist only once orders are recorded; until then this is null and the pre-sale tiles stay as they are.
   const liveSales = await loadLiveSalesForRange(rangeInfo);
+  const checkoutStarts = needsOverview || needsCommerce ? await loadCheckoutStarts(rangeInfo.startMs, rangeInfo.endMs) : null;
   const rollupOnly = needsOverview && !audienceLoad && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
   const rollupPromise = rollupOnly
     ? Promise.all([
@@ -278,35 +280,28 @@ const sessions = audienceLoad ? audienceLoad.range.stats.sessions : unique(event
   const funnel = needsOverview ? (() => {
     const sqlFunnel = audienceLoad ? audienceLoad.funnel : null;
 const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFunnel.productViewers : sqlFunnel.bagAdders) : unique(events.filter((event) => event.event_type === type).map((event) => event.anonymous_user_id));
-    // The bag's per-brand "Checkout on <brand>" links go straight to the brand and log a cart_checkout_click event (no outbound_clicks row);
-    // only the per-line "Buy this item" links write source "cart" outbound rows. "Checked out from StreetBag" counts both kinds of person.
-    const peopleOut = (sources: string[]) => sqlFunnel ? (sources.includes("cart") ? sqlFunnel.bagCheckout : sources.includes("brand_page") ? sqlFunnel.brandVisit : sqlFunnel.buyNow) : sources.includes("cart") ? bagCheckoutPeople(outboundClicks, events) : unique(outboundClicks.filter((click) => sources.includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
-    const otherOutbound = sqlFunnel ? sqlFunnel.otherOutbound : unique(outboundClicks.filter((click) => !["product_page", "product_mobile_bar", "cart", "brand_page"].includes(click.source_component ?? "")).map((click) => click.anonymous_user_id));
     return [
       { label: "Visited Street", people: visitors, note: "Likely-human visitors" },
       { label: "Looked at a product", people: peopleWho("product_view"), note: "Opened a product page" },
-      { label: "Added to StreetBag", people: peopleWho("add_to_cart"), note: "Put an item in the bag" },
-      { label: "Clicked Buy now", people: peopleOut(["product_page", "product_mobile_bar"]), note: "Buy now on a product page (desktop or phone)" },
-      { label: "Checked out from StreetBag", people: peopleOut(["cart"]), note: "Checkout in the bag" },
-      { label: "Clicked Visit website", people: peopleOut(["brand_page"]), note: "Visit website on a brand's Street page" },
-      ...(otherOutbound > 0 ? [{ label: "Other / older links", people: otherOutbound, note: "Clicks logged before sources were tracked, or from other links" }] : []),
-      { label: "Sent to a brand (total)", people: intent.uniqueShoppers, note: "Anyone who clicked out by any of the ways above, counted once" },
-    ];
-  })() : [];
+      { label: "Added to cart", people: peopleWho("add_to_cart"), note: "Put an item in the cart" },
+      { label: "Started checkout", people: checkoutStarts ? checkoutStarts.people : 0, note: checkoutStarts ? "Opened Street's checkout" : "Unknown: the event log could not be read" },
+      { label: "Paid an order", people: liveSales ? liveSales.orders : 0, note: "Paid orders (not people)" },
+      ...(intent.uniqueShoppers > 0 ? [{ label: "Sent to a brand's website (old way)", people: intent.uniqueShoppers, note: "From before Street sold products itself" }] : []),
+    ];  })() : [];
 
   return (
     <div className={styles.analyticsDashboard}>
       <div className={styles.analyticsPageHead}>
         <div>
           <h1 className={styles.title}>Analytics overview</h1>
-          <p className={styles.subtitle}>Qualified audience growth, storefront discovery, and purchase intent sent to brands. <a href="/admin/analytics/flagged">Flagged visitors</a> are left out.</p>
+          <p className={styles.subtitle}>Visitors, shopping activity and how many become orders. <a href="/admin/analytics/flagged">Flagged visitors</a> are left out.</p>
         </div>
       </div>
       <div className={styles.analyticsIntro}>
         <div>
           <p className={styles.analyticsEyebrow}>Decision workspace</p>
           <h2>Understand what shoppers are doing.</h2>
-          <p>Start with the headline signal, then drill into audience quality, discovery, commerce intent, catalog performance, or tracking health.</p>
+          <p>Start with the headline numbers, then drill into audience, discovery, cart and checkout, products, or tracking health.</p>
         </div>
         <span className={styles.analyticsLive}><span aria-hidden="true" />Live tracking</span>
       </div>
@@ -321,14 +316,11 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
       <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Summary</p><h2>Performance at a glance</h2></div><span className={styles.sectionHint}>Qualified traffic only</span></div>
       <div className="adm-tiles u-my-18">
         {liveSales ? <StatTile emphasis="primary" label="Net sales" value={money.format(liveSales.netSales)} note={`${liveSales.orders.toLocaleString()} orders · average order ${money.format(liveSales.averageOrderValue)} · gross ${money.format(liveSales.grossSales)}`} /> : null}
-        <StatTile emphasis={liveSales ? "muted" : "primary"} label={liveSales ? "Estimated value (pre-sale)" : "Estimated value"} value={money.format(estimatedValue)} note={<>Expected purchase value sent to brands: outbound clicks, bag adds and checkout starts, each weighted by how often it becomes a sale. An estimate, not revenue. {weightsNote}</>} />
-        <StatTile label="Visitors" metric="visitors" value={stats.visitors.toLocaleString()} change={compareChange((v) => v.visitors)} note={`${stats.recordedVisitors.toLocaleString()} raw browser IDs`} />
+        <StatTile label="Orders" value={(liveSales?.orders ?? 0).toLocaleString()} note="Paid orders in this range" />
+        <StatTile label="Conversion rate" value={percent(liveSales?.orders ?? 0, stats.sessions)} note="Paid orders per session" />
+        <StatTile label="Started checkout" value={checkoutStarts ? checkoutStarts.people.toLocaleString() : "Unknown"} note={checkoutStarts ? "People who opened checkout" : "The event log could not be read"} />        <StatTile label="Visitors" metric="visitors" value={stats.visitors.toLocaleString()} change={compareChange((v) => v.visitors)} note={`${stats.recordedVisitors.toLocaleString()} raw browser IDs`} />
         <StatTile label="Sessions" metric="sessions" value={stats.sessions.toLocaleString()} change={compareChange((v) => v.sessions)} note={`${percent(stats.engagedSessions, stats.sessions)} engaged`} />
-          <StatTile label="Outbound clicks" metric="outboundClicks" value={stats.handoffs.total.toLocaleString()} change={compareChange((v) => v.handoffs.total)} note={`${stats.shoppers.toLocaleString()} unique shoppers · ${stats.handoffs.highIntent.toLocaleString()} high-intent · ${stats.handoffs.rawTotal.toLocaleString()} before de-duplication`} />
-        <StatTile label="Outbound shoppers" metric="shoppers" value={stats.shoppers.toLocaleString()} change={compareChange((v) => v.shoppers)} note="Unique likely-human visitors" />
         <StatTile label="Bounce rate" metric="bounceRate" value={stats.bounceRate === null ? "—" : `${(stats.bounceRate * 100).toFixed(1)}%`} change={compareStats ? lowerIsBetter(describeFractionChange(stats.bounceRate, compareStats.bounceRate)) : undefined} />
-        <StatTile emphasis="muted" label="Intent value (listed price)" value={money.format(intent.intentValue)} change={compareChange((v) => v.intentValue)} note="Full price of every clicked item. Not an estimate of sales: see Estimated value." />
-        <StatTile label="Visitor → outbound" value={percent(stats.shoppers, stats.visitors)} note={audienceLoad ? undefined : `${intent.uniqueProducts} products received intent`} />
       </div>
 
 
@@ -343,7 +335,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
       <AnalyticsOverviewChart points={trend} annotations={annotations.items} />
 
       {usingRollup ? (
-        <Banner tone="info">This completed-day Overview is served from precomputed analytics for a fast response. Open Audience, Discovery &amp; search, Bag &amp; checkout, Products &amp; brands, or Tracking health for detailed drill-downs.</Banner>
+        <Banner tone="info">This completed-day Overview is served from precomputed analytics for a fast response. Open Audience, Discovery &amp; search, Cart &amp; checkout, Products &amp; brands, or Tracking health for detailed drill-downs.</Banner>
       ) : (
         <>
 
@@ -383,7 +375,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
         <div className={styles.sectionHead}>
           <div>
             <h2>Shopper funnel</h2>
-            <p className={styles.rowMeta}>How many people reached each step in {rangeInfo.label.toLowerCase()}. Steps aren&apos;t strictly in order: shoppers can go straight to a brand&apos;s store without using the bag.</p>
+            <p className={styles.rowMeta}>How many people reached each step in {rangeInfo.label.toLowerCase()}. Each step counts the people who got that far.</p>
           </div>
         </div>
         <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
@@ -420,9 +412,10 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
         </div>
       </section>
 
+      {intent.outboundClicks > 0 ? (
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <div><h2>Purchase intent</h2><p className={styles.rowMeta}>Intent value adds a product&apos;s captured listed price once per shopper session and product. It is not confirmed revenue.</p></div>
+          <div><h2>Older brand hand-offs</h2><p className={styles.rowMeta}>From before Street sold products itself: shoppers who clicked through to a brand&apos;s own site. Intent value adds a product&apos;s listed price once per shopper session and product. It is not revenue.</p></div>
         </div>
         <div className={styles.analyticsDetailGrid}>
           <Metric label="Outbound click rows (before de-duplication, product and brand links only)" value={intent.outboundClicks} />
@@ -433,7 +426,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
           <Metric label="Intent value" value={money.format(intent.intentValue)} />
           <Metric label="Estimated value" value={money.format(estimatedValue)} note={weightsNote} />
         </div>
-        <p className={`${styles.rowMeta} u-mt-10`}>Estimated value weights each shopper + product by the furthest step they reached (clicked through, added to StreetBag, clicked checkout). The percentages are rough industry rules of thumb, not measured Street conversion rates — adjust them in lib/analytics-estimated-value.ts once brands share real sales.</p>
+        <p className={`${styles.rowMeta} u-mt-10`}>Estimated value weights each shopper + product by the furthest step they reached (clicked through, added to cart, clicked checkout). The percentages are rough industry rules of thumb, not measured conversion rates — adjust them in lib/analytics-estimated-value.ts once brands share real sales.</p>
         {intent.topProducts.length ? (
           <div className="u-scroll-x u-mt-18">
             <table className={styles.table}>
@@ -443,6 +436,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
           </div>
         ) : <p className={`${styles.rowMeta} u-mt-16`}>No qualified outbound product clicks in this period yet.</p>}
       </section>
+      ) : null}
         </>
       )}
         </>
@@ -522,25 +516,21 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
         <>
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <div><h2>StreetBag funnel</h2><p className={styles.rowMeta}>Shoppers who save items to their bag across brands before checking out, separate from a direct &quot;Buy Now&quot; click. Checkout clicks are higher intent than any other action Street measures.</p></div>
+          <div><h2>Cart and checkout</h2><p className={styles.rowMeta}>From adding to the cart to paying. Started checkout means someone opened Street&apos;s checkout page.</p></div>
         </div>
         <div className={styles.analyticsDetailGrid}>
-          <Metric label="Added to StreetBag" value={commerce ? commerce.bagAdds : addToCartEvents.length} note={`${addToCartSessions.toLocaleString()} sessions`} />
-          <Metric label="Blocked (needs variant)" value={commerce ? commerce.blocked : addToCartBlockedEvents.length} />
-          <Metric label="Checkout clicks" value={commerce ? commerce.checkoutClicks : checkoutClickEvents.length} note={`${checkoutClickSessions.toLocaleString()} sessions`} featured />
-          <Metric label="Unique checkout shoppers" value={checkoutClickShoppers} />
-          <Metric label="Bag → checkout rate" value={percent(checkoutClickSessions, addToCartSessions)} note="Sessions that added a bag item and then clicked checkout" />
-          <Metric label="Checkout intent value" value={money.format(commerce ? commerce.checkoutIntentValue : checkoutIntentValue)} note="Bag subtotal at click, once per session/brand" />
+          <Metric label="Added to cart" value={commerce ? commerce.bagAdds : addToCartEvents.length} note={`${addToCartSessions.toLocaleString()} sessions`} />
+          <Metric label="Blocked (needs a size)" value={commerce ? commerce.blocked : addToCartBlockedEvents.length} />
+          <Metric label="Started checkout" value={checkoutStarts ? checkoutStarts.events : 0} note={checkoutStarts ? `${checkoutStarts.sessions.toLocaleString()} sessions` : "Unknown"} featured />
+          <Metric label="Paid orders" value={liveSales ? liveSales.orders : 0} />
+          <Metric label="Cart to checkout rate" value={percent(checkoutStarts?.sessions ?? 0, addToCartSessions)} note="Checkout sessions per cart session (approximate)" />
+          <Metric label="Checkout to paid rate" value={percent(liveSales?.orders ?? 0, checkoutStarts?.sessions ?? 0)} note="Paid orders per checkout session" />
         </div>
         <div className="u-cards-300 u-mt-18">
-          <CountTable title="Added to StreetBag by brand" rows={addToCartByBrand} first="Brand" second="Add to bag" />
-          <CountTable title="Checkout clicks by brand" rows={checkoutByBrand} first="Brand" second="Checkout clicks" />
+          <CountTable title="Added to cart by brand" rows={addToCartByBrand} first="Brand" second="Adds" />
         </div>
+        <p className={styles.rowMeta}>From before Street sold products itself: {(commerce ? commerce.checkoutClicks : checkoutClickEvents.length).toLocaleString()} clicks to a brand&apos;s own checkout in this range.</p>
       </section>
-
-      <div className="u-cards-300 u-mt-18">
-        <CountTable title="Outbound clicks by brand" rows={topBrands} first="Brand" second="Clicks" />
-      </div>
         </>
       ) : null}
 

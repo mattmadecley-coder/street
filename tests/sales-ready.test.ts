@@ -51,17 +51,19 @@ test("the environment label keeps staging and local visibly separate from produc
   assert.equal(appEnvironment(undefined), "local");
 });
 
-test("Overview puts Net sales first and de-emphasizes Estimated value only when live sales exist", () => {
+test("Overview puts Net sales first when live sales exist and shows the shop funnel numbers", () => {
   const page = read("app/admin/analytics/page.tsx");
   assert.match(page, /const liveSales = await loadLiveSalesForRange\(rangeInfo\)/);
   assert.match(page, /\{liveSales \? <StatTile emphasis="primary" label="Net sales"/);
-  assert.match(page, /<StatTile emphasis=\{liveSales \? "muted" : "primary"\} label=\{liveSales \? "Estimated value \(pre-sale\)" : "Estimated value"\}/);
+  assert.match(page, /<StatTile label="Conversion rate"/);
+  assert.match(page, /label: "Paid an order"/);
 });
 
 test("the Sales page has a pre-sale and a live mode, a zero-order state, an environment banner, and a loading state", () => {
   const page = read("app/admin/analytics/sales/page.tsx");
   assert.match(page, /emphasis=\{mode === "live" \? "primary" : undefined\} label="Net sales"/);
-  assert.match(page, /emphasis=\{mode === "live" \? "muted" : "primary"\} label=\{mode === "live" \? "Estimated value \(pre-sale estimate\)"/);
+  assert.match(page, /label="Checkouts started"/);
+  assert.match(page, /loadCheckoutStarts\(range\.startMs, range\.endMs\)/);
   assert.match(page, /No orders in this range/);
   assert.match(page, /environment !== "production"/);
   assert.match(page, /live === null/);

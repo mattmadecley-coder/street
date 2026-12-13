@@ -7,6 +7,7 @@ import "./commerce.css";
 import "./mobile.css";
 import "./catalog-polish.css";
 import "./consent.css";
+import "./a11y.css";
 import { SiteMascot } from "@/components/mascot/site-mascot";
 import { CartProvider } from "@/components/cart-context";
 import { SavedProvider } from "@/components/saved-context";
@@ -14,6 +15,7 @@ import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { CatalogAnalytics } from "@/components/catalog-analytics";
 import { EmailPopupLoader } from "@/components/email-popup-loader";
 import { ConsentBanner } from "@/components/consent-banner";
+import { SkipLink } from "@/components/skip-link";
 import { isStagingSite } from "@/lib/site-env";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -95,6 +97,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }}
         />
+        <SkipLink />
         <CartProvider>
           <SavedProvider>
             {children}

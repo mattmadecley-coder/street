@@ -6,6 +6,7 @@ import { loadStripe } from "@stripe/stripe-js";
 import { AddressElement, Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { CatalogImage } from "@/components/catalog-image";
 import { useCart } from "@/components/cart-context";
+import { trackStreetEvent } from "@/components/analytics-tracker";
 import { formatCents, transitText } from "@/lib/money";
 import type { PublicQuote } from "@/lib/checkout-public";
 
@@ -95,6 +96,18 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
     // quoteKey holds everything the price depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey, ready]);
+
+  // One "checkout started" per visit to this page, once the first price is on screen.
+  const startedTracked = useRef(false);
+  useEffect(() => {
+    if (startedTracked.current || !quote) return;
+    startedTracked.current = true;
+    void trackStreetEvent("checkout_started", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { lines: quote.lines.length, brands: quote.groups.length },
+    });
+  }, [quote]);
 
   if (!ready) return <div className="co-loading" aria-busy="true">Loading your cart…</div>;
   if (!cartLines.length) {

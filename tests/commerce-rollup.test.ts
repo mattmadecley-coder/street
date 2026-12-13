@@ -18,12 +18,12 @@ test("mapCommerce maps the SQL JSON onto the Bag & checkout tiles and tables", (
   assert.equal(mapCommerce(undefined).bagAdds, 0);
 });
 
-test("Bag & checkout reads the SQL summary and keeps the raw path only as the fallback", () => {
+test("Cart & checkout reads the SQL summary and keeps the raw path only as the fallback", () => {
   const page = read("app/admin/analytics/page.tsx");
   assert.match(page, /commerce: needsCommerce/);
   assert.match(page, /const commerce = audienceLoad\?\.commerce \?\? null;/);
   assert.match(page, /value=\{commerce \? commerce\.bagAdds : addToCartEvents\.length\}/);
-  assert.match(page, /money\.format\(commerce \? commerce\.checkoutIntentValue : checkoutIntentValue\)/);
+  assert.match(page, /<Metric label="Started checkout" value=\{checkoutStarts \? checkoutStarts\.events : 0\}/);
   const loader = read("lib/analytics-range.ts");
   assert.match(loader, /rpc\/analytics_commerce_summary/);
 });
