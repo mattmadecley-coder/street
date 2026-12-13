@@ -27,14 +27,23 @@ const VIEWS = [
   { id: "set", label: "Prices you set" },
   { id: "search", label: "Find a product" },
   { id: "thin", label: "Low margin" },
+  { id: "review", label: "Needs a look" },
 ];
 
-export default async function AdminStorePricesPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; notice?: string; error?: string }> }) {
+// Items whose price is likely a mistake or that cannot sell properly. Each is a quick check, not a block.
+const REVIEW_REASONS = [
+  { id: "high", label: "Very expensive ($1,500 and up)", filter: "street_price=gte.1500&order=street_price.desc" },
+  { id: "noimage", label: "No photo", filter: "primary_image_url=is.null&order=title.asc" },
+  { id: "noprice", label: "No brand price", filter: "price=lte.0&order=title.asc" },
+];
+
+export default async function AdminStorePricesPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; reason?: string; notice?: string; error?: string }> }) {
   const principal = await requireUser();
   if (!can(principal.role, "commerce.write")) redirect("/admin/forbidden?needs=commerce.write");
   const params = await searchParams;
   const view = VIEWS.some((v) => v.id === params.view) ? params.view! : params.q ? "search" : "set";
   const q = (params.q ?? "").replace(/[^a-zA-Z0-9 \-']/g, "").trim().slice(0, 80);
+  const reason = REVIEW_REASONS.find((r) => r.id === params.reason) ?? REVIEW_REASONS[0];
 
   let rows: ProductRow[] = [];
   if (view === "set") {
@@ -46,7 +55,10 @@ export default async function AdminStorePricesPage({ searchParams }: { searchPar
     const candidates = await supabaseRest<ProductRow[]>(`products?select=${COLUMNS}&street_price_override=not.is.null&deleted_at=is.null&limit=500`, { noStore: true });
     rows = candidates.filter((p) => cents(p.street_price) < cents(p.price) * 1.05);
   }
-  const returnTo = `/admin/store/prices?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  else if (view === "review") {
+    rows = await supabaseRest<ProductRow[]>(`products?select=${COLUMNS}&deleted_at=is.null&${reason.filter}&limit=100`, { noStore: true });
+  }
+  const returnTo = `/admin/store/prices?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}${view === "review" ? `&reason=${reason.id}` : ""}`;
 
   return (
     <div>
@@ -59,6 +71,12 @@ export default async function AdminStorePricesPage({ searchParams }: { searchPar
         {VIEWS.map((v) => <Link key={v.id} href={`/admin/store/prices?view=${v.id}`} className={v.id === view ? styles.button : styles.buttonSecondary} style={{ textDecoration: "none", padding: "6px 14px" }}>{v.label}</Link>)}
       </nav>
 
+      {view === "review" ? (
+        <nav style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }} aria-label="What to look at">
+          {REVIEW_REASONS.map((r) => <Link key={r.id} href={`/admin/store/prices?view=review&reason=${r.id}`} className={r.id === reason.id ? styles.button : styles.buttonSecondary} style={{ textDecoration: "none", padding: "6px 14px" }}>{r.label}</Link>)}
+        </nav>
+      ) : null}
+
       {view === "search" ? (
         <form className={o.search} action="/admin/store/prices">
           <input type="hidden" name="view" value="search" />
@@ -69,7 +87,7 @@ export default async function AdminStorePricesPage({ searchParams }: { searchPar
 
       {rows.length === 0 ? (
         <EmptyState title={view === "search" && !q ? "Search for a product" : "Nothing here"}>
-          {view === "set" ? "No item has its own price. Every price follows the markup." : view === "thin" ? "No hand-set price is below brand price plus 5%." : view === "search" && !q ? "Type part of a product or brand name." : "Nothing matched that search."}
+          {view === "set" ? "No item has its own price. Every price follows the markup." : view === "thin" ? "No hand-set price is below brand price plus 5%." : view === "review" ? "Nothing to check here." : view === "search" && !q ? "Type part of a product or brand name." : "Nothing matched that search."}
         </EmptyState>
       ) : (
         <div className={o.cards}>

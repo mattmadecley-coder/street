@@ -13,6 +13,10 @@ import { evaluateHealth, worstLevel } from "@/lib/system-health";
 import { countFallbackProducts } from "@/lib/classification-requeue";
 import { readSiteEvents } from "@/lib/analytics";
 import { requireUser } from "@/lib/admin-guard";
+import { can } from "@/lib/admin-permissions";
+import { loadStoreReport } from "@/lib/admin-store-report";
+import { countWork } from "@/lib/admin-orders-data";
+import { formatCents } from "@/lib/money";
 import { readAdminState } from "@/lib/admin-state";
 
 type UptimeStatus = { ok: boolean; checkedAtMs: number; incidentStartedAtMs: number | null };
@@ -45,11 +49,12 @@ function changeFor(snapshot: RangeSnapshot, pick: (stats: RangeSnapshot["current
   return describeChange(pick(snapshot.current), pick(snapshot.compare));
 }
 
-async function AttentionPanel({ needsReview, pending, interruptedSyncs }: { needsReview: number; pending: number; interruptedSyncs: number }) {
+async function AttentionPanel({ needsReview, pending, interruptedSyncs, toBuy, requests }: { needsReview: number; pending: number; interruptedSyncs: number; toBuy: number; requests: number }) {
   const alerts = await getAlertViewShared().then((shared) => shared.view).catch(() => null);
   const actionableAlerts = alerts?.active ?? [];
   const attention: Array<{ key: string; tone: "danger" | "warn" | "info"; title: string; detail?: string; href: string; action: string }> = [
-    ...actionableAlerts.slice(0, 4).map((alert, index) => ({ key: `alert-${index}`, tone: alert.severity === "critical" ? ("danger" as const) : ("warn" as const), title: alert.title, detail: alert.detail, href: alert.href ?? "/admin/analytics/alerts", action: alert.action ?? "View" })),
+    ...(toBuy > 0 ? [{ key: "to-buy", tone: "warn" as const, title: `${toBuy.toLocaleString()} order${toBuy === 1 ? "" : "s"} to buy from the brands`, detail: "Paid by the shopper, waiting for you to place with the brand.", href: "/admin/orders", action: "Open queue" }] : []),
+    ...(requests > 0 ? [{ key: "requests", tone: "warn" as const, title: `${requests.toLocaleString()} cancel or return request${requests === 1 ? "" : "s"}`, href: "/admin/orders?view=requests", action: "Review" }] : []),    ...actionableAlerts.slice(0, 4).map((alert, index) => ({ key: `alert-${index}`, tone: alert.severity === "critical" ? ("danger" as const) : ("warn" as const), title: alert.title, detail: alert.detail, href: alert.href ?? "/admin/analytics/alerts", action: alert.action ?? "View" })),
     ...(needsReview > 0 ? [{ key: "review", tone: "info" as const, title: `${needsReview.toLocaleString()} products need review`, detail: "The AI classifier was not confident about these.", href: "/admin/products?status=needs_review", action: "Review products" }] : []),
     ...(pending > 0 ? [{ key: "pending", tone: "info" as const, title: `${pending.toLocaleString()} products waiting for classification`, href: "/admin/products?status=pending", action: "See queue" }] : []),
     ...(interruptedSyncs > 0 ? [{ key: "sync", tone: "warn" as const, title: `${interruptedSyncs} brand import${interruptedSyncs === 1 ? "" : "s"} interrupted`, href: "/admin/brands", action: "Open Brands" }] : []),
@@ -94,8 +99,8 @@ function SupportingSectionsFallback() {
   );
 }
 
-async function SupportingSections() {
-  const [needsReviewRaw, pendingRaw, productsRaw, brandsRaw, syncStatuses, latestEventsRead, aiFallbackRaw, uptimeState] = await Promise.all([
+async function SupportingSections({ canOrders }: { canOrders: boolean }) {
+  const [needsReviewRaw, pendingRaw, productsRaw, brandsRaw, syncStatuses, latestEventsRead, aiFallbackRaw, uptimeState, work] = await Promise.all([
     count("products?select=id&is_active=eq.true&classification_status=eq.needs_review"),
     count("products?select=id&is_active=eq.true&classification_status=eq.pending"),
     count("products?select=id&is_active=eq.true"),
@@ -104,6 +109,7 @@ async function SupportingSections() {
     readSiteEvents(1),
     countFallbackProducts(),
     readAdminState<UptimeStatus | null>("uptime_status", null).catch(() => ({ value: null, available: false })),
+    canOrders ? countWork().catch(() => ({ toBuy: 0, requests: 0 })) : Promise.resolve({ toBuy: 0, requests: 0 }),
   ]);
   const latestEvents = latestEventsRead.rows;
   const needsReview = needsReviewRaw ?? 0;
@@ -130,7 +136,7 @@ async function SupportingSections() {
     <>
       <div className={`${styles.section} u-cards-320`}>
         <Suspense fallback={<AttentionFallback />}>
-          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} />
+          <AttentionPanel needsReview={needsReview} pending={pending} interruptedSyncs={interruptedSyncs} toBuy={work.toBuy} requests={work.requests} />
         </Suspense>
       </div>
 
@@ -168,7 +174,8 @@ async function SupportingSections() {
 }
 
 export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ range?: string; start?: string; end?: string; compare?: string; days?: string }> }) {
-  await requireUser();
+  const principal = await requireUser();
+  const canOrders = can(principal.role, "orders.view");
   const range = await getAdminRange(await searchParams);
   const snapshot = await loadRangeSnapshot(range);
 
@@ -196,7 +203,7 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
         <div>
           <p className={styles.eyebrow}>Command center</p>
           <h2>Know what needs your attention.</h2>
-          <p>Live traffic, catalog health, and high-intent activity in one quick read.</p>
+          <p>Orders, money, traffic and catalog health in one quick read.</p>
         </div>
         <span className={styles.liveStatus}><span aria-hidden="true" />Live dashboard</span>
       </div>
@@ -207,15 +214,21 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
       {noHistory ? <Banner tone="info">Tracking started on {new Date(snapshot.earliestEventMs ?? 0).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: range.timeZone })}, so the comparison period has no data yet.</Banner> : null}
       {rangeNote && !noHistory ? <p className={styles.rowMeta}>{rangeNote}</p> : null}
 
-      <section className={`${styles.heroMetrics} u-mt-14`} aria-label="Traffic and hand-offs">
+      {canOrders ? (
+        <Suspense fallback={<p className={styles.rowMeta}>Loading orders and sales...</p>}>
+          <StoreSection startMs={range.startMs} endMs={range.endMs} label={range.label} />
+        </Suspense>
+      ) : null}
+
+      <section className={`${styles.heroMetrics} u-mt-14`} aria-label="Traffic">
         <div className={styles.overviewHead}>
-          <div><p className={styles.eyebrow}>Overview</p><h2>Performance at a glance</h2></div>
+          <div><p className={styles.eyebrow}>Traffic</p><h2>Visitors and shopping activity</h2></div>
           <span className={styles.sectionHint}>Compared with the previous period</span>
         </div>
         <div className="adm-tiles">
           <StatTile label="Visitors" metric="visitors" value={current.visitors.toLocaleString()} change={changeFor(snapshot, (s) => s.visitors)} spark={trendOf((p) => p.visitors)} note={`${current.engagedVisitors.toLocaleString()} engaged`} />
           <StatTile label="Sessions" metric="sessions" value={current.sessions.toLocaleString()} change={changeFor(snapshot, (s) => s.sessions)} spark={trendOf((p) => p.sessions)} />
-          <StatTile label="Outbound clicks" metric="outboundClicks" value={current.handoffs.total.toLocaleString()} change={changeFor(snapshot, (s) => s.handoffs.total)} spark={trendOf((p) => p.outboundClicks)} note={`${current.shoppers.toLocaleString()} unique shoppers · ${current.handoffs.highIntent.toLocaleString()} high-intent`} />
+          <StatTile label="Added to cart" metric="bagAdds" value={current.bagAdds.toLocaleString()} change={changeFor(snapshot, (s) => s.bagAdds)} />
           <StatTile
             label="Bounce rate"
             metric="bounceRate"
@@ -226,24 +239,10 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
         <div className={`${styles.detailMetrics} adm-tiles u-mt-14`}>
           <StatTile label="Product views" value={current.productViews.toLocaleString()} change={changeFor(snapshot, (s) => s.productViews)} />
           <StatTile label="Searches" value={current.searches.toLocaleString()} change={changeFor(snapshot, (s) => s.searches)} note={`${current.zeroResultSearches.toLocaleString()} found nothing`} />
-          <StatTile label="Bag adds" metric="bagAdds" value={current.bagAdds.toLocaleString()} change={changeFor(snapshot, (s) => s.bagAdds)} />
-          <StatTile label="Intent value" value={money.format(current.intentValue)} change={changeFor(snapshot, (s) => s.intentValue)} note="Listed price of clicked items, not sales" />
         </div>
       </section>
 
       <div className={`${styles.section} u-cards-320`}>
-        <section className="adm-card" aria-labelledby="brands-title">
-          <div className="adm-card-head"><h2 id="brands-title">Top brands by clicks</h2><Link href="/admin/analytics" className={styles.rowMeta}>Analytics →</Link></div>
-          <RankedList rows={snapshot.topBrands} empty="No outbound clicks in this range yet." />
-          <div className="adm-card-head u-mt-18"><h2>Hand-offs by type</h2></div>
-          <dl className="adm-kv">
-            <div><dt>Brand visits</dt><dd>{current.handoffs.brandVisits.toLocaleString()}</dd></div>
-            <div><dt>Product visits</dt><dd>{current.handoffs.productVisits.toLocaleString()}</dd></div>
-            <div><dt>Checkout clicks</dt><dd>{current.handoffs.checkoutClicks.toLocaleString()}</dd></div>
-          </dl>
-          {current.handoffs.rawTotal > current.handoffs.total ? <p className={`${styles.rowMeta} u-mt-8`}>{(current.handoffs.rawTotal - current.handoffs.total).toLocaleString()} repeat clicks within 30 minutes were counted once.</p> : null}
-        </section>
-
         <section className="adm-card" aria-labelledby="search-title">
           <div className="adm-card-head"><h2 id="search-title">Top searches</h2></div>
           <RankedList rows={snapshot.topSearches} empty="No searches in this range yet." />
@@ -253,9 +252,31 @@ export default async function AdminHomePage({ searchParams }: { searchParams: Pr
       </div>
 
       <Suspense fallback={<SupportingSectionsFallback />}>
-        <SupportingSections />
+        <SupportingSections canOrders={canOrders} />
       </Suspense>
     </div>
+  );
+}
+
+async function StoreSection({ startMs, endMs, label }: { startMs: number; endMs: number; label: string }) {
+  const [report, work] = await Promise.all([loadStoreReport(startMs, endMs).catch(() => null), countWork().catch(() => null)]);
+  if (!report) return <Banner tone="warn">Order and sales numbers could not be loaded right now. Reload in a minute.</Banner>;
+  return (
+    <section className={`${styles.heroMetrics} u-mt-14`} aria-label="Store">
+      <div className={styles.overviewHead}>
+        <div><p className={styles.eyebrow}>Store</p><h2>Orders and money</h2></div>
+        <span className={styles.sectionHint}>{label}{report.testOrders ? ` · includes ${report.testOrders.toLocaleString()} test order${report.testOrders === 1 ? "" : "s"}` : ""}</span>
+      </div>
+      <div className="adm-tiles">
+        <StatTile label="Orders" value={report.orders.toLocaleString()} href="/admin/orders?view=all" />
+        <StatTile label="Sales" value={formatCents(report.salesCents)} note={`${formatCents(report.refundedCents)} refunded`} />
+        <StatTile label="Profit" value={formatCents(report.profitCents)} note={report.allCostsKnown ? "From real costs" : "Estimate: brand costs not all entered yet"} />
+        <StatTile label="To buy now" value={work ? work.toBuy.toLocaleString() : "Unavailable"} href="/admin/orders" note={work && work.requests ? `${work.requests} request${work.requests === 1 ? "" : "s"} waiting` : undefined} />
+      </div>
+      {report.truncated ? <p className={styles.rowMeta}>This range has more orders than can be added up at once. Pick a shorter range for exact numbers.</p> : null}
+      <div className="adm-card-head u-mt-18"><h2>Brands with the most orders</h2></div>
+      <RankedList rows={report.byBrand} empty="No orders in this range yet." />
+    </section>
   );
 }
 

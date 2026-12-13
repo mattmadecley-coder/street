@@ -21,7 +21,8 @@ export function CatalogChips({ params, brandNames }: { params: CatalogParams; br
 
 /** Shown when nothing matches: say why, and give the shopper somewhere to go next. */
 export function CatalogNoResults({ params, filtered }: { params: CatalogParams; filtered: boolean }) {
-  const groups = Object.keys(STREET_TAXONOMY).filter((group) => group !== "Gift Cards");
+  // Only the groups a shopper would think of first; the rest are reachable from the menu.
+  const groups = ["Apparel", "Footwear", "Accessories", "Bags", "Jewelry"].filter((group) => group in STREET_TAXONOMY);
   return (
     <div className="empty no-results">
       <h2>{params.q ? <>No results for &ldquo;{params.q}&rdquo;</> : "Nothing matches those filters"}</h2>
