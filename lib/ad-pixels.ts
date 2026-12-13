@@ -59,9 +59,16 @@ export function adEventsFor(eventType: string, details: Details): PixelEvents | 
       if (metadata.test) return null;
       const orderNumber = text(metadata.orderNumber);
       const items = number(metadata.items);
+      const lineItems = Array.isArray(metadata.lineItems) ? metadata.lineItems.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object")) : [];
+      const purchaseContents = lineItems.map((item) => ({
+        id: text(item.productId),
+        quantity: number(item.quantity) ?? 1,
+        ...(number(item.unitPrice) === undefined ? {} : { item_price: number(item.unitPrice) }),
+      })).filter((item) => item.id);
+      const contentIds = purchaseContents.map((item) => item.id);
       return {
-        meta: { name: "Purchase", data: compact({ content_type: "product", num_items: items, ...money }), eventId: orderNumber },
-        tiktok: { name: "CompletePayment", data: compact({ content_type: "product", quantity: items, ...money }), eventId: orderNumber },
+        meta: { name: "Purchase", data: compact({ content_type: "product", content_ids: contentIds.length ? contentIds : undefined, contents: purchaseContents.length ? purchaseContents : undefined, num_items: items, ...money }), eventId: orderNumber },
+        tiktok: { name: "CompletePayment", data: compact({ content_type: "product", content_ids: contentIds.length ? contentIds : undefined, contents: purchaseContents.length ? purchaseContents : undefined, quantity: items, ...money }), eventId: orderNumber },
       };
     }
     default:

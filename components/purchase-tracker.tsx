@@ -8,12 +8,13 @@ import { CONSENT_EVENT, trackingAllowedNow } from "@/lib/consent";
  * Records one "purchase" for a paid order, once per browser (a refresh or a return to the page never counts it twice).
  * It waits for the cookie answer where one is needed, and it is not marked as done until it has actually been sent.
  */
-export function PurchaseTracker({ orderNumber, totalCents, shippingCents, itemCount, test }: {
+export function PurchaseTracker({ orderNumber, totalCents, shippingCents, itemCount, test, items }: {
   orderNumber: string;
   totalCents: number;
   shippingCents: number;
   itemCount: number;
   test: boolean;
+  items: Array<{ productId: string | null; title: string; brandSlug: string | null; quantity: number; unitPriceCents: number }>;
 }) {
   const [tick, setTick] = useState(0);
 
@@ -35,9 +36,21 @@ export function PurchaseTracker({ orderNumber, totalCents, shippingCents, itemCo
     void trackStreetEvent("purchase", {
       price: totalCents / 100,
       sourceComponent: "checkout_success",
-      metadata: { orderNumber, shipping: shippingCents / 100, items: itemCount, test },
+      metadata: {
+        orderNumber,
+        shipping: shippingCents / 100,
+        items: itemCount,
+        test,
+        lineItems: items.map((item) => ({
+          productId: item.productId,
+          title: item.title,
+          brandSlug: item.brandSlug,
+          quantity: item.quantity,
+          unitPrice: item.unitPriceCents / 100,
+        })),
+      },
     });
-  }, [orderNumber, totalCents, shippingCents, itemCount, test, tick]);
+  }, [orderNumber, totalCents, shippingCents, itemCount, test, items, tick]);
 
   return null;
 }

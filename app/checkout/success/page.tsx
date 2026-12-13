@@ -60,7 +60,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
           {result.state === "paid" ? (
             <>
               <ClearCartOnSuccess />
-              <PurchaseTracker orderNumber={current.order_number} totalCents={current.total_cents ?? 0} shippingCents={current.shipping_cents ?? 0} itemCount={items.reduce((sum, item) => sum + item.quantity, 0)} test={current.is_test} />
+              <PurchaseTracker orderNumber={current.order_number} totalCents={current.total_cents ?? 0} shippingCents={current.shipping_cents ?? 0} itemCount={items.reduce((sum, item) => sum + item.quantity, 0)} test={current.is_test} items={items.map((item) => ({ productId: item.product_id, title: item.title, brandSlug: item.brand_slug, quantity: item.quantity, unitPriceCents: Math.round(Number(item.unit_price) * 100) }))} />
               <h1>Thank you. Your order is in.</h1>
               <p>Order <strong>{current.order_number}</strong>. We sent a confirmation to {current.email}.</p>
               {current.is_test ? <p className="co-test" role="note">Test order. No real payment was taken.</p> : null}

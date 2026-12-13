@@ -144,7 +144,15 @@ function trackGoogleEvent(eventType: string, details: Record<string, unknown>) {
     const metadata = details.metadata && typeof details.metadata === "object" ? details.metadata as Record<string, unknown> : {};
     // Test orders never reach the real analytics property.
     if (metadata.test) return;
-    sendGAEvent("event", "purchase", compact({ transaction_id: metadata.orderNumber, currency: "USD", value: details.price, shipping: metadata.shipping }));
+    const lineItems = Array.isArray(metadata.lineItems) ? metadata.lineItems.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object")) : [];
+    const items = lineItems.map((item) => compact({
+      item_id: item.productId,
+      item_name: item.title,
+      item_brand: item.brandSlug,
+      price: item.unitPrice,
+      quantity: item.quantity,
+    }));
+    sendGAEvent("event", "purchase", compact({ transaction_id: metadata.orderNumber, currency: "USD", value: details.price, shipping: metadata.shipping, items: items.length ? items : undefined }));
     return;
   }
   if (eventType === "outbound_click_intent") {

@@ -35,10 +35,12 @@ test("street events become the right ad events", () => {
 });
 
 test("a purchase is sent once per order and never for test orders", () => {
-  const real = adEventsFor("purchase", { price: 261.6, metadata: { orderNumber: "S-1001", items: 2, test: false } });
+  const real = adEventsFor("purchase", { price: 261.6, metadata: { orderNumber: "S-1001", items: 2, test: false, lineItems: [{ productId: "p1", quantity: 2, unitPrice: 130.8 }] } });
   assert.equal(real?.meta?.name, "Purchase");
   assert.equal(real?.meta?.eventId, "S-1001");
   assert.equal(real?.tiktok?.name, "CompletePayment");
   assert.equal(real?.meta?.data?.num_items, 2);
+  assert.deepEqual(real?.meta?.data?.content_ids, ["p1"]);
+  assert.equal(real?.meta?.data?.contents?.[0]?.quantity, 2);
   assert.equal(adEventsFor("purchase", { price: 10, metadata: { orderNumber: "S-1", test: true } }), null);
 });
