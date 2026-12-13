@@ -120,6 +120,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
         <div className={styles.sectionHead}><h2>Ship to</h2></div>
         <address className={o.address}>{formatAddress(order.ship_to) || "No address."}</address>
         {order.stripe_payment_intent_id ? <p className={o.muted}>Stripe payment {order.stripe_payment_intent_id}{order.stripe_livemode ? "" : " (test mode)"}</p> : null}
+        <p className={o.muted}>Came from: {detail.source ?? "Direct or unknown"}</p>
       </section>
 
       {brandOrders.length ? (

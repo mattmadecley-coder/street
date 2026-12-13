@@ -10,6 +10,7 @@ import { loadRangeRollup } from "@/lib/analytics-range";
 import { cacheFriendlySinceMs, timeZoneLabel } from "@/lib/date-range";
 import { appEnvironment } from "@/lib/environment";
 import { loadCheckoutStarts } from "@/lib/analytics-store-funnel";
+import { loadOrderSources } from "@/lib/order-sources";
 import { checkoutFunnel, currentMs, EMPTY_SALES, hasLiveOrders, loadSales, salesMode } from "@/lib/sales";
 
 export const dynamic = "force-dynamic";
@@ -29,11 +30,12 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const range = await getAdminRange(await searchParams);
   const now = currentMs();
   const environment = appEnvironment();
-  const [live, sales, funnelRollup, starts] = await Promise.all([
+  const [live, sales, funnelRollup, starts, sources] = await Promise.all([
     hasLiveOrders(now),
     loadSales(range.timeZone, range.startDateInput, range.endDateInput),
     loadRangeRollup(range, now, true),
     loadCheckoutStarts(range.startMs, range.endMs),
+    loadOrderSources(range.startMs, range.endMs),
   ]);
   const mode = salesMode(live);
   const data = sales ?? EMPTY_SALES;
@@ -111,6 +113,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className={styles.section}>
+        <div className={styles.sectionHead}><h2>Where orders came from</h2></div>
+        {sources === null ? <p className={styles.rowMeta}>The orders could not be read, so sources are missing, not zero.</p> : sources.length ? (
+          <div className="u-scroll-x"><table className={styles.table}><thead><tr><th>Source</th><th>Orders</th><th>Sales</th></tr></thead><tbody>{sources.map((row) => <tr key={row.source}><td>{row.source}</td><td>{row.orders}</td><td>{money.format(row.salesCents / 100)}</td></tr>)}</tbody></table></div>
+        ) : <p className={styles.rowMeta}>No paid orders in this range. Each order saves the campaign tags (utm_source, utm_medium) of the link the buyer came from, so ads and social posts should use them.</p>}
       </div>
 
       <div className={styles.section}>

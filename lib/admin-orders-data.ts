@@ -1,4 +1,5 @@
 import { supabaseRest } from "@/lib/supabase-rest";
+import { loadOrderSource, sourceDetail } from "@/lib/order-sources";
 import { getBrandOrders, getOrderById, getOrderItems, type BrandOrderRow, type OrderItemRow, type OrderRow } from "@/lib/orders";
 
 /** What the admin Orders pages read. Kept apart from the actions in lib/admin-orders.ts. */
@@ -96,6 +97,8 @@ export async function loadQueue(): Promise<QueueGroup[]> {
 }
 
 export type OrderDetail = {
+  /** Where the buyer came from ("instagram / paid social, campaign: spring drop"), or null when the link carried no tags. */
+  source: string | null;
   order: OrderRow;
   items: OrderItemRow[];
   brandOrders: BrandOrderRow[];
@@ -108,12 +111,13 @@ export type OrderDetail = {
 export async function loadOrderDetail(id: string): Promise<OrderDetail | null> {
   const order = await getOrderById(id);
   if (!order) return null;
-  const [items, brandOrders, refunds, requests, events] = await Promise.all([
+  const [items, brandOrders, refunds, requests, events, sourceRow] = await Promise.all([
     getOrderItems(order.id),
     getBrandOrders(order.id),
     supabaseRest<OrderDetail["refunds"]>(`order_refunds?order_id=eq.${order.id}&select=amount,refunded_at,reason,created_by,stripe_refund_id&order=refunded_at.asc`, { noStore: true }),
     supabaseRest<OrderDetail["requests"]>(`order_requests?order_id=eq.${order.id}&select=*&order=created_at.desc`, { noStore: true }),
     supabaseRest<OrderDetail["events"]>(`order_events?order_id=eq.${order.id}&select=id,at,actor,kind,detail&order=at.asc&limit=300`, { noStore: true }),
+    loadOrderSource(order.id),
   ]);
   const slugs = [...new Set([...items.map((i) => i.brand_slug), ...brandOrders.map((b) => b.brand_slug)].filter((s): s is string => Boolean(s) && /^[a-z0-9-]+$/.test(s as string)))];
   const brandNames: Record<string, string> = {};
@@ -121,7 +125,7 @@ export async function loadOrderDetail(id: string): Promise<OrderDetail | null> {
     const brands = await supabaseRest<Array<{ slug: string; name: string }>>(`brands?slug=in.(${slugs.join(",")})&select=slug,name`, { noStore: true }).catch(() => []);
     for (const brand of brands) brandNames[brand.slug] = brand.name;
   }
-  return { order, items, brandOrders, brandNames, refunds, requests, events };
+  return { source: sourceRow ? sourceDetail(sourceRow) : null, order, items, brandOrders, brandNames, refunds, requests, events };
 }
 
 /** Money lines for one order, in cents. Profit counts what the shopper paid for items and shipping, less what the brands cost and what was refunded. */
