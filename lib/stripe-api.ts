@@ -7,15 +7,20 @@ import { isStagingSite } from "@/lib/site-env";
  */
 export type StripeMode = "test" | "live";
 
+/** Keys pasted into a settings page often pick up quotes, commas, semicolons or spaces at the ends. Stripe rejects those, so drop them. */
+export function cleanKey(value: string | undefined): string {
+  return (value ?? "").trim().replace(/^[^A-Za-z0-9_]+/, "").replace(/[^A-Za-z0-9_]+$/, "");
+}
+
 export function stripeSecretKey(): string | null {
-  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  const key = cleanKey(process.env.STRIPE_SECRET_KEY);
   if (!key || !/^sk_(test|live)_/.test(key)) return null;
   if (isStagingSite() && key.startsWith("sk_live_")) return null;
   return key;
 }
 
 export function stripePublishableKey(): string | null {
-  const key = process.env.STRIPE_PUBLISHABLE_KEY?.trim() || process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim();
+  const key = cleanKey(process.env.STRIPE_PUBLISHABLE_KEY) || cleanKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   if (!key || !/^pk_(test|live)_/.test(key)) return null;
   if (isStagingSite() && key.startsWith("pk_live_")) return null;
   return key;
@@ -34,7 +39,7 @@ export function stripeMode(): StripeMode | null {
 }
 
 export function stripeWebhookSecret(): string | null {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  const secret = cleanKey(process.env.STRIPE_WEBHOOK_SECRET);
   return secret && secret.startsWith("whsec_") ? secret : null;
 }
 

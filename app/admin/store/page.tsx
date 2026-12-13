@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/admin/submit-button";
 import { requireUser } from "@/lib/admin-guard";
 import { can } from "@/lib/admin-permissions";
 import { getCommerceSettings } from "@/lib/commerce-settings";
+import { cleanKey } from "@/lib/stripe-api";
 import { saveStoreSettingsAction } from "./actions";
 import { STORE_TABS } from "./tabs";
 import o from "@/app/admin/orders/orders.module.css";
@@ -28,7 +29,7 @@ export default async function AdminStorePage({ searchParams }: { searchParams: P
   const { notice, error } = await searchParams;
   const settings = await getCommerceSettings({ fresh: true });
 
-  const stripeKey = process.env.STRIPE_SECRET_KEY ?? "";
+  const stripeKey = cleanKey(process.env.STRIPE_SECRET_KEY);
   const stripeMode = stripeKey.startsWith("sk_live") || stripeKey.startsWith("rk_live") ? "live" : stripeKey ? "test" : "missing";
   const hasWebhook = Boolean(process.env.STRIPE_WEBHOOK_SECRET);
   const hasEmail = Boolean(process.env.RESEND_API_KEY);

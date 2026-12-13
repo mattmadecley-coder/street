@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import { createHmac } from "node:crypto";
-import { stripeMode, stripePublishableKey, stripeSecretKey, stripeWebhookSecret, verifyStripeSignature } from "../lib/stripe-api.ts";
+import { cleanKey, stripeMode, stripePublishableKey, stripeSecretKey, stripeWebhookSecret, verifyStripeSignature } from "../lib/stripe-api.ts";
 
 const ENV = ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET", "NEXT_PUBLIC_SITE_URL", "STREET_ENV"];
 const saved = Object.fromEntries(ENV.map((key) => [key, process.env[key]]));
@@ -67,4 +67,17 @@ test("keys must look like Stripe keys and the webhook secret must start with whs
   assert.equal(stripeWebhookSecret(), null);
   process.env.STRIPE_WEBHOOK_SECRET = " whsec_123 ";
   assert.equal(stripeWebhookSecret(), "whsec_123");
+});
+
+test("stray quotes, commas and spaces around a pasted key are ignored", () => {
+  assert.equal(cleanKey("  pk_test_abc123,"), "pk_test_abc123");
+  assert.equal(cleanKey("\"sk_test_abc123\";"), "sk_test_abc123");
+  assert.equal(cleanKey(undefined), "");
+  process.env.STRIPE_PUBLISHABLE_KEY = "pk_test_abc123,";
+  process.env.STRIPE_SECRET_KEY = "sk_test_abc123 ";
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_abc123,";
+  assert.equal(stripePublishableKey(), "pk_test_abc123");
+  assert.equal(stripeSecretKey(), "sk_test_abc123");
+  assert.equal(stripeWebhookSecret(), "whsec_abc123");
+  assert.equal(stripeMode(), "test");
 });

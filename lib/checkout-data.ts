@@ -2,6 +2,7 @@ import { supabaseRest } from "@/lib/supabase-rest";
 import { getCommerceSettings, type CommerceSettings } from "@/lib/commerce-settings";
 import { getShippingQuote } from "@/lib/shipping-quote";
 import { isKeptOutOfStore } from "@/lib/store-rules";
+import { cleanTitle } from "@/lib/product-text";
 import {
   fallbackShipping, finishQuote, normalizeCountry, planCart, MAX_LINE_QUANTITY,
   type CartLineInput, type Destination, type ProductRecord, type Quote, type QuoteGroup, type ShippingChoice,
@@ -35,7 +36,7 @@ export function toProductRecord(row: ProductRow): ProductRecord {
   return {
     id: row.id,
     handle: row.handle,
-    title: row.title,
+    title: cleanTitle(row.title, row.brands.name) || row.title,
     description: row.description ?? "",
     tags: row.tags ?? [],
     sourceUrl: row.source_url,
