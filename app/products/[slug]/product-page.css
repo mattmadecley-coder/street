@@ -93,3 +93,10 @@
 .notify-me-row button:disabled { opacity: .6; cursor: default; }
 .notify-me-error { margin: 0; font-size: 13px; color: #b3261e; }
 .notify-me-done { margin: 14px 0 0; font-size: 14px; font-weight: 700; }
+
+/* Keep the in-flow actions under the variant selector; reveal a sticky copy only after they leave the viewport. */
+@media (max-width: 840px) {
+  .product-info .purchase-actions { position: static !important; left: auto; right: auto; bottom: auto; z-index: auto; margin: 8px 0 0; padding: 0; background: none; border-top: 0; box-shadow: none; backdrop-filter: none; }
+  .mobile-sticky-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(244,243,238,.97); border-top: 1px solid rgba(16,16,16,.18); backdrop-filter: blur(14px); box-shadow: 0 -8px 28px rgba(0,0,0,.08); }
+  .mobile-sticky-actions .cta { height: 52px; margin: 0; padding: 0 12px; }
+}

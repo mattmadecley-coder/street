@@ -6,7 +6,7 @@ import type { ProductVariantSummary } from "@/lib/catalog";
 import type { FulfillmentInfo } from "@/lib/fulfillment";
 import { useProductVariantFocus } from "@/components/product-variant-context";
 import { VariantPicker } from "@/components/variant-picker";
-import { BUY_NOW_EVENT, ProductPurchaseActions } from "@/components/product-purchase-actions";
+import { ProductPurchaseActions } from "@/components/product-purchase-actions";
 import { useSaved } from "@/components/saved-context";
 
 export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: { product: { id: string; slug: string; title: string; brandName: string; brandSlug: string; price: number; compareAtPrice?: number; primaryImage: string; sourceUrl: string; stockStatus: "in_stock" | "sold_out"; isPreorder: boolean; resaleEnabled?: boolean; variantCount: number; variants: ProductVariantSummary[]; colors: string[]; sizes: string[]; description: string; category: string; streetCategory?: string; tags: string[]; lastSyncedAt: string; fulfillment?: FulfillmentInfo }; recentlyAdded: boolean; returnDays?: number }) {
@@ -60,7 +60,6 @@ export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: 
       <details><summary>Details</summary><p>{[product.streetCategory ?? product.category, product.colors.length ? `Colors: ${product.colors.join(", ")}` : null, product.sizes.length ? `Sizes: ${product.sizes.join(", ")}` : null].filter(Boolean).join(" · ") || "No extra details."}</p></details>
       <details><summary>Shipping & returns</summary><p>Shipping is worked out at checkout from your address. Each brand ships its own items, so a mixed cart can arrive in more than one package. You can return unused items within {returnDays} days for a refund; you cover the return shipping. <Link href="/returns">Full policy</Link></p></details>
     </div>
-    {available ? <div className="mobile-purchase-bar"><div><span>{selectedVariant?.label || product.brandName}</span><strong>${price.toFixed(2)}</strong></div><button type="button" onClick={() => window.dispatchEvent(new CustomEvent(BUY_NOW_EVENT))} aria-label={`Buy ${product.title} now`}>{selectedVariant || product.variantCount <= 1 ? (product.isPreorder ? "Pre-order" : "Buy now") : `Select ${product.sizes.length ? "size" : "option"}`}</button></div> : null}
   </aside>;
 }
 

@@ -166,7 +166,6 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const [dutiesOk, setDutiesOk] = useState(false);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
-  const [summaryOpen, setSummaryOpen] = useState(false);
   const attempt = useRef<Attempt | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
 
@@ -275,11 +274,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
   return (
     <div className="co-layout">
-      <button type="button" className="co-summary-toggle" aria-expanded={summaryOpen} onClick={() => setSummaryOpen((open) => !open)}>
-        <span>{summaryOpen ? "Hide" : "Show"} order summary</span>
-        <strong>{waitingForShipping ? "Enter address to calculate total" : formatCents(quote.totalCents)}</strong>
-      </button>
-      <aside className={`co-summary${summaryOpen ? " open" : ""}`} aria-label="Order summary">
+      <aside className="co-summary" aria-label="Order summary">
         <Summary quote={quote} quoting={quoting} />
       </aside>
 
@@ -324,12 +319,11 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
               });
             }}
           />
-          <div className="co-delivery-estimate">
+          {addressComplete ? <div className="co-delivery-estimate">
             <strong>Estimated delivery</strong>
             <span>{deliveryEstimate(quote)}</span>
             <small>We’ll email your order confirmation and tracking updates when your order ships.</small>
-            {!addressComplete ? <small>Shipping is calculated after you enter your delivery address.</small> : null}
-          </div>
+          </div> : null}
         </section>
 
         <section className="co-section">
@@ -407,6 +401,7 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
       </div>
       <dl className="co-totals">
         <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
+        <div><dt>Shipping</dt><dd>{waitingForShipping ? "Enter address to see cost" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
         {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
         <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.totalCents)}</strong><small className="co-total-note">Enter your address to add shipping and confirm your final total.</small></> : formatCents(quote.totalCents)}</dd></div>
       </dl>

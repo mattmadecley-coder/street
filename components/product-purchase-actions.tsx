@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, type CartItem } from "@/components/cart-context";
 import { useProductVariantFocus } from "@/components/product-variant-context";
@@ -29,6 +29,8 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
   const router = useRouter();
   const { selectedVariant } = useProductVariantFocus();
   const [added, setAdded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [showSticky, setShowSticky] = useState(false);
   const [note, setNote] = useState("");
   const requiresVariant = product.variantCount > 1;
   // The brand lists no sizes at all: still sold, and the shopper can say which one they want.
@@ -36,6 +38,15 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
   const selectedUnavailable = Boolean(selectedVariant && !selectedVariant.available);
   const soldOut = product.stockStatus === "sold_out" || selectedUnavailable;
   const needsPick = requiresVariant && !selectedVariant;
+
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = actionsRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setShowSticky(!entry.isIntersecting), { threshold: 0.1 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const buildItem = useCallback((reason: "add" | "buy"): Omit<CartItem, "key" | "quantity"> | null => {
     if (requiresVariant && !selectedVariant) {
@@ -62,23 +73,28 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
   }, [product, requiresVariant, selectedVariant, soldOut, sizeLess, note]);
 
   function addToCart() {
+    if (busy) return;
     const item = buildItem("add");
     if (!item) return;
+    setBusy(true);
     addItem(item);
     void trackStreetEvent("add_to_cart", { productId: product.id, brandSlug: product.brandSlug, price: item.price, sourceComponent: "product_page", metadata: { variantId: item.variantId ?? null, variantLabel: item.variantLabel ?? null } });
     setAdded(true);
     window.setTimeout(() => setAdded(false), 2600);
+    window.setTimeout(() => setBusy(false), 450);
   }
 
   const buyNow = useCallback(() => {
+    if (busy) return;
     const item = buildItem("buy");
     if (!item) return;
+    setBusy(true);
     const key = `${item.productId}:${item.variantId ?? "default"}`;
     // Already in the cart: leave its quantity alone. Otherwise put exactly one in.
     if (!items.some((entry) => entry.key === key)) addItem(item);
     void trackStreetEvent("buy_now", { productId: product.id, brandSlug: product.brandSlug, price: item.price, sourceComponent: "product_page", metadata: { variantId: item.variantId ?? null } });
     router.push("/checkout");
-  }, [addItem, buildItem, items, product, router]);
+  }, [addItem, buildItem, busy, items, product, router]);
 
   useEffect(() => {
     const onBuy = () => buyNow();
@@ -100,10 +116,14 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
         <input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} placeholder="Tell us which one you want" />
       </label>
     ) : null}
-    <div className="purchase-actions">
-      <button type="button" className="cta" data-mascot-target="shop-button" onClick={buyNow} aria-label={`Buy ${product.title} now`}><span>{needsPick ? `Select ${optionLabel}` : product.isPreorder ? "Pre-order now" : "Buy now"}</span></button>
-      <button type="button" className="cta cta-secondary" onClick={addToCart}><span>{added ? "Added to cart" : "Add to cart"}</span><span>{added ? "✓" : "+"}</span></button>
+    <div ref={actionsRef} className="purchase-actions">
+      <button type="button" className="cta" data-mascot-target="shop-button" onClick={buyNow} aria-label={`Buy ${product.title} now`} disabled={busy}><span>{busy ? "Loading…" : needsPick ? `Select ${optionLabel}` : product.isPreorder ? "Pre-order now" : "Buy now"}</span></button>
+      <button type="button" className="cta cta-secondary" onClick={addToCart} disabled={busy}><span>{busy ? "Adding…" : added ? "Added to cart" : "Add to cart"}</span><span>{added ? "✓" : "+"}</span></button>
     </div>
+    {showSticky ? <div className="mobile-sticky-actions" aria-label="Purchase actions">
+      <button type="button" className="cta" onClick={buyNow} disabled={busy}>{busy ? "Loading…" : needsPick ? `Select ${optionLabel}` : product.isPreorder ? "Pre-order" : "Buy now"}</button>
+      <button type="button" className="cta cta-secondary" onClick={addToCart} disabled={busy}>{busy ? "Adding…" : "Add to cart"}</button>
+    </div> : null}
     {added ? <div className="cart-toast" role="status" aria-live="polite"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span><a href="/cart">View cart</a><a className="cart-toast-checkout" href="/checkout">Checkout</a></div> : null}
   </>;
 }
