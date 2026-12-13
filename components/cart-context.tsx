@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSyncedCart } from "@/components/use-synced-cart";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 export type CartItem = {
   key: string;
@@ -37,43 +38,10 @@ type CartContextValue = {
   clear: () => void;
 };
 
-const STORAGE_KEY = "street-cart-v1";
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>([]);
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as CartItem[];
-        if (Array.isArray(parsed)) setItems(parsed.filter((item) => item && typeof item.productId === "string").map((item) => ({ ...item, quantity: Math.min(MAX_CART_QUANTITY, Math.max(1, Number(item.quantity) || 1)) })));
-      }
-    } catch {}
-    setHydrated(true);
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    } catch {}
-  }, [items, hydrated]);
-
-  // Another tab changed the cart: follow it.
-  useEffect(() => {
-    function onStorage(event: StorageEvent) {
-      if (event.key !== STORAGE_KEY || event.newValue == null) return;
-      try {
-        const parsed = JSON.parse(event.newValue) as CartItem[];
-        if (Array.isArray(parsed)) setItems(parsed);
-      } catch {}
-    }
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  const { items, hydrated, update: setItems } = useSyncedCart();
 
   const value = useMemo<CartContextValue>(() => ({
     items,
@@ -97,7 +65,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setPrice(key, price) { setItems((current) => (current.some((item) => item.key === key && item.price !== price) ? current.map((item) => item.key === key ? { ...item, price } : item) : current)); },
     // Keep the same array when already empty, so clearing twice never triggers another render.
     clear() { setItems((current) => (current.length ? [] : current)); },
-  }), [items, hydrated]);
+  }), [items, hydrated, setItems]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

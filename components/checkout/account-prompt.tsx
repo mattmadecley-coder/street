@@ -1,5 +1,7 @@
 "use client";
 
+import { accountChanged } from "@/components/use-synced-cart";
+
 import Link from "next/link";
 import { useState } from "react";
 
@@ -32,6 +34,7 @@ export function AccountPrompt({ email, orderNumber, token }: { email: string; or
       const response = await fetch("/api/account/verify-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, code: code.trim() }) });
       const data = (await response.json().catch(() => null)) as { error?: string } | null;
       if (!response.ok) return setError(data?.error ?? "That code did not work.");
+      accountChanged();
       setStep("done");
     } finally {
       setBusy(false);

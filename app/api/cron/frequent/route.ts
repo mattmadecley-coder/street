@@ -4,6 +4,7 @@ import { runEmailQueue } from "@/lib/email-send";
 import { runBotGuard } from "@/lib/bot-guard";
 import { processStockAlerts } from "@/lib/stock-alerts";
 import { cleanupAbandonedOrders } from "@/lib/order-cleanup";
+import { runOrderFollowups } from "@/lib/order-followups";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -44,6 +45,13 @@ export async function GET(request: NextRequest) {
     ok = false;
     out.abandonedOrders = { error: error instanceof Error ? error.message : String(error) };
     console.error("abandoned order cleanup failed", error);
+  }
+  try {
+    out.orderFollowups = await runOrderFollowups();
+  } catch (error) {
+    ok = false;
+    out.orderFollowups = { error: error instanceof Error ? error.message : String(error) };
+    console.error("order follow-up emails failed", error);
   }
   return NextResponse.json({ ok, ...out }, { status: ok ? 200 : 502 });
 }

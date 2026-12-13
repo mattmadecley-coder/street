@@ -6,7 +6,7 @@ import { recordOrderEvent } from "@/lib/orders";
  * text twin. Sending uses Resend over its web API; when no key is set nothing is sent and the order's
  * timeline says so (the admin shows that as "email not sent"), so a missing key never breaks an order.
  */
-export type OrderEmailKind = "confirmed" | "shipped" | "delayed" | "cancelled" | "refunded" | "return_received" | "request_received";
+export type OrderEmailKind = "confirmed" | "shipped" | "delayed" | "cancelled" | "refunded" | "return_received" | "request_received" | "checkout_reminder" | "check_in";
 
 export type OrderEmailContext = {
   order: OrderRow;
@@ -15,6 +15,8 @@ export type OrderEmailContext = {
   siteUrl: string;
   supportEmail: string;
   returnDays: number;
+  unsubscribeUrl?: string;
+  mailingAddress?: string;
   /** Refund wording: amount in cents. */
   refundCents?: number;
   /** Shipped wording: which brand order shipped. */
@@ -101,6 +103,17 @@ export function renderOrderEmail(kind: OrderEmailKind, ctx: OrderEmailContext): 
       const html = SHELL("We got your return", `<p style="margin:0 0 12px">Your return for order <strong>${esc(number)}</strong> has been received and checked.${ctx.refundCents ? ` We refunded ${money(ctx.refundCents)}.` : ""}</p>${BUTTON(link, "View your order")}`, ctx);
       return { subject, html, text: `We received your return for ${number}.${ctx.refundCents ? ` Refund: ${money(ctx.refundCents)}.` : ""}\n${link}\n` };
     }
+    case "checkout_reminder": {
+      const subject = "You left something in your cart";
+      const cart = `${ctx.siteUrl.replace(/\/$/, "")}/cart`;
+      const html = SHELL("Still want these?", `<p style="margin:0 0 12px">If you still want these items, you can return to your cart.</p><table style="width:100%;border-collapse:collapse;font-size:15px">${itemRows(ctx.items)}</table>${BUTTON(cart, "Back to your cart")}<p style="color:#666;font-size:13px">This is the only reminder we will send about it.</p>`, ctx);
+      return { subject, html, text: `If you still want these items, you can return to your cart.\n\n${plainItems}\n\nBack to your cart: ${cart}\n\nThis is the only reminder we will send about it.\n` };
+    }
+    case "check_in": {
+      const subject = `How is your order ${number}?`;
+      const html = SHELL("How did it go?", `<p style="margin:0 0 12px">Order <strong>${esc(number)}</strong> has shipped. How are things going?</p><p style="color:#444">If anything is wrong, like the wrong size, a damaged item or a missing one, reply to this email and we will sort it out.</p><p style="color:#444;font-size:14px">Returns: ${ctx.returnDays} days for unused items. You cover return shipping.</p>${BUTTON(link, "View your order")}`, ctx);
+      return { subject, html, text: `Order ${number} has shipped. How are things going?\nIf anything is wrong, reply to this email and we will sort it out.\nReturns: ${ctx.returnDays} days for unused items. You cover return shipping.\n${link}\n` };
+    }
     case "request_received": {
       const subject = `We got your request for ${number}`;
       const html = SHELL("We got your request", `<p style="margin:0 0 12px">We received your request about order <strong>${esc(number)}</strong> and will reply by email, usually within one business day.</p>${BUTTON(link, "View your order")}`, ctx);
@@ -109,7 +122,7 @@ export function renderOrderEmail(kind: OrderEmailKind, ctx: OrderEmailContext): 
   }
 }
 
-export type SendEmailInput = { to: string; subject: string; html: string; text: string; replyTo?: string; idempotencyKey?: string; tags?: Array<{ name: string; value: string }> };
+export type SendEmailInput = { to: string; subject: string; html: string; text: string; replyTo?: string; unsubscribeUrl?: string; idempotencyKey?: string; tags?: Array<{ name: string; value: string }> };
 export type SendEmailResult = { sent: true; id: string | null } | { sent: false; reason: "not_configured" | "failed"; detail?: string };
 
 export function orderEmailFrom(): string {
@@ -124,7 +137,7 @@ export async function sendEmail(input: SendEmailInput, fetchImpl: typeof fetch =
     const response = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}) },
-      body: JSON.stringify({ from: orderEmailFrom(), to: [input.to], subject: input.subject, html: input.html, text: input.text, ...(input.replyTo ? { reply_to: input.replyTo } : {}), ...(input.tags ? { tags: input.tags } : {}) }),
+      body: JSON.stringify({ from: orderEmailFrom(), to: [input.to], subject: input.subject, html: input.html, text: input.text, ...(input.replyTo ? { reply_to: input.replyTo } : {}), ...(input.unsubscribeUrl ? { headers: { "List-Unsubscribe": "<" + input.unsubscribeUrl + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}), ...(input.tags ? { tags: input.tags } : {}) }),
       signal: AbortSignal.timeout(15_000),
     });
     const json = (await response.json().catch(() => null)) as { id?: string; message?: string } | null;
@@ -138,7 +151,17 @@ export async function sendEmail(input: SendEmailInput, fetchImpl: typeof fetch =
 /** Renders and sends an order email, then writes the result on the order's timeline. */
 export async function sendOrderEmail(kind: OrderEmailKind, ctx: OrderEmailContext, options: { idempotencyKey?: string; fetchImpl?: typeof fetch } = {}): Promise<SendEmailResult> {
   const rendered = renderOrderEmail(kind, ctx);
+  const followup = kind === "checkout_reminder" || kind === "check_in";
+  if (followup) {
+    if (!ctx.unsubscribeUrl || !ctx.mailingAddress || ctx.order.is_test || !ctx.order.stripe_livemode) {
+      return { sent: false, reason: "not_configured" };
+    }
+    const footer = '<p>' + esc(ctx.mailingAddress) + ' &middot; <a href="' + esc(ctx.unsubscribeUrl) + '">Unsubscribe</a></p>';
+    rendered.html = rendered.html.replace("</body>", () => footer + "</body>");
+    rendered.text += "\n" + ctx.mailingAddress + "\nUnsubscribe: " + ctx.unsubscribeUrl + "\n";
+  }
   const result = await sendEmail({
+    unsubscribeUrl: followup ? ctx.unsubscribeUrl : undefined,
     to: ctx.order.email,
     subject: rendered.subject,
     html: rendered.html,

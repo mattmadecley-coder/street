@@ -10,6 +10,8 @@ export const ORDER_EMAIL_KINDS: Array<{ kind: OrderEmailKind; label: string; whe
   { kind: "refunded", label: "Refund sent", when: "Sent when you refund an amount." },
   { kind: "return_received", label: "Return received", when: "Sent when you mark a returned parcel as arrived and refund it." },
   { kind: "request_received", label: "Request received", when: "Sent when a buyer asks to cancel or return an order." },
+  { kind: "checkout_reminder", label: "Left in cart", when: "One reminder, 1 to 20 hours after someone starts checkout and does not pay. Off until CHECKOUT_REMINDER_EMAILS is set to on." },
+  { kind: "check_in", label: "How is your order", when: "One email, 10 days after an order ships. Off until ORDER_CHECKIN_EMAILS is set to on." },
 ];
 
 const SAMPLE_ORDER: OrderRow = {

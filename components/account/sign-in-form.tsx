@@ -1,5 +1,7 @@
 "use client";
 
+import { accountChanged } from "@/components/use-synced-cart";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -35,7 +37,7 @@ export function SignInForm() {
       const response = await fetch("/api/account/verify-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, code }) });
       const data = (await response.json().catch(() => null)) as { error?: string } | null;
       if (!response.ok) return setError(data?.error ?? "That code did not work.");
-      router.refresh();
+      accountChanged(); router.refresh();
     } finally {
       setBusy(false);
     }
@@ -70,7 +72,7 @@ export function SignInForm() {
 export function SignOutButton() {
   const router = useRouter();
   return (
-    <button type="button" className="co-link-button" onClick={async () => { await fetch("/api/account/logout", { method: "POST" }); router.refresh(); }}>
+    <button type="button" className="co-link-button" onClick={async () => { await fetch("/api/account/logout", { method: "POST" }); accountChanged(); router.refresh(); }}>
       Sign out
     </button>
   );
