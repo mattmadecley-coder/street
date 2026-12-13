@@ -6,6 +6,9 @@ type ShelfOptions = {
   perBrandCap?: number;
   perCategoryCap?: number;
   poolPages?: number;
+  /** Keep reading older pages until at least this many brands are in the pool (after poolPages). */
+  minBrands?: number;
+  maxPages?: number;
 };
 
 function categoryBucket(product: StreetProduct) {
@@ -58,14 +61,21 @@ export async function getCategoryDiverseProductShelf(
     perBrandCap = 2,
     perCategoryCap = 2,
     poolPages = 4,
+    minBrands = 5,
+    maxPages = 14,
   }: ShelfOptions = {},
 ): Promise<StreetProduct[]> {
   const pool: StreetProduct[] = [];
+  const brandsInPool = new Set<string>();
 
-  for (let page = 1; page <= poolPages; page += 1) {
+  // A brand that was just imported can fill the newest few hundred items on its own.
+  // When that happens, keep reading further back until other brands show up.
+  for (let page = 1; page <= Math.max(poolPages, maxPages); page += 1) {
+    if (page > poolPages && brandsInPool.size >= minBrands) break;
     const result = await getCatalogPage({ ...filters, page });
     if (!result?.products.length) break;
     pool.push(...result.products);
+    for (const product of result.products) brandsInPool.add(product.brandSlug);
     if (pool.length >= result.total) break;
   }
 
