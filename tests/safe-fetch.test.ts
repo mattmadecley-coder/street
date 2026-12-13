@@ -69,6 +69,19 @@ test("safeFetch: a redirect to a private, metadata, http or internal target is r
   }
 });
 
+test("safeFetch: an origin-pinned request rejects a public cross-origin redirect", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response(null, { status: 302, headers: { location: "https://b.example.com/catalog" } });
+  };
+  await assert.rejects(
+    safeFetch("https://a.example.com/", { allowedRedirectOrigin: "https://a.example.com" }, { resolve: publicDns, fetchImpl }),
+    /Redirect changed origin/,
+  );
+  assert.equal(calls, 1);
+});
+
 test("safeFetch: redirect loops stop at the limit", async () => {
   let calls = 0;
   const fetchImpl = async () => { calls += 1; return new Response(null, { status: 302, headers: { location: "https://a.example.com/" } }); };

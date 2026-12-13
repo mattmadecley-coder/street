@@ -14,6 +14,7 @@ export async function catalogMarket(storeUrl: string, request = safeFetch) {
     if (jar.size) headers.Cookie = Array.from(jar, ([k,v]) => k + "=" + v).join("; ");
     const response = await request(origin + locale + path, {
       method: body ? "POST" : "GET", body, headers, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15000),
+      allowedRedirectOrigin: origin,
     });
     for (const line of response.headers.getSetCookie()) {
       const pair = line.split(";")[0];
@@ -27,7 +28,7 @@ export async function catalogMarket(storeUrl: string, request = safeFetch) {
   }).toString());
   if (selection.status === 404 || selection.status === 405) return null;
   if (!selection.ok && ![301,302,303,307,308].includes(selection.status)) throw new Error("US market unavailable. Catalog sync paused.");
-  const target = new URL(selection.headers.get("location") || "/cart", origin);
+  const target = new URL(selection.headers.get("location") || selection.url || "/cart", origin);
   if (target.origin !== origin) throw new Error("US market redirected to a different store. Review the brand URL.");
   if (/^\/[a-zA-Z-]{2,9}\/cart$/.test(target.pathname)) locale = target.pathname.slice(0,-5);
   const verify = async () => {

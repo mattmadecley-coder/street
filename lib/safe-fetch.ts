@@ -13,6 +13,8 @@ export type SafeFetchOptions = RequestInit & {
   maxRedirects?: number;
   /** Largest response body accepted. Default 5 MB. */
   maxBytes?: number;
+  /** If set, every redirect must stay on this exact origin. */
+  allowedRedirectOrigin?: string;
 };
 export type SafeFetchDeps = {
   resolve?: (hostname: string) => Promise<string[]>;
@@ -134,7 +136,7 @@ async function capBody(response: Response, maxBytes: number, finalUrl: string): 
  * two (DNS rebinding) is not caught; the checks stop typed addresses, internal names and redirects.
  */
 export async function safeFetch(input: string | URL, init: SafeFetchOptions = {}, deps: SafeFetchDeps = {}): Promise<Response> {
-  const { maxRedirects = 5, maxBytes = 5 * 1024 * 1024, ...rest } = init;
+  const { maxRedirects = 5, maxBytes = 5 * 1024 * 1024, allowedRedirectOrigin, ...rest } = init;
   const fetchImpl = deps.fetchImpl ?? fetch;
   let url = await assertSafeUrl(input, deps.resolve);
   for (let hop = 0; ; hop += 1) {
@@ -142,7 +144,11 @@ export async function safeFetch(input: string | URL, init: SafeFetchOptions = {}
     if (response.status >= 300 && response.status < 400 && response.headers.get("location")) {
       if (hop >= maxRedirects) throw new UnsafeUrlError("Too many redirects.");
       await response.body?.cancel().catch(() => {});
-      url = await assertSafeUrl(new URL(response.headers.get("location") as string, url), deps.resolve);
+      const nextUrl = await assertSafeUrl(new URL(response.headers.get("location") as string, url), deps.resolve);
+      if (allowedRedirectOrigin && nextUrl.origin !== allowedRedirectOrigin) {
+        throw new UnsafeUrlError("Redirect changed origin.");
+      }
+      url = nextUrl;
       continue;
     }
     return capBody(response, maxBytes, url.toString());
