@@ -16,6 +16,7 @@ import { loadSavedFilters, filterHref, cleanFilterParams } from "@/lib/saved-fil
 import { STREET_TAXONOMY } from "@/lib/street-taxonomy";
 import { saveFilterViewAction, deleteFilterViewAction, requeueFallbackAction } from "./actions";
 import { countFallbackProducts, REQUEUE_CAP } from "@/lib/classification-requeue";
+import { marginOf } from "@/lib/admin-commerce";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,8 @@ type AdminProductRow = {
   id: string;
   title: string;
   price: string | number;
+  street_price: string | number | null;
+  street_price_override: string | number | null;
   primary_image_url: string | null;
   street_group: string | null;
   street_category: string | null;
@@ -51,7 +54,7 @@ type ExtraFilters = { group?: string; stock?: string; min?: string; max?: string
 
 function productsPath(q: string | undefined, status: string, brandSlug: string | undefined, trashOn: boolean, extra: ExtraFilters = {}) {
   const params = new URLSearchParams();
-  params.set("select", "id,title,price,primary_image_url,street_group,street_category,street_type,street_detail,street_activity,street_tags,classification_status,classification_pass,is_hidden,stock_status,brands!inner(slug,name)");
+  params.set("select", "id,title,price,street_price,street_price_override,primary_image_url,street_group,street_category,street_type,street_detail,street_activity,street_tags,classification_status,classification_pass,is_hidden,stock_status,brands!inner(slug,name)");
   params.set("is_active", "eq.true");
   params.set("order", "updated_at.desc");
   if (status === "trash") params.set("deleted_at", "not.is.null");
@@ -88,6 +91,19 @@ async function searchProducts(q: string | undefined, status: string, brandSlug: 
     console.error("Street admin product search failed", error);
     return { products: [], total: 0, page: 1 };
   }
+}
+
+/** What a row shows after the brand name: the brand's price and, once priced, ours. */
+function priceLine(product: AdminProductRow): string {
+  const brand = Number(product.price);
+  const street = product.street_price == null ? NaN : Number(product.street_price);
+  if (!Number.isFinite(street)) return `$${brand.toFixed(2)}`;
+  return `Street $${street.toFixed(2)} (brand $${brand.toFixed(2)})${product.street_price_override != null ? ", price set by you" : ""}`;
+}
+
+/** The Store > Prices search takes plain words only. */
+function priceSearchWords(title: string): string {
+  return title.replace(/[^a-zA-Z0-9 \-']/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 }
 
 function productsHref(q: string | undefined, status: string, brandSlug: string | undefined, page: number, extra: ExtraFilters = {}) {
@@ -214,7 +230,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                 {product.primary_image_url ? <img src={product.primary_image_url} alt="" className={styles.productThumb} /> : null}
                 <span>
                   <strong>{product.title}</strong>
-                  <span className={`${styles.rowMeta} u-block`}>{product.brands?.name ?? "Unknown brand"} · ${Number(product.price).toFixed(2)}{product.stock_status === "sold_out" ? " · Sold out" : ""}</span>
+                  <span className={`${styles.rowMeta} u-block`}>{product.brands?.name ?? "Unknown brand"} · {priceLine(product)}{product.stock_status === "sold_out" ? " · Sold out" : ""}</span>
                 </span>
               </span>
               <span className="u-row">
@@ -228,6 +244,12 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                 Currently: {[product.street_group, product.street_category, product.street_type, product.street_detail].filter(Boolean).join(" / ") || "Not classified"}
                 {product.street_activity ? ` · ${product.street_activity}` : ""}
               </p>
+              {Number.isFinite(Number(product.street_price)) && product.street_price != null ? (
+                <p className={`${styles.rowMeta} u-mb-12`}>
+                  Brand price ${Number(product.price).toFixed(2)}, Street price ${Number(product.street_price).toFixed(2)}, margin ${marginOf(Number(product.street_price), Number(product.price)).dollars.toFixed(2)} ({marginOf(Number(product.street_price), Number(product.price)).pct.toFixed(1)}%).{" "}
+                  {can(principal.role, "commerce.write") ? <Link className="link-small" href={`/admin/store/prices?view=search&q=${encodeURIComponent(priceSearchWords(product.title))}`}>Set a price for this item</Link> : null}
+                </p>
+              ) : null}
               {status === "trash" ? (
                 <div className={`${styles.actions} ${styles.rowActionsDivided}`}>
                   {canDelete ? (
