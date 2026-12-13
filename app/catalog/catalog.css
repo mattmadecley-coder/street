@@ -2,6 +2,8 @@
 
 .filters-instant { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .filters-instant select { padding-right: 28px; }
+.filter-check { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.filters .filter-check input { width: 20px; height: 20px; padding: 0; accent-color: #101010; flex: none; }
 .filters-instant.is-pending { opacity: .6; transition: opacity .15s; }
 
 .filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0; }

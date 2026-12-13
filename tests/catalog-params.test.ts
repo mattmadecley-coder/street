@@ -56,3 +56,16 @@ test("hasActiveFilters ignores sort and page", () => {
   assert.equal(hasActiveFilters({ availability: "all" }), true);
   assert.equal(hasActiveFilters({ q: "x" }), true);
 });
+
+test("the On sale filter is kept, shown as a chip that removes only itself, and ignored while searching", () => {
+  assert.deepEqual(sanitizeCatalogParams({ sale: "1", junk: "x" }), { sale: "1" });
+  assert.equal(catalogHref({ brand: "alpha", sale: "1" }), "/catalog?brand=alpha&sale=1");
+  const chips = activeFilterChips({ brand: "alpha", sale: "1" });
+  const sale = chips.find((chip) => chip.key === "sale");
+  assert.equal(sale.label, "On sale");
+  assert.equal(sale.href, "/catalog?brand=alpha");
+  assert.equal(hasActiveFilters({ sale: "1" }), true);
+  assert.equal(hasActiveFilters({ sale: "1", q: "tee" }), true, "the search itself is a filter");
+  assert.equal(activeFilterChips({ sale: "1", q: "tee" }).some((chip) => chip.key === "sale"), false, "sale does nothing with a search, so it is not shown");
+  assert.equal(hasActiveFilters({ sale: "0" }), false);
+});

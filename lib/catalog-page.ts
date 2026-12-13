@@ -98,6 +98,8 @@ export type CatalogPageFilters = {
   color?: string;
   size?: string;
   availability?: string;
+  /** Only items with a marked-down price. Ignored when searching (the search function has no such filter). */
+  sale?: boolean;
   min?: number;
   max?: number;
   sort?: string;
@@ -225,6 +227,8 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   if (filters.color) params.set("colors", arrayContains(filters.color));
   if (filters.size) params.set("sizes", arrayContains(filters.size));
   if (filters.availability !== "all") params.set("stock_status", "eq.in_stock");
+  // The stored sale price is only filled in when it is higher than the current price, so "has one" means "on sale".
+  if (filters.sale) params.set("street_compare_at_price", "not.is.null");
   if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("street_price", `gte.${filters.min}`);
   if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("street_price", `lte.${filters.max}`);
 

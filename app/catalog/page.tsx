@@ -59,7 +59,7 @@ function sizeOptionsForFilter(group?: string, category?: string): string[] | nul
 // Keep in sync with app/robots.ts — these params create effectively
 // unbounded combinations (free text, continuous ranges, pagination) rather
 // than a finite set of taxonomy pages, so they're not worth indexing.
-const NON_INDEXABLE_CATALOG_PARAMS = ["q", "color", "size", "min", "max", "sort", "availability", "page"] as const;
+const NON_INDEXABLE_CATALOG_PARAMS = ["q", "color", "size", "min", "max", "sort", "availability", "sale", "page"] as const;
 
 function indexableCatalogCanonical(params: Params) {
   const search = new URLSearchParams();
@@ -187,6 +187,7 @@ function fallbackFilter(products: StreetProduct[], params: Params) {
     && (!params.color || product.colors.some((color) => color.toLowerCase() === params.color?.toLowerCase()))
     && (!params.size || product.sizes.includes(params.size))
     && (params.availability === "all" || !params.availability || product.stockStatus === "in_stock")
+    && (params.sale !== "1" || query || (product.compareAtPrice ?? 0) > product.price)
     && product.price >= min
     && product.price <= max
   ));
@@ -214,6 +215,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
     color: params.color,
     size: params.size,
     availability: params.availability,
+    sale: params.sale === "1" && !params.q?.trim(),
     min: numberOrUndefined(params.min),
     max: numberOrUndefined(params.max),
     sort: params.sort,

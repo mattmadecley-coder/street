@@ -13,6 +13,8 @@ export type CatalogParams = {
   color?: string;
   size?: string;
   availability?: string;
+  /** "1" shows only items with a marked-down price. Not used together with a search. */
+  sale?: string;
   min?: string;
   max?: string;
   sort?: string;
@@ -20,7 +22,7 @@ export type CatalogParams = {
 };
 
 export const CATALOG_PARAM_KEYS = [
-  "q", "brand", "group", "category", "type", "detail", "color", "size", "availability", "min", "max", "sort", "page",
+  "q", "brand", "group", "category", "type", "detail", "color", "size", "availability", "sale", "min", "max", "sort", "page",
 ] as const;
 
 /** Keeps only the known keys, as short strings. Anything else is dropped. */
@@ -87,10 +89,11 @@ export function activeFilterChips(params: CatalogParams, brandName?: (slug: stri
   const price = priceLabel(params.min, params.max);
   if (price) chips.push({ key: "price", label: price, href: without("min", "max") });
   if (params.availability === "all") chips.push({ key: "availability", label: "Sold out included", href: without("availability") });
+  if (params.sale === "1" && !params.q) chips.push({ key: "sale", label: "On sale", href: without("sale") });
   return chips;
 }
 
 /** True when anything besides sort and page is narrowing the results. */
 export function hasActiveFilters(params: CatalogParams): boolean {
-  return Boolean(params.q || params.brand || params.group || params.category || params.type || params.detail || params.color || params.size || params.min || params.max || params.availability === "all");
+  return Boolean(params.q || params.brand || params.group || params.category || params.type || params.detail || params.color || params.size || params.min || params.max || params.availability === "all" || (params.sale === "1" && !params.q));
 }

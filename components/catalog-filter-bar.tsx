@@ -24,7 +24,12 @@ export function CatalogFilterBar({ params, brands }: { params: CatalogParams; br
     };
   }
 
-  const hidden = Object.entries(params).filter(([key, value]) => value && !["brand", "availability", "sort", "page"].includes(key));
+  const hidden = Object.entries(params).filter(([key, value]) => value && !["brand", "availability", "sale", "sort", "page"].includes(key));
+
+  function toggleSale(event: ChangeEvent<HTMLInputElement>) {
+    const next: CatalogParams = { ...params, sale: event.target.checked ? "1" : undefined };
+    startTransition(() => router.push(catalogHref(next), { scroll: false }));
+  }
 
   return (
     <form className={`filters filters-instant${pending ? " is-pending" : ""}`} action="/catalog" aria-busy={pending}>
@@ -46,6 +51,7 @@ export function CatalogFilterBar({ params, brands }: { params: CatalogParams; br
         <option value="price-low">Price: low to high</option>
         <option value="price-high">Price: high to low</option>
       </select>
+      {params.q ? null : <label className="filter-check"><input type="checkbox" name="sale" value="1" checked={params.sale === "1"} onChange={toggleSale} /> On sale</label>}
       {hidden.map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
       <noscript><button type="submit">Apply</button></noscript>
     </form>
