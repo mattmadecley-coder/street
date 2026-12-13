@@ -8,7 +8,7 @@
  * "N days" is treated as business days (the safer, longer reading for customer-facing estimates).
  */
 export type FulfillmentType = "in_stock" | "preorder" | "made_to_order" | "sold_out" | "unknown";
-export type ShipWindowSource = "title" | "tag" | "description" | "policy_page" | "variants" | "none";
+export type ShipWindowSource = "title" | "tag" | "description" | "policy_page" | "variants" | "manual" | "none";
 export type ShipConfidence = "high" | "medium" | "low";
 
 export type FulfillmentInput = {
@@ -76,7 +76,7 @@ function parseShipDate(text: string): string | null {
   return null;
 }
 
-function windowNote(min: number, max: number): string {
+export function windowNote(min: number, max: number): string {
   const label = (n: number) => (n % 5 === 0 && n >= 10 ? `${n / 5} week${n === 5 ? "" : "s"}` : `${n} business day${n === 1 ? "" : "s"}`);
   if (min === max) return `Ships in about ${label(max)}`;
   if (min % 5 === 0 && max % 5 === 0 && min >= 10) return `Ships in ${min / 5}-${max / 5} weeks`;
@@ -133,5 +133,35 @@ export function extractFulfillment(input: FulfillmentInput): FulfillmentInfo {
     source,
     confidence,
     needsReview,
+  };
+}
+
+export type StoredShipping = {
+  ship_manual_override?: boolean | null;
+  fulfillment_type?: string | null;
+  ship_days_min?: number | null;
+  ship_days_max?: number | null;
+  ship_note?: string | null;
+};
+
+/** What an admin set by hand for one item, or null when the item follows the automatic reading. */
+export function manualFulfillment(row: StoredShipping): FulfillmentInfo | null {
+  if (!row.ship_manual_override) return null;
+  const type = row.fulfillment_type;
+  if (type !== "in_stock" && type !== "preorder" && type !== "made_to_order") return null;
+  const min = row.ship_days_min ?? null;
+  const max = row.ship_days_max ?? null;
+  const own = row.ship_note?.trim() || null;
+  const fromDays = min !== null && max !== null && max >= min ? windowNote(min, max) : null;
+  const fallback = type === "preorder" ? "Pre-order — ship date not confirmed" : type === "made_to_order" ? "Made to order — production time not confirmed" : null;
+  return {
+    type,
+    shipDaysMin: min,
+    shipDaysMax: max,
+    shipDateText: null,
+    note: own ?? fromDays ?? (type === "in_stock" ? null : fallback),
+    source: "manual",
+    confidence: "high",
+    needsReview: false,
   };
 }

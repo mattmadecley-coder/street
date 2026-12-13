@@ -8,7 +8,7 @@ import { can } from "@/lib/admin-permissions";
 import { marginOf } from "@/lib/admin-commerce";
 import { formatCents } from "@/lib/money";
 import { supabaseRest } from "@/lib/supabase-rest";
-import { savePriceOverrideAction } from "../actions";
+import { savePriceOverrideAction, saveProductShippingAction } from "../actions";
 import { STORE_TABS } from "../tabs";
 import o from "@/app/admin/orders/orders.module.css";
 
@@ -18,9 +18,10 @@ export const metadata = { title: "Store prices" };
 type ProductRow = {
   id: string; brands: { slug: string } | null; handle: string | null; title: string; brand_name: string | null; price: number | string | null; street_price: number | string | null;
   street_price_override: number | string | null; primary_image_url: string | null; is_active: boolean | null; is_hidden: boolean | null;
+  ship_manual_override: boolean | null; fulfillment_type: string | null; ship_days_min: number | null; ship_days_max: number | null; ship_note: string | null;
 };
 
-const COLUMNS = "id,brands(slug),handle,title,brand_name,price,street_price,street_price_override,primary_image_url,is_active,is_hidden";
+const COLUMNS = "id,brands(slug),handle,title,brand_name,price,street_price,street_price_override,primary_image_url,is_active,is_hidden,ship_manual_override,fulfillment_type,ship_days_min,ship_days_max,ship_note";
 const cents = (value: number | string | null) => Math.round(Number(value ?? 0) * 100);
 
 const VIEWS = [
@@ -116,6 +117,31 @@ export default async function AdminStorePricesPage({ searchParams }: { searchPar
                   <div className={o.buttons}>
                     <SubmitButton pendingText="Saving…" className={styles.button}>Save price</SubmitButton>
                     {p.handle && p.brands?.slug ? <Link href={`/products/${p.brands.slug}--${p.handle}`} target="_blank" className={styles.buttonSecondary} style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", padding: "0 14px" }}>View on site</Link> : null}
+                  </div>
+                </form>
+                <form action={saveProductShippingAction} className={o.forms} style={{ maxWidth: 420 }}>
+                  <input type="hidden" name="productId" value={p.id} />
+                  <input type="hidden" name="productTitle" value={p.title} />
+                  <input type="hidden" name="return" value={returnTo} />
+                  <label>How this item ships{p.ship_manual_override ? " (set by you)" : ""}
+                    <select name="shipMode" defaultValue={p.ship_manual_override && (p.fulfillment_type === "in_stock" || p.fulfillment_type === "preorder" || p.fulfillment_type === "made_to_order") ? p.fulfillment_type : "auto"}>
+                      <option value="auto">Automatic (from the brand)</option>
+                      <option value="in_stock">Ships right away</option>
+                      <option value="preorder">Pre-order</option>
+                      <option value="made_to_order">Made to order</option>
+                    </select>
+                  </label>
+                  <label>Business days to ship, from
+                    <input name="shipDaysMin" inputMode="numeric" defaultValue={p.ship_manual_override ? p.ship_days_min ?? "" : ""} />
+                  </label>
+                  <label>to
+                    <input name="shipDaysMax" inputMode="numeric" defaultValue={p.ship_manual_override ? p.ship_days_max ?? "" : ""} />
+                  </label>
+                  <label>Note shown to the buyer (optional)
+                    <input name="shipNote" maxLength={200} defaultValue={p.ship_manual_override ? p.ship_note ?? "" : ""} placeholder="Ships late January" />
+                  </label>
+                  <div className={o.buttons}>
+                    <SubmitButton pendingText="Saving…" className={styles.button}>Save shipping</SubmitButton>
                   </div>
                 </form>
               </article>

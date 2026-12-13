@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { actorOf, requirePermission } from "@/lib/admin-guard";
 import {
-  describeSettingsChange, parseBrandSellingForm, parsePriceOverride, parseStoreSettingsForm, repriceBrandsUsingStoreMarkup, saveBrandSelling, savePriceOverride, saveStoreSettings, stopSellingBrands,
+  describeSettingsChange, parseBrandSellingForm, parsePriceOverride, parseProductShippingForm, parseStoreSettingsForm, repriceBrandsUsingStoreMarkup, saveBrandSelling, saveProductShipping, savePriceOverride, saveStoreSettings, stopSellingBrands,
 } from "@/lib/admin-commerce";
 import { recordAudit } from "@/lib/audit";
 import { getCommerceSettings } from "@/lib/commerce-settings";
@@ -110,6 +110,25 @@ export async function savePriceOverrideAction(formData: FormData) {
     targetId: productId,
     summary: `${parsed.value === null ? "Cleared the set price on" : `Set the price to $${parsed.value.toFixed(2)} on`} ${text(formData, "productTitle").slice(0, 80) || "a product"}${result.ok ? "" : " (did not go through)"}`,
     details: { price: parsed.value },
+  });
+  if (result.ok) refreshCatalog();
+  revalidatePath("/admin/store/prices");
+  back(formData, "/admin/store/prices", result.ok, result.message);
+}
+
+export async function saveProductShippingAction(formData: FormData) {
+  const principal = await requirePermission("commerce.write");
+  const actor = actorOf(principal);
+  const productId = text(formData, "productId");
+  const parsed = parseProductShippingForm(formData);
+  if (!parsed.ok) back(formData, "/admin/store/prices", false, parsed.message);
+  const result = await saveProductShipping(productId, parsed.value);
+  await recordAudit(actor, {
+    action: "store.product_shipping_saved",
+    targetType: "product",
+    targetId: productId,
+    summary: `${parsed.value.mode === "auto" ? "Set shipping back to automatic on" : `Set shipping to ${parsed.value.type.replace(/_/g, " ")} on`} ${text(formData, "productTitle").slice(0, 80) || "a product"}${result.ok ? "" : " (did not go through)"}`,
+    details: parsed.value,
   });
   if (result.ok) refreshCatalog();
   revalidatePath("/admin/store/prices");

@@ -1,6 +1,6 @@
 import { streetPrices } from "@/lib/pricing";
 import { keptOutFilter } from "@/lib/store-rules";
-import { extractFulfillment } from "@/lib/fulfillment";
+import { extractFulfillment, manualFulfillment } from "@/lib/fulfillment";
 import type { StreetProduct } from "@/lib/catalog";
 import {
   balanceProductsByBrand,
@@ -32,6 +32,11 @@ type ProductRow = {
   street_compare_at_price?: string | number | null;
   stock_status: "in_stock" | "sold_out";
   is_preorder: boolean;
+  ship_manual_override?: boolean | null;
+  fulfillment_type?: string | null;
+  ship_days_min?: number | null;
+  ship_days_max?: number | null;
+  ship_note?: string | null;
   category: string;
   tags: string[];
   colors: string[];
@@ -166,7 +171,7 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     streetDetail: row.street_detail ?? undefined,
     variantCount: variants.length,
     variants: variants.map(toVariantSummary),
-    fulfillment: extractFulfillment({ title: row.title, tags: row.tags ?? [], description: row.description, variantAvailability: variants.map((variant) => Boolean(variant.available)) }),
+    fulfillment: manualFulfillment(row) ?? extractFulfillment({ title: row.title, tags: row.tags ?? [], description: row.description, variantAvailability: variants.map((variant) => Boolean(variant.available)) }),
   };
 }
 

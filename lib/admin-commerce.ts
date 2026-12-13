@@ -252,3 +252,56 @@ export async function stopSellingBrands(ids: string[]): Promise<string[]> {
   const rows = await supabaseRest<Array<{ name: string }>>(`brands?id=in.(${clean.join(",")})&select=name`, { method: "PATCH", prefer: "return=representation", body: { resale_enabled: false }, noStore: true });
   return rows.map((row) => row.name);
 }
+// ---- Per-item shipping rule -------------------------------------------------------------------------------
+
+export type ProductShippingInput =
+  | { mode: "auto" }
+  | { mode: "manual"; type: "in_stock" | "preorder" | "made_to_order"; daysMin: number | null; daysMax: number | null; note: string | null };
+
+/** The form's "How it ships" choice: Automatic, or one of three set-by-hand rules with an optional wait and note. */
+export function parseProductShippingForm(formData: FormData): Parsed<ProductShippingInput> {
+  const mode = String(formData.get("shipMode") ?? "auto");
+  if (mode === "auto") return { ok: true, value: { mode: "auto" } };
+  if (mode !== "in_stock" && mode !== "preorder" && mode !== "made_to_order") return fail("Pick how this item ships.");
+  const days = (key: string): number | null | "bad" => {
+    const text = String(formData.get(key) ?? "").trim();
+    if (text === "") return null;
+    if (!/^\d{1,3}$/.test(text)) return "bad";
+    const value = Number(text);
+    return value > 365 ? "bad" : value;
+  };
+  const daysMin = days("shipDaysMin");
+  const daysMax = days("shipDaysMax");
+  if (daysMin === "bad" || daysMax === "bad") return fail("Days must be whole numbers from 0 to 365.");
+  if (daysMin !== null && daysMax !== null && daysMin > daysMax) return fail("The first number of days cannot be bigger than the second.");
+  const note = String(formData.get("shipNote") ?? "").trim().replace(/\s+/g, " ");
+  if (note.length > 200) return fail("Keep the note under 200 characters.");
+  // One number alone means exactly that many days.
+  const min = daysMin ?? daysMax;
+  const max = daysMax ?? daysMin;
+  return { ok: true, value: { mode: "manual", type: mode, daysMin: min, daysMax: max, note: note || null } };
+}
+
+/** What gets written to the product. Automatic only releases the hand-set rule; the next sync fills the rest in again. */
+export function productShippingColumns(input: ProductShippingInput): Record<string, unknown> {
+  if (input.mode === "auto") return { ship_manual_override: false };
+  return {
+    fulfillment_type: input.type,
+    ship_days_min: input.daysMin,
+    ship_days_max: input.daysMax,
+    ship_date_text: null,
+    ship_note: input.note,
+    ship_window_source: "manual",
+    ship_confidence: "high",
+    ship_needs_review: false,
+    ship_manual_override: true,
+  };
+}
+
+export async function saveProductShipping(productId: string, input: ProductShippingInput): Promise<ActionResult> {
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) return { ok: false, message: "Product not found." };
+  const rows = await supabaseRest<Array<{ id: string }>>(`products?id=eq.${productId}&select=id&limit=1`, { noStore: true });
+  if (!rows[0]) return { ok: false, message: "Product not found." };
+  await supabaseRest(`products?id=eq.${productId}`, { method: "PATCH", prefer: "return=minimal", body: productShippingColumns(input) });
+  return { ok: true, message: input.mode === "auto" ? "Shipping is automatic again." : "Shipping rule saved." };
+}

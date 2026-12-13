@@ -65,7 +65,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       url: `${siteBase}/products/${product.slug}`,
       priceCurrency: "USD",
       price: product.price.toFixed(2),
-      availability: product.resaleEnabled !== false && product.stockStatus === "in_stock" ? (product.isPreorder ? "https://schema.org/PreOrder" : "https://schema.org/InStock") : "https://schema.org/OutOfStock",
+      availability: product.resaleEnabled !== false && product.stockStatus === "in_stock" ? (product.isPreorder || product.fulfillment?.type === "preorder" ? "https://schema.org/PreOrder" : "https://schema.org/InStock") : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: { "@type": "Organization", name: "Street" },
       hasMerchantReturnPolicy: {
