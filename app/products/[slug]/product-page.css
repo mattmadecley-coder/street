@@ -100,3 +100,16 @@
   .mobile-sticky-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(244,243,238,.97); border-top: 1px solid rgba(16,16,16,.18); backdrop-filter: blur(14px); box-shadow: 0 -8px 28px rgba(0,0,0,.08); }
   .mobile-sticky-actions .cta { height: 52px; margin: 0; padding: 0 12px; }
 }
+
+/* The confirmation is a compact notification, not a second product card. */
+.cart-toast { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; width: min(360px, calc(100vw - 28px)); padding: 12px 14px; }
+.cart-toast-copy { min-width: 0; display: grid; gap: 3px; }
+.cart-toast-copy strong { grid-column: auto; font-size: 12px; letter-spacing: .08em; }
+.cart-toast-copy span { font-size: 12px; }
+.cart-toast-actions { display: flex; align-items: center; gap: 10px; }
+.cart-toast-actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 10px; border: 1px solid rgba(244,243,238,.45); font-size: 11px; text-decoration: none; }
+.cart-toast-actions .cart-toast-checkout { background: #f4f3ee; border-color: #f4f3ee; color: #101010; }
+@media (max-width: 840px) {
+  .cart-toast { left: 14px; right: 14px; bottom: calc(78px + env(safe-area-inset-bottom)); width: auto; }
+  .cart-toast-actions a { min-height: 38px; }
+}

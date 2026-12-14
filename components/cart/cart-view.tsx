@@ -153,7 +153,7 @@ export function CartView() {
             <p className="ct-muted">Remove the items marked above to continue.</p>
           </>
         ) : (
-          <Link className="ct-primary" href="/checkout" onClick={acceptIncreases}>Checkout · {formatCents(subtotalCents)}</Link>
+        <Link className="ct-primary" href="/checkout" onClick={acceptIncreases}>Checkout</Link>
         )}
         <Link className="ct-secondary" href="/catalog">Keep shopping</Link>
         <p className="ct-muted ct-assure">30-day returns on unused items. Secure payment.</p>

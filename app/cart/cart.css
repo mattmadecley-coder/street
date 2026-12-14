@@ -14,7 +14,7 @@
 .ct-list { list-style: none; margin: 0; padding: 0; }
 .ct-item { display: grid; grid-template-columns: 96px 1fr; gap: 14px; padding: 16px 0; border-top: 1px solid rgba(16, 16, 16, 0.1); }
 .ct-item[data-problem="yes"] { background: #fff5f4; }
-.ct-thumb { position: relative; width: 96px; height: 96px; border-radius: 10px; background: #f0efea; overflow: hidden; display: block; }
+.ct-thumb { position: relative; width: 96px; height: 96px; border-radius: 0; background: #f0efea; overflow: hidden; display: block; }
 .ct-body { min-width: 0; display: grid; gap: 10px; align-content: start; }
 .ct-top { display: flex; justify-content: space-between; gap: 12px; }
 .ct-brand { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: rgba(16, 16, 16, 0.55); }
@@ -27,7 +27,7 @@
 .ct-note input { min-height: 44px; padding: 0 12px; border: 1px solid rgba(16, 16, 16, 0.22); border-radius: 8px; font: inherit; font-size: 16px; color: #101010; box-sizing: border-box; width: 100%; }
 
 .ct-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ct-qty { display: inline-flex; align-items: center; border: 1px solid rgba(16, 16, 16, 0.22); border-radius: 999px; }
+.ct-qty { display: inline-flex; align-items: center; border: 1px solid rgba(16, 16, 16, 0.22); border-radius: 0; }
 .ct-qty button { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; cursor: pointer; color: #101010; }
 .ct-qty button:disabled { opacity: 0.3; cursor: not-allowed; }
 .ct-qty span { min-width: 28px; text-align: center; font-weight: 600; }
@@ -41,13 +41,13 @@
 .ct-muted { color: rgba(16, 16, 16, 0.6); font-size: 13px; margin: 0; }
 .ct-assure { text-align: center; }
 
-.ct-primary { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 24px; border: 0; border-radius: 999px; background: #101010; color: #fff; font: inherit; font-size: 17px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.ct-primary { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 24px; border: 0; border-radius: 0; background: #101010; color: #fff; font: inherit; font-size: 17px; font-weight: 700; text-decoration: none; cursor: pointer; }
 .ct-primary:disabled { opacity: 0.4; cursor: not-allowed; }
 .ct-secondary { display: flex; align-items: center; justify-content: center; min-height: 48px; color: #101010; font-weight: 600; text-decoration: underline; }
 
 /* On a phone the total and Checkout button stay in reach at the bottom of the screen. */
 @media (max-width: 879px) {
-  .ct-summary { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid rgba(16, 16, 16, 0.12); gap: 8px; }
+  .ct-summary { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #f4f3ee; border-top: 1px solid rgba(16, 16, 16, 0.12); gap: 8px; }
   .ct-summary dl div:not(:first-child), .ct-summary .ct-secondary, .ct-summary .ct-assure { display: none; }
 }
 

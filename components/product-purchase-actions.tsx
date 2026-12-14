@@ -124,6 +124,9 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
       <button type="button" className="cta" onClick={buyNow} disabled={busy}>{busy ? "Loading…" : needsPick ? `Select ${optionLabel}` : product.isPreorder ? "Pre-order" : "Buy now"}</button>
       <button type="button" className="cta cta-secondary" onClick={addToCart} disabled={busy}>{busy ? "Adding…" : "Add to cart"}</button>
     </div> : null}
-    {added ? <div className="cart-toast" role="status" aria-live="polite"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span><a href="/cart">View cart</a><a className="cart-toast-checkout" href="/checkout">Checkout</a></div> : null}
+    {added ? <div className="cart-toast" role="status" aria-live="polite">
+      <div className="cart-toast-copy"><strong>Added to cart</strong><span>{product.title}{selectedVariant?.label ? ` · ${selectedVariant.label}` : ""}</span></div>
+      <div className="cart-toast-actions"><a href="/cart">View cart</a><a className="cart-toast-checkout" href="/checkout">Checkout</a></div>
+    </div> : null}
   </>;
 }
