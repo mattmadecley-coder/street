@@ -10,22 +10,25 @@ mass emails.
 
 ## Status (updated after the build)
 
-Built in the working tree, **not committed and not deployed**. See `docs/ADMIN.md`
-for how to run and roll it out.
+The admin overhaul is committed and deployed. The production path is Coolify on
+the VPS, with a separate Coolify deployment at `staging.streetdotcom.com` for
+verification. See `docs/ADMIN.md` for the current rollout and recovery guide.
 
 | Phase | State |
 |---|---|
 | 1 Trust fixes | Done. Security hardening, honest comparisons, matching numbers, confirmations, repo tidy |
-| 2 Design system and shell | Done. Sidebar, tokens, light/dark, components, toasts, quick find, no static inline styles |
+| 2 Design system and shell | Done. Sidebar, tokens, light/dark, components, toasts and quick find are shipped; a few preview/editor surfaces intentionally retain local inline layout styles |
 | 3 Date-range engine | Done. Today/Yesterday/7/30/90/MTD/Last month/YTD/Custom, compare, configurable time zone |
-| 4 Analytics, Compare, Alerts | Done except SQL roll-ups. Tabs, shared metrics, definitions, thresholds, acknowledge/snooze, chart notes, daily digest |
-| 5 Accounts, roles, audit | Done, **waits on migration 20261015**. Personal logins, 2FA, roles, sessions, activity log, trash |
-| 6 Catalog tooling | Mostly done. System health, bulk review, brand search/filters, brand permission records. Not built: smart collections, saved filters, bulk sync |
+| 4 Analytics, Compare, Alerts | Done. Tabs, shared metrics, definitions, thresholds, acknowledge/snooze, chart notes, daily digest and daily roll-ups |
+| 5 Accounts, roles, audit | Done. Personal logins, 2FA, roles, sessions, activity log, trash |
+| 6 Catalog tooling | Mostly done. System health, bulk review, brand search/filters, brand permission records, smart collections and saved filters. Bulk sync remains open |
 | 7 Homepage and reports | Done for homepage (preview, history, restore) and report permissions. Not built: bounce/unsubscribe stats, per-brand frequency |
-| 8 Engineering foundation | Partly done: CI, tests, docs. Needs your decisions: one deploy path, staging environment, monitoring and backups |
+| 8 Engineering foundation | Mostly done: CI, tests, docs, Coolify deploy path, staging, uptime monitoring and backup/restore workflows. A real job queue and the required VPS GitHub secrets remain open |
 
 Everything that needs a database change is written as a migration under
-`supabase/migrations/` and checked in an in-memory Postgres, but **not applied anywhere**.
+`supabase/migrations/` and checked in an in-memory Postgres. The migrations
+required by the deployed admin features are applied to staging and production;
+new migrations still require the rollout process in `docs/ADMIN.md`.
 
 ---
 
@@ -185,7 +188,7 @@ This is a cross-cutting feature, built once and used everywhere.
 
 - **CI on every PR:** typecheck, lint, build, unit tests.
 - **Tests first** for: date-range resolver, metric calculations, auth/permissions, classifier overrides, sync code.
-- **One deploy path** (confirm Coolify live; remove Vercel/Cloudflare config) + staging environment + deploy log. **Needs Matthew's approval.**
+- **One deploy path** (Coolify/VPS) + staging environment + deploy log are shipped. The remaining operational work is adding the VPS secrets required by the backup/restore workflows and deciding whether to replace GitHub Actions cron with a real job queue.
 - **Reliability:** uptime monitoring, DB backups with a tested restore, real job queue for crons (QStash) instead of GitHub Actions only, VPS capacity plan (2 vCPU / 3.8 GB).
 - **Docs:** onboarding guide, runbook for common problems, metric glossary.
 
