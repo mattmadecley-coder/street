@@ -43,7 +43,8 @@ test("a new order is saved unpaid with its items and one brand order, priced by 
   assert.equal(order.fulfillment_status, "awaiting_payment");
   assert.equal(order.subtotal_cents, 12000);
   assert.equal(order.shipping_cents, 800);
-  assert.equal(order.total_cents, 12800);
+  assert.equal(order.processing_fee_cents, 414);
+  assert.equal(order.total_cents, 13214);
   assert.equal(order.is_test, true);
   const items = await getOrderItems(created.orderId);
   assert.equal(items.length, 1);
@@ -81,14 +82,14 @@ test("the order link token must match exactly", async () => {
 test("payment marks the order paid and queues it; a second report changes nothing", async () => {
   const created = await newOrder();
   const order = await getOrderById(created.orderId);
-  const first = await markOrderPaid(order, { amountReceived: 12800, livemode: false, feeCents: 400 });
+  const first = await markOrderPaid(order, { amountReceived: 13214, livemode: false, feeCents: 400 });
   assert.equal(first.newlyPaid, true);
   assert.equal(first.order.status, "paid");
   const stored = await getOrderById(created.orderId);
   assert.equal(stored.fulfillment_status, "queued");
   assert.ok(stored.paid_at);
   assert.equal((await getBrandOrders(created.orderId))[0].status, "queued");
-  const again = await markOrderPaid(stored, { amountReceived: 12800, livemode: false });
+  const again = await markOrderPaid(stored, { amountReceived: 13214, livemode: false });
   assert.equal(again.newlyPaid, false);
   assert.equal(db.__rows("order_events").filter((e) => e.kind === "paid").length, 1);
 });
@@ -96,7 +97,7 @@ test("payment marks the order paid and queues it; a second report changes nothin
 test("two reports of the same payment at once still mark it paid only once", async () => {
   const created = await newOrder();
   const order = await getOrderById(created.orderId);
-  const results = await Promise.all([markOrderPaid(order, { amountReceived: 12800, livemode: false }), markOrderPaid(order, { amountReceived: 12800, livemode: false })]);
+  const results = await Promise.all([markOrderPaid(order, { amountReceived: 13214, livemode: false }), markOrderPaid(order, { amountReceived: 13214, livemode: false })]);
   assert.equal(results.filter((r) => r.newlyPaid).length, 1);
 });
 
@@ -114,13 +115,13 @@ test("only an unpaid order can be given up; money that arrives later reopens it"
   assert.equal((await getOrderById(unpaid.orderId)).status, "cancelled");
   assert.equal((await getBrandOrders(unpaid.orderId))[0].status, "cancelled");
   assert.equal(await cancelUnpaidOrder(unpaid.orderId, "again"), false);
-  const late = await markOrderPaid(await getOrderById(unpaid.orderId), { amountReceived: 12800, livemode: false });
+  const late = await markOrderPaid(await getOrderById(unpaid.orderId), { amountReceived: 13214, livemode: false });
   assert.equal(late.newlyPaid, true);
   assert.equal((await getOrderById(unpaid.orderId)).status, "paid");
   assert.ok(db.__rows("order_events").some((e) => e.kind === "paid_after_cancel"));
 
   const paid = await newOrder();
-  await markOrderPaid(await getOrderById(paid.orderId), { amountReceived: 12800, livemode: false });
+  await markOrderPaid(await getOrderById(paid.orderId), { amountReceived: 13214, livemode: false });
   assert.equal(await cancelUnpaidOrder(paid.orderId, "abandoned"), false);
   assert.equal((await getOrderById(paid.orderId)).status, "paid");
 });

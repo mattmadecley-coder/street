@@ -1,6 +1,7 @@
 import { extractFulfillment, type FulfillmentType } from "@/lib/fulfillment";
 import { streetPrices } from "@/lib/pricing";
 import type { CommerceSettings } from "@/lib/commerce-settings";
+import { processingFeeFor } from "@/lib/processing-fee";
 
 /**
  * The checkout price list. Everything the shopper is charged is worked out here, on the server, from the
@@ -106,6 +107,7 @@ export type Quote = {
   subtotalCents: number;
   shippingCents: number;
   taxCents: number;
+  processingFeeCents: number;
   totalCents: number;
   country: string;
   /** Blocking problems. An empty list means the order can be paid. */
@@ -267,13 +269,17 @@ export function finishQuote(planned: PlannedCart, shipping: Record<string, Shipp
   }
   const subtotalCents = groups.reduce((sum, group) => sum + group.subtotalCents, 0);
   const shippingCents = groups.reduce((sum, group) => sum + (group.shipping?.cents ?? 0), 0);
+  // Do not show or charge a processing estimate until the address has produced
+  // a complete shipping quote. This keeps the pre-address total provisional.
+  const processingFeeCents = groups.every((group) => group.shipping) ? processingFeeFor(subtotalCents + shippingCents + taxCents, country) : 0;
   return {
     lines: planned.lines,
     groups,
     subtotalCents,
     shippingCents,
     taxCents,
-    totalCents: subtotalCents + shippingCents + taxCents,
+    processingFeeCents,
+    totalCents: subtotalCents + shippingCents + taxCents + processingFeeCents,
     country,
     issues,
     priceIncreases: planned.priceIncreases,

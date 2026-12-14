@@ -23,6 +23,7 @@ export type OrderRow = {
   subtotal_cents: number | null;
   shipping_cents: number | null;
   tax_cents: number | null;
+  processing_fee_cents?: number | null;
   total_cents: number | null;
   customer_note: string | null;
   stripe_payment_intent_id: string | null;
@@ -124,6 +125,7 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
       subtotal_cents: quote.subtotalCents,
       shipping_cents: quote.shippingCents,
       tax_cents: quote.taxCents,
+      processing_fee_cents: quote.processingFeeCents,
       total_cents: quote.totalCents,
       markup_pct: input.markupPct,
       customer_note: clip(input.note, 600),
@@ -191,7 +193,7 @@ export async function attachPaymentIntent(orderId: string, paymentIntentId: stri
   await supabaseRest(`orders?id=eq.${orderId}`, { method: "PATCH", body: { stripe_payment_intent_id: paymentIntentId }, prefer: "return=minimal", noStore: true });
 }
 
-const ORDER_COLUMNS = "id,external_id,order_number,email,ship_to,status,fulfillment_status,placed_at,paid_at,subtotal_cents,shipping_cents,tax_cents,total_cents,customer_note,stripe_payment_intent_id,stripe_livemode,access_token,customer_id,is_test,internal_note,stripe_fee_cents";
+const ORDER_COLUMNS = "id,external_id,order_number,email,ship_to,status,fulfillment_status,placed_at,paid_at,subtotal_cents,shipping_cents,tax_cents,processing_fee_cents,total_cents,customer_note,stripe_payment_intent_id,stripe_livemode,access_token,customer_id,is_test,internal_note,stripe_fee_cents";
 
 export async function getOrderById(id: string): Promise<OrderRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;

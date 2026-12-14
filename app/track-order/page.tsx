@@ -122,7 +122,7 @@ export default async function TrackOrderPage({ searchParams }: { searchParams: P
                   </div>;
                 })}
                 {!brandOrders.length ? items.map((item) => <p className="co-muted" key={item.id}>{item.quantity} x {item.title}</p>) : null}
-                <dl className="co-totals"><div><dt>Total</dt><dd>{formatCents(found.total_cents)}</dd></div></dl>
+                <dl className="co-totals">{found.processing_fee_cents ? <div><dt>Payment processing fee <small>(estimated)</small></dt><dd>{formatCents(found.processing_fee_cents)}</dd></div> : null}<div><dt>Total</dt><dd>{formatCents(found.total_cents)}</dd></div></dl>
               </section>
 
               <section className="co-track-support"><h3>Need help?</h3><p>We are here to help and respond within 1 to 2 hours.</p><p>{support ? <><a href={`mailto:${support}`}>{support}</a> - </> : null}<Link href="/contact">Contact support</Link></p></section>

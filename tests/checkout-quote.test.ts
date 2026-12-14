@@ -130,7 +130,8 @@ test("items are grouped by brand and shipping is added once per brand", () => {
   }, "US");
   assert.equal(quote.subtotalCents, 6000 + 3600 + 2400);
   assert.equal(quote.shippingCents, 1800);
-  assert.equal(quote.totalCents, 6000 + 3600 + 2400 + 1800);
+  assert.equal(quote.processingFeeCents, 444);
+  assert.equal(quote.totalCents, 14244);
   assert.deepEqual(quote.issues, []);
   assert.equal(quote.dutiesApply, false);
 });

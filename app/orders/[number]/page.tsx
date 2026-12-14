@@ -110,6 +110,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               <div><dt>Items</dt><dd>{formatCents(order.subtotal_cents)}</dd></div>
               <div><dt>Shipping</dt><dd>{formatCents(order.shipping_cents, { free: "Free" })}</dd></div>
               {order.tax_cents ? <div><dt>Tax</dt><dd>{formatCents(order.tax_cents)}</dd></div> : null}
+              {order.processing_fee_cents ? <div><dt>Payment processing fee <small>(estimated)</small></dt><dd>{formatCents(order.processing_fee_cents)}</dd></div> : null}
               <div className="co-total"><dt>Total</dt><dd>{formatCents(order.total_cents)}</dd></div>
             </dl>
             {address ? (

@@ -45,7 +45,7 @@ function itemRows(items: OrderItemRow[]): string {
 
 function totalsRows(order: OrderRow): string {
   const row = (label: string, value: string, bold = false) => `<tr><td style="padding:3px 0;${bold ? "font-weight:700" : "color:#444"}">${label}</td><td style="padding:3px 0;text-align:right;${bold ? "font-weight:700" : ""}">${value}</td></tr>`;
-  return [row("Items", money(order.subtotal_cents)), row("Shipping", order.shipping_cents ? money(order.shipping_cents) : "Free"), ...(order.tax_cents ? [row("Tax", money(order.tax_cents))] : []), row("Total", money(order.total_cents), true)].join("");
+  return [row("Items", money(order.subtotal_cents)), row("Shipping", order.shipping_cents ? money(order.shipping_cents) : "Free"), ...(order.tax_cents ? [row("Tax", money(order.tax_cents))] : []), ...(order.processing_fee_cents ? [row("Payment processing fee (estimated)", money(order.processing_fee_cents))] : []), row("Total", money(order.total_cents), true)].join("");
 }
 
 function addressBlock(order: OrderRow): string {

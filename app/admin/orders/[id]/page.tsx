@@ -106,6 +106,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
             <dt>Items</dt><dd>{formatCents(order.subtotal_cents)}</dd>
             <dt>Shipping</dt><dd>{formatCents(order.shipping_cents)}</dd>
             {order.tax_cents ? <><dt>Tax</dt><dd>{formatCents(order.tax_cents)}</dd></> : null}
+            {order.processing_fee_cents ? <><dt>Processing fee (estimated)</dt><dd>{formatCents(order.processing_fee_cents)}</dd></> : null}
             <dt><strong>Buyer paid</strong></dt><dd><strong>{formatCents(order.total_cents)}</strong></dd>
             <dt>Brands cost{money.actualCostKnown ? "" : " (expected)"}</dt><dd>{formatCents(money.costCents)}</dd>
             <dt>Stripe fee</dt><dd>{order.stripe_fee_cents === null || order.stripe_fee_cents === undefined ? "not known yet" : formatCents(order.stripe_fee_cents)}</dd>

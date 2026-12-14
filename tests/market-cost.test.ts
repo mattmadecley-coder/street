@@ -38,7 +38,8 @@ test("fresh costs update shopping totals and internal cost, without exposing it 
   const quote=finishQuote(planCart(cart,products,"US"),{shop:{name:"Ground",cents:1000,source:"brand_rates",daysMin:null,daysMax:null}},"US");
   assert.equal(quote.lines[0].unitCents,33600);
   assert.equal(quote.groups[0].brandSubtotalCents,56000);
-  assert.equal(quote.totalCents,68200);
+  assert.equal(quote.processingFeeCents,2068);
+  assert.equal(quote.totalCents,70268);
   assert.equal(quote.priceIncreases[0].toCents,33600);
   assert.ok(!JSON.stringify(publicQuote(quote)).includes("brandUnitCents"));
 });
@@ -101,10 +102,10 @@ test("checkout refreshes a cached quote and stops below-cost overrides or a fore
   const quote=async (freshShipping=false)=>(await computeQuote([{productId:id,variantId:"123",quantity:2}],
     {country:"US",state:"GA",postalCode:"30303"},{settings:{...DEFAULT_COMMERCE_SETTINGS,checkoutEnabled:true,markupPct:20},freshShipping})).quote;
   try {
-    assert.equal((await quote()).totalCents,67850);
+    assert.equal((await quote()).totalCents,69908);
     cost=30000;
-    assert.equal((await quote()).totalCents,67850);
-    assert.equal((await quote(true)).totalCents,72650);
+    assert.equal((await quote()).totalCents,69908);
+    assert.equal((await quote(true)).totalCents,74851);
     db.__update("products",()=>true,{street_price_override:250});
     assert.equal((await quote()).issues[0].code,"shipping");
     db.__update("products",()=>true,{street_price_override:null});

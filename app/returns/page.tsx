@@ -34,6 +34,7 @@ export default async function ReturnsPage() {
         <LegalList items={[
           "We ship worldwide where the brand allows it. If a brand does not ship to your country, checkout tells you before you pay.",
           "Shipping is charged at the brand’s own rate. You see the exact amount before you pay.",
+          "Checkout may also show an estimated payment-processing fee as a separate line. You see it before you pay.",
           "Each brand ships its own items, so an order with items from two brands arrives in two packages, each with its own shipping charge.",
           "Delivery times are estimates. The product page shows how long the brand usually takes.",
         ]} />

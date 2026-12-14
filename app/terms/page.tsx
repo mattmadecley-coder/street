@@ -55,6 +55,7 @@ export default async function TermsPage() {
 
       <LegalSection id="payment" title="Payment">
         <p>Payments are handled by Stripe. Your card or wallet details go to Stripe, not to us, and we never see or store your full card number. You confirm you are allowed to use the payment method you enter. Your payment is taken when you place the order.</p>
+        <p>Checkout may show an estimated payment-processing fee. It is calculated from the payment-processing rates that apply to the destination and payment method, is included in the total before you pay, and is shown as its own line.</p>
       </LegalSection>
 
       <LegalSection id="shipping" title="Shipping, duties and taxes">

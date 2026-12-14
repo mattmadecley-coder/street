@@ -12,6 +12,7 @@ export type PublicQuote = {
   subtotalCents: number;
   shippingCents: number;
   taxCents: number;
+  processingFeeCents: number;
   totalCents: number;
   country: string;
   issues: QuoteIssue[];
@@ -48,6 +49,7 @@ export function publicQuote(quote: Quote): PublicQuote {
     subtotalCents: quote.subtotalCents,
     shippingCents: quote.shippingCents,
     taxCents: quote.taxCents,
+    processingFeeCents: quote.processingFeeCents,
     totalCents: quote.totalCents,
     country: quote.country,
     issues: quote.issues,

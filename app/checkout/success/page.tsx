@@ -83,6 +83,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
                     {item.quantity} x {item.title}{item.variant_label ? ` (${item.variant_label})` : ""}{item.ship_note ? ` - ${item.ship_note}` : ""}
                   </p>
                 ))}
+                {current.processing_fee_cents ? <p className="co-muted">Payment processing fee (estimated) {formatCents(current.processing_fee_cents)}</p> : null}
                 <p><strong>Total {formatCents(current.total_cents)}</strong></p>
               </div>
               {signedIn ? null : <AccountPrompt email={current.email} orderNumber={current.order_number} token={token ?? ""} />}

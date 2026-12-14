@@ -54,18 +54,19 @@ async function newOrder() {
   const quote = finishQuote(plan, { alpha: { name: "Standard", cents: 800, source: "flat", daysMin: 3, daysMax: 5 } }, "US");
   return createPendingOrder({ quote, email: "ada@example.com", shipTo, note: "", preorderAcknowledged: false, dutiesAcknowledged: false, livemode: false, markupPct: 20 });
 }
-const intent = (id: string, status: string, extra = {}) => ({ id, object: "payment_intent", status, amount: 12800, amount_received: status === "succeeded" ? 12800 : 0, currency: "usd", livemode: false, latest_charge: { id: "ch_1", balance_transaction: { fee: 420 } }, ...extra });
+const ORDER_TOTAL = 13214;
+const intent = (id: string, status: string, extra = {}) => ({ id, object: "payment_intent", status, amount: ORDER_TOTAL, amount_received: status === "succeeded" ? ORDER_TOTAL : 0, currency: "usd", livemode: false, latest_charge: { id: "ch_1", balance_transaction: { fee: 420 } }, ...extra });
 const form = (body: string) => Object.fromEntries(new URLSearchParams(body));
 
 test("the card payment is for the order's own total, tied to the order, and safe to retry", async () => {
   const created = await newOrder();
   respond = () => ({ json: intent("pi_1", "requires_payment_method", { client_secret: "pi_1_secret" }) });
-  await createPaymentIntent({ id: created.orderId, orderNumber: created.orderNumber, totalCents: 12800, email: "ada@example.com", shipTo, itemCount: 2 });
+  await createPaymentIntent({ id: created.orderId, orderNumber: created.orderNumber, totalCents: ORDER_TOTAL, email: "ada@example.com", shipTo, itemCount: 2 });
   const [call] = calls;
   assert.match(call.url, /\/v1\/payment_intents$/);
   assert.equal(call.method, "POST");
   const sent = form(call.body);
-  assert.equal(sent.amount, "12800");
+  assert.equal(sent.amount, String(ORDER_TOTAL));
   assert.equal(sent.currency, "usd");
   assert.equal(sent["metadata[order_id]"], created.orderId);
   assert.equal(sent["metadata[order_number]"], created.orderNumber);
@@ -128,7 +129,7 @@ test("a payment id we have no order for is ignored without calling Stripe", asyn
 async function paidOrder() {
   const created = await newOrder();
   await attachPaymentIntent(created.orderId, "pi_9");
-  await markOrderPaid(await getOrderById(created.orderId), { amountReceived: 12800, livemode: false });
+  await markOrderPaid(await getOrderById(created.orderId), { amountReceived: ORDER_TOTAL, livemode: false });
   return created;
 }
 
@@ -152,9 +153,9 @@ test("you cannot refund more than is left, or refund an order that was never pai
   const created = await paidOrder();
   respond = () => ({ json: { id: "re_2", amount: 10000, status: "succeeded" } });
   assert.equal((await refundOrder({ orderId: created.orderId, amountCents: 10000, reason: "", actor: "admin", key: "a" })).ok, true);
-  const tooMuch = await refundOrder({ orderId: created.orderId, amountCents: 3000, reason: "", actor: "admin", key: "b" });
+  const tooMuch = await refundOrder({ orderId: created.orderId, amountCents: 4000, reason: "", actor: "admin", key: "b" });
   assert.equal(tooMuch.ok, false);
-  assert.match(tooMuch.message, /up to \$28\.00/);
+  assert.match(tooMuch.message, /up to \$32\.14/);
   assert.equal((await refundOrder({ orderId: created.orderId, amountCents: 0, reason: "", actor: "admin", key: "c" })).ok, false);
 
   const unpaid = await newOrder();
@@ -176,7 +177,7 @@ test("when Stripe refuses a refund nothing is recorded and the reason is passed 
 test("payments stop with a clear message when Stripe keys are missing", async () => {
   delete process.env.STRIPE_SECRET_KEY;
   const created = await newOrder();
-  await assert.rejects(() => createPaymentIntent({ id: created.orderId, orderNumber: created.orderNumber, totalCents: 12800, email: "ada@example.com", shipTo, itemCount: 2 }), /not configured/i);
+  await assert.rejects(() => createPaymentIntent({ id: created.orderId, orderNumber: created.orderNumber, totalCents: ORDER_TOTAL, email: "ada@example.com", shipTo, itemCount: 2 }), /not configured/i);
   assert.equal(calls.length, 0);
 });
 

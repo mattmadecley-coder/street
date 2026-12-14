@@ -410,6 +410,7 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
         <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
         <div><dt>Shipping</dt><dd>{waitingForShipping ? "Enter address to see cost" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
         {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
+        {quote.processingFeeCents > 0 ? <div><dt>Payment processing fee <small>(estimated)</small></dt><dd>{formatCents(quote.processingFeeCents)}</dd></div> : null}
         <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.totalCents)}</strong><small className="co-total-note">Enter your address to add shipping and confirm your final total.</small></> : formatCents(quote.totalCents)}</dd></div>
       </dl>
     </div>
