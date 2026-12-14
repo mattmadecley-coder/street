@@ -89,17 +89,17 @@ test("permissions: analyst is read-only, editor cannot delete, only owner manage
 });
 
 test("two-factor is required exactly for owner and admin; role validation", () => {
-  // Two-step sign-in is ON by default; only an explicit ADMIN_TWO_STEP=off switches it off.
+  // Two-step sign-in is opt-in; only an explicit ADMIN_TWO_STEP=on switches it on.
   const before = process.env.ADMIN_TWO_STEP;
   delete process.env.ADMIN_TWO_STEP;
-  assert.equal(twoStepEnabled(), true, "on when the variable is not set");
-  assert.deepEqual(ROLES.filter(requiresTwoFactor), ["owner", "admin"]);
+  assert.equal(twoStepEnabled(), false, "off when the variable is not set");
+  assert.deepEqual(ROLES.filter(requiresTwoFactor), []);
   process.env.ADMIN_TWO_STEP = "";
-  assert.equal(twoStepEnabled(), true, "an empty value does not switch it off");
+  assert.equal(twoStepEnabled(), false, "an empty value does not switch it on");
   process.env.ADMIN_TWO_STEP = "on";
   assert.equal(twoStepEnabled(), true);
   process.env.ADMIN_TWO_STEP = "false";
-  assert.equal(twoStepEnabled(), true, "only the exact word off switches it off");
+  assert.equal(twoStepEnabled(), false, "only the exact word on switches it on");
   process.env.ADMIN_TWO_STEP = "off";
   assert.equal(twoStepEnabled(), false);
   assert.deepEqual(ROLES.filter(requiresTwoFactor), [], "explicitly off: nobody is forced to set it up");

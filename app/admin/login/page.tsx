@@ -33,7 +33,7 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
         <p className={styles.loginBrand}>STREET ADMIN</p>
         <p className={styles.loginSub}>Sign in to manage the catalog, brands, homepage, and analytics.</p>
 
-        {created ? <p className={styles.notice} role="status">Owner account created. Sign in with your email and password. You will be asked to set up two-step sign-in next.</p> : null}
+        {created ? <p className={styles.notice} role="status">Owner account created. Sign in with your email and password. You can turn on two-step sign-in later from your account page.</p> : null}
         {!configured ? <p className={styles.noticeError}>{MESSAGES["not-configured"]}</p> : null}
         {error && MESSAGES[error] ? <p className={styles.noticeError} role="alert">{error === "invalid" && sharedPassword ? "Wrong password. Try again." : MESSAGES[error]}</p> : null}
         {locked ? <p className={styles.noticeError} role="alert">Too many failed attempts. Try again in {retry ?? "a few"} minute{retry === "1" ? "" : "s"}.</p> : null}

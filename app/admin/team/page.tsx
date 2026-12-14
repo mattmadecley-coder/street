@@ -42,7 +42,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <div>
         <PageHeader title="Team" subtitle="Move from the shared password to personal accounts." />
         {error ? <p className={styles.noticeError} role="alert">{error}</p> : null}
-        <Banner tone="info">Create the first owner account. After you save it, the shared password stops working and you sign in with your own email and password. You will then be asked to turn on two-step sign-in.</Banner>
+        <Banner tone="info">Create the first owner account. After you save it, the shared password stops working and you sign in with your own email and password. Two-step sign-in is optional.</Banner>
         <form action={createFirstOwner} className={styles.form}>
           <div className={styles.field}><label htmlFor="name">Your name</label><input id="name" name="name" type="text" autoComplete="name" required /></div>
           <div className={styles.field}><label htmlFor="email">Email</label><input id="email" name="email" type="email" autoComplete="username" required /></div>
@@ -129,7 +129,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       </section>
 
       <section className={styles.section}>
-        <div className={styles.sectionHead}><div><h2>Add a person</h2><p className={styles.rowMeta}>They get a temporary password to change at first sign-in. Owners and admins must also turn on two-step sign-in.</p></div></div>
+        <div className={styles.sectionHead}><div><h2>Add a person</h2><p className={styles.rowMeta}>They get a temporary password to change at first sign-in. Two-step sign-in is optional.</p></div></div>
         <form action={inviteUser} className={styles.form}>
           <div className={styles.field}><label htmlFor="invite-name">Name</label><input id="invite-name" name="name" type="text" required /></div>
           <div className={styles.field}><label htmlFor="invite-email">Email</label><input id="invite-email" name="email" type="email" required /></div>

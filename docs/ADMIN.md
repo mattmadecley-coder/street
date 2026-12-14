@@ -56,7 +56,7 @@ The admin degrades gracefully if a table is missing: each feature shows a "switc
 
 1. Sign in with the shared password and open **Team**.
 2. Create the first owner account (your name, email and a 12+ character password). The shared password stops working at that moment.
-3. Sign in with the new account and set up two-step sign-in when asked.
+3. Sign in with the new account. Two-step sign-in is optional and can be enabled from the account page.
 4. Add other people from Team (a temporary password is shown once). Check each role sees only what it should.
 5. Optional safety net for the first day: set `ADMIN_ALLOW_LEGACY_LOGIN=true` in Coolify so the shared password still works at `/admin/login?mode=legacy`. Remove it afterwards.
 
@@ -89,7 +89,7 @@ Some crawlers run real browsers, rotate their identities and arrive as thousands
 | Role | Can do |
 |---|---|
 | Owner | Everything, including the team and permanent deletion |
-| Admin | Everything except the team and permanent deletion. Must use two-step sign-in |
+| Admin | Everything except the team and permanent deletion. Two-step sign-in is optional |
 | Catalog editor | Brands, products, collections. Cannot delete or send email |
 | Marketing | Homepage, report drafts, social, chart notes. Cannot change the catalog |
 | Analyst | Read only |
