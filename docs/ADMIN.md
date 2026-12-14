@@ -128,7 +128,6 @@ CI runs both on every pull request (`.github/workflows/ci.yml`). Tests use an in
 ## Later work (not built yet)
 
 - Making range totals (unique visitors, bounce) independent of raw rows. Roll-ups today cover the daily chart only, because unique counts cannot be added across days.
-- A fully separate staging deployment of the app (the staging database exists; the app is still only run locally against it).
 - ~~Separate staging deployment~~ shipped (`staging.streetdotcom.com`, Coolify). ~~Uptime monitoring~~ shipped (`.github/workflows/uptime.yml`). ~~Database backups with a tested restore~~ shipped (`.github/workflows/db-backup.yml`, `db-restore-drill.yml` — needs `VPS_SSH_KEY`/`VPS_HOST`/`VPS_SSH_USER` repo secrets added before they run). A real job queue for scheduled work is still open.
 - Brand bounce/unsubscribe stats.
 - Moving secrets out of local notes into a secrets manager, and rotating the ones that have lived in plaintext.
