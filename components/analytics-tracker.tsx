@@ -40,7 +40,14 @@ function consentAllows() {
 
 export function trackingDisabled() {
   if (typeof window === "undefined") return true;
-  if (localStorage.getItem(DISABLED_KEY) === "true") return true;
+  // Some private-browsing and hardened Safari profiles expose localStorage but
+  // throw when it is read. Tracking must fail closed without taking down the
+  // page or producing an unhandled effect error in that case.
+  try {
+    if (localStorage.getItem(DISABLED_KEY) === "true") return true;
+  } catch {
+    return true;
+  }
   if (!consentAllows()) return true;
   if (location.hostname.endsWith(".vercel.app") || location.hostname === "localhost" || location.hostname === "127.0.0.1") return true;
   const ua = navigator.userAgent.toLowerCase();
