@@ -14,7 +14,7 @@ const DISABLED_KEY = "street-analytics-disabled";
 const SESSION_TIMEOUT_MS = 30 * 60_000;
 
 type SessionState = { id: string; startedAt: number; lastActivityAt: number; sequence: number; landingPath: string };
-type Attribution = { referrer: string | null; utmSource: string | null; utmMedium: string | null; utmCampaign: string | null; utmContent: string | null; utmTerm: string | null };
+type Attribution = { referrer: string | null; utmSource: string | null; utmMedium: string | null; utmCampaign: string | null; utmContent: string | null; utmTerm: string | null; fbclid: string | null };
 
 function randomId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -208,6 +208,7 @@ export async function trackStreetEvent(eventType: string, details: Record<string
       utmCampaign: params.get("utm_campaign"),
       utmContent: params.get("utm_content"),
       utmTerm: params.get("utm_term"),
+      fbclid: params.get("fbclid"),
     };
     localStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(attribution));
   }
@@ -237,6 +238,13 @@ export async function trackStreetEvent(eventType: string, details: Record<string
     utmContent: attribution.utmContent,
     utmTerm: attribution.utmTerm,
     ...details,
+    // Keep Facebook's click identifier with the first-party event metadata so
+    // attribution survives the landing-page navigation without exposing it as
+    // a separate database column.
+    metadata: compact({
+      ...(details.metadata && typeof details.metadata === "object" ? details.metadata as Record<string, unknown> : {}),
+      fbclid: attribution.fbclid,
+    }),
   };
 
   trackGoogleEvent(eventType, details);

@@ -33,6 +33,7 @@ export function adEventsFor(eventType: string, details: Details): PixelEvents | 
   const metadata = details.metadata && typeof details.metadata === "object" ? (details.metadata as Details) : {};
   const productId = text(details.productId);
   const value = number(details.price);
+  const metadataValue = number(metadata.subtotal);
   const money = compact({ value, currency: value === undefined ? undefined : "USD" });
   const contents = productId ? [{ id: productId, quantity: 1, ...(value === undefined ? {} : { item_price: value }) }] : undefined;
 
@@ -51,9 +52,25 @@ export function adEventsFor(eventType: string, details: Details): PixelEvents | 
       };
     case "checkout_started":
       return {
-        meta: { name: "InitiateCheckout", data: compact({ ...money }) },
-        tiktok: { name: "InitiateCheckout", data: compact({ ...money }) },
+        meta: { name: "InitiateCheckout", data: compact({ ...money, content_type: "product", num_items: number(metadata.items), entry_point: text(metadata.entryPoint) }) },
+        tiktok: { name: "InitiateCheckout", data: compact({ ...money, content_type: "product", quantity: number(metadata.items), entry_point: text(metadata.entryPoint) }) },
       };
+    case "buy_now":
+      return {
+        // Meta's standard checkout event is the optimizable event for a direct
+        // purchase intent. Keep the entry point so reporting can distinguish it
+        // from a checkout reached through the cart.
+        meta: { name: "InitiateCheckout", data: compact({ ...money, content_type: "product", content_ids: productId ? [productId] : undefined, contents, num_items: 1, entry_point: "buy_now" }) },
+        tiktok: { name: "InitiateCheckout", data: compact({ ...money, content_type: "product", content_id: productId, quantity: 1, entry_point: "buy_now" }) },
+      };
+    case "cart_checkout_click": {
+      const checkoutValue = metadataValue ?? value;
+      const checkoutMoney = compact({ value: checkoutValue, currency: checkoutValue === undefined ? undefined : "USD" });
+      return {
+        meta: { name: "InitiateCheckout", data: compact({ ...checkoutMoney, content_type: "product", num_items: number(metadata.items), entry_point: "cart" }) },
+        tiktok: { name: "InitiateCheckout", data: compact({ ...checkoutMoney, content_type: "product", quantity: number(metadata.items), entry_point: "cart" }) },
+      };
+    }
     case "purchase": {
       // Test orders never reach an ad account.
       if (metadata.test) return null;
@@ -67,7 +84,7 @@ export function adEventsFor(eventType: string, details: Details): PixelEvents | 
       })).filter((item) => item.id);
       const contentIds = purchaseContents.map((item) => item.id);
       return {
-        meta: { name: "Purchase", data: compact({ content_type: "product", content_ids: contentIds.length ? contentIds : undefined, contents: purchaseContents.length ? purchaseContents : undefined, num_items: items, ...money }), eventId: orderNumber },
+        meta: { name: "Purchase", data: compact({ content_type: "product", content_ids: contentIds.length ? contentIds : undefined, contents: purchaseContents.length ? purchaseContents : undefined, num_items: items, shipping: number(metadata.shipping), order_id: orderNumber, ...money }), eventId: orderNumber },
         tiktok: { name: "CompletePayment", data: compact({ content_type: "product", content_ids: contentIds.length ? contentIds : undefined, contents: purchaseContents.length ? purchaseContents : undefined, quantity: items, ...money }), eventId: orderNumber },
       };
     }

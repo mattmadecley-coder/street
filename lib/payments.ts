@@ -6,6 +6,7 @@ import {
   markOrderPaid, recordOrderEvent, type OrderRow, type ShipTo,
 } from "@/lib/orders";
 import { sendOrderEmail, siteUrl } from "@/lib/order-emails";
+import { sendMetaPurchase } from "@/lib/meta-conversions";
 
 /** Everything that talks to Stripe about an order: take the payment, settle it, refund it. */
 
@@ -90,6 +91,9 @@ async function afterFirstPayment(order: OrderRow): Promise<void> {
   try {
     const settings = await getCommerceSettings();
     const [items, brandOrders] = await Promise.all([getOrderItems(order.id), getBrandOrders(order.id)]);
+    // Browser Purchase and server-side CAPI use the same order number as their
+    // event ID, so Meta can deduplicate them when a CAPI token is configured.
+    await sendMetaPurchase({ order, items, siteUrl: siteUrl() });
     await sendOrderEmail("confirmed", { order, items, brandOrders, siteUrl: siteUrl(), supportEmail: settings.supportEmail, returnDays: settings.returnDays });
   } catch (error) {
     console.error("Street confirmation email failed", error);

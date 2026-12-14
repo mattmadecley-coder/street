@@ -31,6 +31,12 @@ test("street events become the right ad events", () => {
   assert.equal(cart?.meta?.data?.currency, "USD");
   assert.equal(cart?.tiktok?.name, "AddToCart");
   assert.equal(adEventsFor("checkout_started", { price: 50 })?.tiktok?.name, "InitiateCheckout");
+  assert.equal(adEventsFor("buy_now", { productId: "p1", price: 50 })?.meta?.name, "InitiateCheckout");
+  assert.equal(adEventsFor("buy_now", { productId: "p1", price: 50 })?.meta?.data?.entry_point, "buy_now");
+  const cartCheckout = adEventsFor("cart_checkout_click", { metadata: { subtotal: 125, items: 3 } });
+  assert.equal(cartCheckout?.meta?.name, "InitiateCheckout");
+  assert.equal(cartCheckout?.meta?.data?.value, 125);
+  assert.equal(cartCheckout?.meta?.data?.entry_point, "cart");
   assert.equal(adEventsFor("product_impression", {}), null);
 });
 
@@ -40,6 +46,7 @@ test("a purchase is sent once per order and never for test orders", () => {
   assert.equal(real?.meta?.eventId, "S-1001");
   assert.equal(real?.tiktok?.name, "CompletePayment");
   assert.equal(real?.meta?.data?.num_items, 2);
+  assert.equal(real?.meta?.data?.order_id, "S-1001");
   assert.deepEqual(real?.meta?.data?.content_ids, ["p1"]);
   assert.equal(real?.meta?.data?.contents?.[0]?.quantity, 2);
   assert.equal(adEventsFor("purchase", { price: 10, metadata: { orderNumber: "S-1", test: true } }), null);
