@@ -88,6 +88,7 @@ export async function ProductCard({ product, searchQuery, priority = false, posi
       href={href}
       className="product-card"
       data-analytics-event="product_click"
+      data-analytics-hover="product_card"
       data-analytics-component={component}
       data-analytics-position={position}
       data-analytics-product={product.id}

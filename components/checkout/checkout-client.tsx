@@ -106,10 +106,12 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
   useEffect(() => {
     if (startedTracked.current || !quote) return;
     startedTracked.current = true;
+    let entryPoint = "unknown";
+    try { entryPoint = window.sessionStorage.getItem("street-checkout-entry") ?? "unknown"; } catch {}
     void trackStreetEvent("checkout_started", {
       price: quote.totalCents / 100,
       sourceComponent: "checkout",
-      metadata: { lines: quote.lines.length, brands: quote.groups.length },
+      metadata: { lines: quote.lines.length, brands: quote.groups.length, entryPoint },
     });
   }, [quote]);
 

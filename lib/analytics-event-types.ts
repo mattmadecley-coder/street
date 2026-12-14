@@ -13,4 +13,10 @@ export const LIGHT_EVENT_TYPES = [
   "share_product",
   "save_product",
   "cart_checkout_click",
+  "buy_now",
+  "checkout_started",
+  "purchase",
+  "product_engagement",
+  "element_hover",
+  "session_end",
 ];

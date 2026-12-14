@@ -275,6 +275,93 @@ export function AnalyticsTracker() {
     }
   }, [pathname, searchParams, consentTick]);
 
+  // Measure useful engagement without recording raw cursor paths or keystrokes.
+  // A product page emits one bounded summary when it is left/hidden: visible time,
+  // scroll depth, and why the summary was flushed. This is enough to answer
+  // "what held attention?" without creating a surveillance stream.
+  useEffect(() => {
+    if (trackingDisabled()) return;
+    const product = document.querySelector<HTMLElement>("[data-analytics-product-view]");
+    if (!product) return;
+    const details = {
+      productId: product.dataset.productId,
+      brandSlug: product.dataset.brandSlug,
+      price: product.dataset.price ? Number(product.dataset.price) : undefined,
+      sourceComponent: "product_page",
+    };
+    let visibleSince: number | null = null;
+    let visibleMs = 0;
+    let maxScrollDepth = 0;
+    let flushed = false;
+    const onVisibilityChange = () => { if (document.hidden) flush("hidden"); };
+    const now = () => performance.now();
+    const updateVisibility = (visible: boolean) => {
+      if (visible && visibleSince === null) visibleSince = now();
+      if (!visible && visibleSince !== null) {
+        visibleMs += Math.max(0, now() - visibleSince);
+        visibleSince = null;
+      }
+    };
+    const updateScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      maxScrollDepth = Math.max(maxScrollDepth, max > 0 ? Math.min(1, window.scrollY / max) : 1);
+    };
+    const flush = (reason: string) => {
+      if (flushed) return;
+      flushed = true;
+      updateVisibility(false);
+      if (visibleMs < 500) return;
+      void trackStreetEvent("product_engagement", {
+        ...details,
+        metadata: { visibleMs: Math.round(visibleMs), maxScrollDepth: Number(maxScrollDepth.toFixed(3)), reason },
+      });
+    };
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => updateVisibility(Boolean(entry?.isIntersecting)), { threshold: 0.25 });
+    observer?.observe(product);
+    updateScroll();
+    window.addEventListener("scroll", updateScroll, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", updateScroll);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      flush("route_change");
+    };
+  }, [pathname, searchParams, consentTick]);
+
+  useEffect(() => {
+    if (trackingDisabled()) return;
+    const hovered = new WeakSet<Element>();
+    const handlePointerOver = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-analytics-hover]") : null;
+      const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+      if (!target || hovered.has(target) || target.contains(related)) return;
+      hovered.add(target);
+      void trackStreetEvent("element_hover", {
+        sourceComponent: target.dataset.analyticsComponent,
+        productId: target.dataset.analyticsProduct,
+        brandSlug: target.dataset.analyticsBrand,
+        position: target.dataset.analyticsPosition ? Number(target.dataset.analyticsPosition) : undefined,
+        metadata: { element: target.dataset.analyticsHover?.slice(0, 80) },
+      });
+    };
+    document.addEventListener("pointerover", handlePointerOver, { passive: true });
+    return () => document.removeEventListener("pointerover", handlePointerOver);
+  }, [consentTick]);
+
+  useEffect(() => {
+    if (trackingDisabled()) return;
+    const startedAt = Date.now();
+    const sendSessionEnd = (reason: string) => {
+      const durationMs = Math.max(0, Date.now() - startedAt);
+      if (durationMs < 1000) return;
+      void trackStreetEvent("session_end", { sourceComponent: "session", metadata: { durationMs, reason } });
+    };
+    const onPageHide = () => sendSessionEnd("pagehide");
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [consentTick]);
+
   useEffect(() => {
     if (trackingDisabled()) return;
     const handleClick = (event: MouseEvent) => {

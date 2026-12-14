@@ -93,6 +93,7 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
     // Already in the cart: leave its quantity alone. Otherwise put exactly one in.
     if (!items.some((entry) => entry.key === key)) addItem(item);
     void trackStreetEvent("buy_now", { productId: product.id, brandSlug: product.brandSlug, price: item.price, sourceComponent: "product_page", metadata: { variantId: item.variantId ?? null } });
+    try { window.sessionStorage.setItem("street-checkout-entry", "buy_now"); } catch {}
     router.push("/checkout");
   }, [addItem, buildItem, busy, items, product, router]);
 

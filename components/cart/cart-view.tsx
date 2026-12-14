@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CatalogImage } from "@/components/catalog-image";
 import { MAX_CART_QUANTITY, useCart, type CartItem } from "@/components/cart-context";
+import { trackStreetEvent } from "@/components/analytics-tracker";
 import { formatCents } from "@/lib/money";
 import type { PublicQuote } from "@/lib/checkout-public";
 
@@ -87,6 +88,16 @@ export function CartView() {
     }
   }
 
+  function startCheckout() {
+    acceptIncreases();
+    try { window.sessionStorage.setItem("street-checkout-entry", "cart"); } catch {}
+    void trackStreetEvent("cart_checkout_click", {
+      sourceComponent: "cart",
+      price: subtotalCents / 100,
+      metadata: { subtotal: subtotalCents / 100, lines: items.length, entryPoint: "cart" },
+    });
+  }
+
   return (
     <div className="ct-layout">
       <section className="ct-main" aria-label="Items in your cart">
@@ -153,7 +164,7 @@ export function CartView() {
             <p className="ct-muted">Remove the items marked above to continue.</p>
           </>
         ) : (
-        <Link className="ct-primary" href="/checkout" onClick={acceptIncreases}>Checkout</Link>
+        <Link className="ct-primary" href="/checkout" onClick={startCheckout}>Checkout</Link>
         )}
         <Link className="ct-secondary" href="/catalog">Keep shopping</Link>
         <p className="ct-muted ct-assure">30-day returns on unused items. Secure payment.</p>
