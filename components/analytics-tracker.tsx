@@ -174,8 +174,8 @@ function trackGoogleEvent(eventType: string, details: Record<string, unknown>) {
   }
 }
 
-export async function trackStreetEvent(eventType: string, details: Record<string, unknown> = {}) {
-  if (typeof window === "undefined" || trackingDisabled()) return;
+export async function trackStreetEvent(eventType: string, details: Record<string, unknown> = {}): Promise<boolean> {
+  if (typeof window === "undefined" || trackingDisabled()) return false;
   const now = Date.now();
   let visitorId = localStorage.getItem(VISITOR_KEY);
   if (!visitorId) {
@@ -237,7 +237,10 @@ export async function trackStreetEvent(eventType: string, details: Record<string
 
   try {
     await fetch("/api/analytics", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true });
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function AnalyticsTracker() {
