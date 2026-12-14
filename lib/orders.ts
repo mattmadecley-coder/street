@@ -230,6 +230,13 @@ export async function getBrandOrders(orderId: string): Promise<BrandOrderRow[]> 
   return supabaseRest<BrandOrderRow[]>(`brand_orders?order_id=eq.${orderId}&select=*&order=brand_slug.asc`, { noStore: true });
 }
 
+export type OrderEventRow = { id: number; at: string; kind: string; detail: Record<string, unknown> };
+
+/** Shopper-safe timeline data. Actor/internal audit fields are intentionally not exposed here. */
+export async function getOrderEvents(orderId: string): Promise<OrderEventRow[]> {
+  return supabaseRest<OrderEventRow[]>(`order_events?order_id=eq.${orderId}&select=id,at,kind,detail&order=at.desc&limit=100`, { noStore: true });
+}
+
 /** Constant-time check of an order link's token. */
 export function tokenMatches(order: Pick<OrderRow, "access_token">, token: string | null | undefined): boolean {
   if (!order.access_token || !token || token.length !== order.access_token.length) return false;

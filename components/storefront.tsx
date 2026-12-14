@@ -58,6 +58,7 @@ export function Footer() {
         <div>
           <p className="footer-heading">Help</p>
           <Link href="/help">Help &amp; FAQ</Link>
+          <Link href="/track-order">Track an order</Link>
           <Link href="/returns">Shipping &amp; returns</Link>
           <Link href="/size-guide">Size guide</Link>
           <Link href="/contact">Contact</Link>

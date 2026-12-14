@@ -80,3 +80,32 @@
 .co-order-link:hover, .co-order-link:focus-visible { border-color: #101010; }
 .co-link-button { background: none; border: 0; padding: 0; min-height: 44px; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .co-link-button:disabled { opacity: 0.5; }
+
+.co-eyebrow { margin: 0 0 6px; color: rgba(16, 16, 16, 0.55); font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.co-track { max-width: 680px; margin: 0 auto; padding: 32px 0; display: grid; gap: 20px; }
+.co-track-intro h1 { margin: 0; font-size: 32px; }
+.co-track-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.co-track-form .co-small-button { min-height: 48px; white-space: nowrap; }
+.co-track-result { display: grid; gap: 16px; }
+.co-track-header { display: flex; justify-content: space-between; align-items: start; gap: 16px; border-bottom: 1px solid rgba(16, 16, 16, 0.14); padding-bottom: 16px; }
+.co-track-header h2 { margin: 0; font-size: 26px; }
+.co-track-card, .co-track-support { border: 1px solid rgba(16, 16, 16, 0.14); border-radius: 12px; padding: 16px; background: #faf9f6; }
+.co-track-card h3, .co-track-support h3 { margin: 0 0 12px; font-size: 17px; }
+.co-track-timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; }
+.co-track-timeline li { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding: 0 0 16px; }
+.co-track-timeline li:not(:last-child)::before { content: ""; position: absolute; left: 6px; top: 14px; bottom: 0; width: 2px; background: rgba(16, 16, 16, 0.12); }
+.co-track-dot { width: 14px; height: 14px; margin-top: 2px; border-radius: 50%; background: #101010; z-index: 1; }
+.co-track-timeline strong, .co-track-timeline time { display: block; }
+.co-track-timeline time { margin-top: 3px; color: rgba(16, 16, 16, 0.55); font-size: 13px; }
+.co-track-shipment + .co-track-shipment { margin-top: 18px; padding-top: 18px; border-top: 1px solid rgba(16, 16, 16, 0.12); }
+.co-track-shipment-heading { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.co-track-shipment .co-status { font-size: 12px; padding: 3px 8px; }
+.co-track-tracking { margin: 8px 0 0; font-size: 14px; }
+.co-track-support { background: #101010; color: #fff; }
+.co-track-support p { margin: 4px 0 0; color: rgba(255, 255, 255, 0.78); }
+.co-track-support a { color: #fff; font-weight: 700; }
+@media (max-width: 560px) {
+  .co-track { padding-top: 20px; }
+  .co-track-form { grid-template-columns: 1fr; }
+  .co-track-header { display: grid; }
+}

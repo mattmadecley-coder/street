@@ -49,7 +49,7 @@ export default async function HelpPage() {
           <p>For orders sent outside the United States, import duties and local taxes are not in your price. You pay them to the carrier or customs when the package arrives. Checkout reminds you before you pay.</p>
         </Question>
         <Question question="How do I track my order?">
-          <p>We email you a tracking number when it ships. You can also open your order from the link in your confirmation email, or <Link href="/account">sign in</Link> to see your orders.</p>
+          <p>We email you a confirmation with your order number, then send tracking updates as each package ships. You can <Link href="/track-order">track an order</Link> with only that order number, or <Link href="/account">sign in</Link> to see all your orders.</p>
         </Question>
       </section>
 
@@ -78,7 +78,7 @@ export default async function HelpPage() {
 
       <section>
         <h2>Still need help?</h2>
-        <p>Email <a href={`mailto:${email}`}>{email}</a> or use the <Link href="/contact">contact page</Link>. Please include your order number if you have one.</p>
+        <p>Email <a href={`mailto:${email}`}>{email}</a> or use the <Link href="/contact">contact page</Link>. Please include your order number if you have one. We respond within 1–2 hours.</p>
       </section>
     </InfoPage>
   );

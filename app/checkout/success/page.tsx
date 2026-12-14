@@ -62,7 +62,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
               <ClearCartOnSuccess />
               <PurchaseTracker orderNumber={current.order_number} totalCents={current.total_cents ?? 0} shippingCents={current.shipping_cents ?? 0} itemCount={items.reduce((sum, item) => sum + item.quantity, 0)} test={current.is_test} items={items.map((item) => ({ productId: item.product_id, title: item.title, brandSlug: item.brand_slug, quantity: item.quantity, unitPriceCents: Math.round(Number(item.unit_price) * 100) }))} />
               <h1>Thank you. Your order is in.</h1>
-              <p>Order <strong>{current.order_number}</strong>. We sent a confirmation to {current.email}.</p>
+              <p>Order <strong>{current.order_number}</strong>. We sent a confirmation to {current.email}. Save that order number so you can check its status any time.</p>
               {current.is_test ? <p className="co-test" role="note">Test order. No real payment was taken.</p> : null}
               <div className="co-done-card">
                 <h2>What happens next</h2>
@@ -75,7 +75,8 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
                 <p><strong>Total {formatCents(current.total_cents)}</strong></p>
               </div>
               {signedIn ? null : <AccountPrompt email={current.email} orderNumber={current.order_number} token={token ?? ""} />}
-              <p><Link href={`/orders/${current.order_number}?t=${encodeURIComponent(token ?? "")}`}>View this order</Link> · <Link href="/catalog">Keep shopping</Link></p>
+              <p><Link href={`/track-order?order=${encodeURIComponent(current.order_number)}`}>Track this order</Link> · <Link href={`/orders/${current.order_number}?t=${encodeURIComponent(token ?? "")}`}>View full order</Link> · <Link href="/catalog">Keep shopping</Link></p>
+              <p className="co-muted">Need help? <Link href="/contact">Contact support</Link>. We respond within 1–2 hours.</p>
             </>
           ) : result.state === "processing" ? (
             <>
