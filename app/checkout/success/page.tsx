@@ -6,7 +6,7 @@ import { ClearCartOnSuccess } from "@/components/clear-cart-on-success";
 import { PurchaseTracker } from "@/components/purchase-tracker";
 import { currentCustomer } from "@/lib/customer-session";
 import { formatCents } from "@/lib/money";
-import { getOrderByNumber, getOrderItems, tokenMatches, type OrderRow } from "@/lib/orders";
+import { getOrderByNumber, getOrderEvents, getOrderItems, tokenMatches, type OrderEventRow, type OrderItemRow, type OrderRow } from "@/lib/orders";
 import { settlePayment, type SettleResult } from "@/lib/payments";
 import "../checkout.css";
 
@@ -23,6 +23,13 @@ async function settle(order: OrderRow): Promise<SettleResult> {
   } catch {
     return { state: "unknown" };
   }
+}
+
+function confirmationEmailCopy(email: string, events: OrderEventRow[]): string {
+  const confirmation = events.find((event) => (event.kind === "email_sent" || event.kind === "email_not_sent") && event.detail?.kind === "confirmed")?.kind;
+  if (confirmation === "email_sent") return `We sent a confirmation to ${email}.`;
+  if (confirmation === "email_not_sent") return `We could not send the confirmation email to ${email} yet. Save your order number so you can check its status, or contact support if it does not arrive.`;
+  return `We will send a confirmation to ${email} shortly. Save your order number so you can check its status any time.`;
 }
 
 export default async function CheckoutSuccessPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -48,7 +55,11 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
 
   const result = await settle(order);
   const current = result.state === "paid" ? result.order : order;
-  const items = result.state === "paid" ? await getOrderItems(order.id).catch(() => []) : [];
+  let items: OrderItemRow[] = [];
+  let events: OrderEventRow[] = [];
+  if (result.state === "paid") {
+    [items, events] = await Promise.all([getOrderItems(order.id).catch(() => []), getOrderEvents(order.id).catch(() => [])]);
+  }
   const customer = result.state === "paid" ? await currentCustomer() : null;
   const signedIn = Boolean(customer && customer.email.toLowerCase() === order.email.toLowerCase());
 
@@ -62,7 +73,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
               <ClearCartOnSuccess />
               <PurchaseTracker orderNumber={current.order_number} totalCents={current.total_cents ?? 0} shippingCents={current.shipping_cents ?? 0} itemCount={items.reduce((sum, item) => sum + item.quantity, 0)} test={current.is_test} items={items.map((item) => ({ productId: item.product_id, title: item.title, brandSlug: item.brand_slug, quantity: item.quantity, unitPriceCents: Math.round(Number(item.unit_price) * 100) }))} />
               <h1>Thank you. Your order is in.</h1>
-              <p>Order <strong>{current.order_number}</strong>. We sent a confirmation to {current.email}. Save that order number so you can check its status any time.</p>
+              <p>Order <strong>{current.order_number}</strong>. {confirmationEmailCopy(current.email, events)}</p>
               {current.is_test ? <p className="co-test" role="note">Test order. No real payment was taken.</p> : null}
               <div className="co-done-card">
                 <h2>What happens next</h2>
