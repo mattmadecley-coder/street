@@ -7,7 +7,9 @@ type MetaPurchaseInput = { order: OrderRow; items: OrderItemRow[]; siteUrl: stri
 function config(): MetaConfig | null {
   const accessToken = process.env.META_CONVERSIONS_ACCESS_TOKEN?.trim();
   const datasetId = (process.env.META_CONVERSIONS_DATASET_ID || process.env.NEXT_PUBLIC_META_PIXEL_ID || "").trim();
-  const apiVersion = (process.env.META_CONVERSIONS_API_VERSION || "v21.0").trim();
+  // Keep this configurable because Meta retires Graph versions on a schedule.
+  // v25.0 is the current documented version at the time of this release.
+  const apiVersion = (process.env.META_CONVERSIONS_API_VERSION || "v25.0").trim();
   if (!accessToken || !/^\d{8,20}$/.test(datasetId) || !/^v\d+\.\d+$/.test(apiVersion)) return null;
   return { accessToken, datasetId, apiVersion };
 }
