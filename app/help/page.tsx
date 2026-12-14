@@ -78,7 +78,7 @@ export default async function HelpPage() {
 
       <section>
         <h2>Still need help?</h2>
-        <p>Email <a href={`mailto:${email}`}>{email}</a> or use the <Link href="/contact">contact page</Link>. Please include your order number if you have one. We respond within 1–2 hours.</p>
+        <p>Email <a href={`mailto:${email}`}>{email}</a> or use the <Link href="/contact">contact page</Link>. Please include your order number if you have one. We respond within 1 to 2 hours.</p>
       </section>
     </InfoPage>
   );

@@ -125,7 +125,7 @@ export default async function TrackOrderPage({ searchParams }: { searchParams: P
                 <dl className="co-totals"><div><dt>Total</dt><dd>{formatCents(found.total_cents)}</dd></div></dl>
               </section>
 
-              <section className="co-track-support"><h3>Need help?</h3><p>We are here to help and respond within 1–2 hours.</p><p>{support ? <><a href={`mailto:${support}`}>{support}</a> · </> : null}<Link href="/contact">Contact support</Link></p></section>
+              <section className="co-track-support"><h3>Need help?</h3><p>We are here to help and respond within 1 to 2 hours.</p><p>{support ? <><a href={`mailto:${support}`}>{support}</a> · </> : null}<Link href="/contact">Contact support</Link></p></section>
             </div>
           ) : null}
         </div>

@@ -66,7 +66,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
               {current.is_test ? <p className="co-test" role="note">Test order. No real payment was taken.</p> : null}
               <div className="co-done-card">
                 <h2>What happens next</h2>
-                <p className="co-muted">We place your order with the brand and email you tracking when it ships. Items from different brands ship separately.</p>
+                <p className="co-muted">Your order is confirmed. We will update you with tracking information as soon as it is available. Items from different brands may ship separately.</p>
                 {items.map((item) => (
                   <p key={item.id} className="co-muted">
                     {item.quantity} × {item.title}{item.variant_label ? ` (${item.variant_label})` : ""}{item.ship_note ? ` · ${item.ship_note}` : ""}
@@ -76,7 +76,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
               </div>
               {signedIn ? null : <AccountPrompt email={current.email} orderNumber={current.order_number} token={token ?? ""} />}
               <p><Link href={`/track-order?order=${encodeURIComponent(current.order_number)}`}>Track this order</Link> · <Link href={`/orders/${current.order_number}?t=${encodeURIComponent(token ?? "")}`}>View full order</Link> · <Link href="/catalog">Keep shopping</Link></p>
-              <p className="co-muted">Need help? <Link href="/contact">Contact support</Link>. We respond within 1–2 hours.</p>
+              <p className="co-muted">Need help? <Link href="/contact">Contact support</Link>. We respond within 1 to 2 hours.</p>
             </>
           ) : result.state === "processing" ? (
             <>
