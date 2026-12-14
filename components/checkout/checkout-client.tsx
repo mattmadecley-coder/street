@@ -21,7 +21,8 @@ const DEFAULT_DELIVERY = { min: 7, max: 14 };
 
 const APPEARANCE = {
   theme: "stripe" as const,
-  variables: { colorPrimary: "#101010", colorText: "#101010", colorDanger: "#b3261e", fontFamily: "Arial, Helvetica, sans-serif", borderRadius: "8px", spacingUnit: "4px", fontSizeBase: "16px" },
+  // Keep Stripe's iframe controls aligned with Street's square-corner system.
+  variables: { colorPrimary: "#101010", colorText: "#101010", colorDanger: "#b3261e", fontFamily: "Arial, Helvetica, sans-serif", borderRadius: "0px", spacingUnit: "4px", fontSizeBase: "16px" },
   rules: { ".Input": { padding: "12px" }, ".Label": { fontWeight: "600" } },
 };
 
