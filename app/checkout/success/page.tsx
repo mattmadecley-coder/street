@@ -69,13 +69,13 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
                 <p className="co-muted">Your order is confirmed. We will update you with tracking information as soon as it is available. Items from different brands may ship separately.</p>
                 {items.map((item) => (
                   <p key={item.id} className="co-muted">
-                    {item.quantity} × {item.title}{item.variant_label ? ` (${item.variant_label})` : ""}{item.ship_note ? ` · ${item.ship_note}` : ""}
+                    {item.quantity} x {item.title}{item.variant_label ? ` (${item.variant_label})` : ""}{item.ship_note ? ` - ${item.ship_note}` : ""}
                   </p>
                 ))}
                 <p><strong>Total {formatCents(current.total_cents)}</strong></p>
               </div>
               {signedIn ? null : <AccountPrompt email={current.email} orderNumber={current.order_number} token={token ?? ""} />}
-              <p><Link href={`/track-order?order=${encodeURIComponent(current.order_number)}`}>Track this order</Link> · <Link href={`/orders/${current.order_number}?t=${encodeURIComponent(token ?? "")}`}>View full order</Link> · <Link href="/catalog">Keep shopping</Link></p>
+              <p><Link href={`/track-order?order=${encodeURIComponent(current.order_number)}`}>Track this order</Link> - <Link href={`/orders/${current.order_number}?t=${encodeURIComponent(token ?? "")}`}>View full order</Link> - <Link href="/catalog">Keep shopping</Link></p>
               <p className="co-muted">Need help? <Link href="/contact">Contact support</Link>. We respond within 1 to 2 hours.</p>
             </>
           ) : result.state === "processing" ? (

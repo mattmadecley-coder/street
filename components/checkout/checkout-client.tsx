@@ -421,5 +421,5 @@ function deliveryEstimate(quote: PublicQuote): string {
   });
   const min = Math.min(...ranges.map((range) => range.min));
   const max = Math.max(...ranges.map((range) => range.max));
-  return transitText(min, max) ?? "7–14 business days";
+  return transitText(min, max) ?? "7-14 business days";
 }

@@ -89,9 +89,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                 <h2>From {brandNames.get(slug) ?? slug}{status ? ` · ${status.label}` : ""}</h2>
                 {items.filter((item) => item.brand_slug === slug).map((item) => (
                   <p className="co-muted" key={item.id}>
-                    {item.quantity} × {item.title}{item.variant_label ? ` (${item.variant_label})` : ""} · {formatCents((item.street_price_cents ?? 0) * item.quantity)}
-                    {item.ship_note ? ` · ${item.ship_note}` : ""}
-                    {item.customer_note ? ` · Your note: ${item.customer_note}` : ""}
+                    {item.quantity} x {item.title}{item.variant_label ? ` (${item.variant_label})` : ""} - {formatCents((item.street_price_cents ?? 0) * item.quantity)}
+                    {item.ship_note ? ` - ${item.ship_note}` : ""}
+                    {item.customer_note ? ` - Your note: ${item.customer_note}` : ""}
                   </p>
                 ))}
                 {brandOrder?.tracking_number ? (

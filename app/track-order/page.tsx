@@ -40,7 +40,7 @@ function eventText(event: OrderEventRow): string {
   const brand = typeof detail.brand === "string" ? detail.brand.replace(/[-_]/g, " ") : "";
   if (event.kind === "tracking_updated" && typeof detail.trackingNumber === "string") return `Tracking number added${brand ? ` for ${brand}` : ""}: ${detail.trackingNumber}`;
   if (event.kind === "delayed_note_sent" && typeof detail.message === "string") return detail.message;
-  return brand ? `${eventLabels[event.kind]} · ${brand}` : eventLabels[event.kind];
+  return brand ? `${eventLabels[event.kind]} - ${brand}` : eventLabels[event.kind];
 }
 
 function safeTrackingUrl(value: string | null): string | null {
@@ -117,15 +117,15 @@ export default async function TrackOrderPage({ searchParams }: { searchParams: P
                   const trackingUrl = safeTrackingUrl(brandOrder.tracking_url);
                   return <div className="co-track-shipment" key={brandOrder.id}>
                     <div className="co-track-shipment-heading"><strong>{brandNames.get(brandOrder.brand_slug) ?? brandOrder.brand_slug}</strong><span className="co-status" data-tone={status.tone}>{status.label}</span></div>
-                    {brandItems.map((item) => <p className="co-muted" key={item.id}>{item.quantity} × {item.title}{item.variant_label ? ` · ${item.variant_label}` : ""}</p>)}
-                    {brandOrder.tracking_number ? <p className="co-track-tracking">Tracking: {trackingUrl ? <a href={trackingUrl} target="_blank" rel="noopener noreferrer">{brandOrder.tracking_number}</a> : brandOrder.tracking_number}{brandOrder.tracking_carrier ? ` · ${brandOrder.tracking_carrier}` : ""}</p> : <p className="co-muted">Tracking will appear here as soon as the package ships.</p>}
+                    {brandItems.map((item) => <p className="co-muted" key={item.id}>{item.quantity} x {item.title}{item.variant_label ? ` - ${item.variant_label}` : ""}</p>)}
+                    {brandOrder.tracking_number ? <p className="co-track-tracking">Tracking: {trackingUrl ? <a href={trackingUrl} target="_blank" rel="noopener noreferrer">{brandOrder.tracking_number}</a> : brandOrder.tracking_number}{brandOrder.tracking_carrier ? ` - ${brandOrder.tracking_carrier}` : ""}</p> : <p className="co-muted">Tracking will appear here as soon as the package ships.</p>}
                   </div>;
                 })}
-                {!brandOrders.length ? items.map((item) => <p className="co-muted" key={item.id}>{item.quantity} × {item.title}</p>) : null}
+                {!brandOrders.length ? items.map((item) => <p className="co-muted" key={item.id}>{item.quantity} x {item.title}</p>) : null}
                 <dl className="co-totals"><div><dt>Total</dt><dd>{formatCents(found.total_cents)}</dd></div></dl>
               </section>
 
-              <section className="co-track-support"><h3>Need help?</h3><p>We are here to help and respond within 1 to 2 hours.</p><p>{support ? <><a href={`mailto:${support}`}>{support}</a> · </> : null}<Link href="/contact">Contact support</Link></p></section>
+              <section className="co-track-support"><h3>Need help?</h3><p>We are here to help and respond within 1 to 2 hours.</p><p>{support ? <><a href={`mailto:${support}`}>{support}</a> - </> : null}<Link href="/contact">Contact support</Link></p></section>
             </div>
           ) : null}
         </div>
