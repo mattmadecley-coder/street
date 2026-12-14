@@ -28,12 +28,16 @@ const APPEARANCE = {
 function readAttribution() {
   try {
     const params = new URLSearchParams(window.location.search);
+    const session = JSON.parse(window.localStorage.getItem("street-session-v1") ?? "null") as { id?: unknown } | null;
+    const stored = JSON.parse(window.localStorage.getItem("street-attribution-v1") ?? "null") as { utmSource?: unknown; utmMedium?: unknown; utmCampaign?: unknown } | null;
     return {
-      anonymousUserId: window.localStorage.getItem("street-anonymous-id") ?? undefined,
-      sessionId: window.sessionStorage.getItem("street-session-id") ?? undefined,
-      utmSource: params.get("utm_source") ?? undefined,
-      utmMedium: params.get("utm_medium") ?? undefined,
-      utmCampaign: params.get("utm_campaign") ?? undefined,
+      anonymousUserId: window.localStorage.getItem("street-visitor-v1") ?? undefined,
+      sessionId: typeof session?.id === "string" ? session.id : undefined,
+      // A campaign may have landed on an earlier page, so prefer the first-party
+      // attribution record and only use checkout's query string as a fallback.
+      utmSource: typeof stored?.utmSource === "string" ? stored.utmSource : params.get("utm_source") ?? undefined,
+      utmMedium: typeof stored?.utmMedium === "string" ? stored.utmMedium : params.get("utm_medium") ?? undefined,
+      utmCampaign: typeof stored?.utmCampaign === "string" ? stored.utmCampaign : params.get("utm_campaign") ?? undefined,
     };
   } catch {
     return {};
