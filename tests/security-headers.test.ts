@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import nextConfig from "../next.config.ts";
-import { CHECKOUT_ENFORCED_HEADERS, SECURITY_HEADERS, CONTENT_SECURITY_POLICY_REPORT_ONLY, PERMISSIONS_POLICY } from "../lib/security-headers.ts";
+import { CHECKOUT_ENFORCED_HEADERS, CHECKOUT_SUCCESS_ENFORCED_HEADERS, CHECKOUT_SUCCESS_SECURITY_POLICY, SECURITY_HEADERS, CONTENT_SECURITY_POLICY_REPORT_ONLY, PERMISSIONS_POLICY } from "../lib/security-headers.ts";
 import { isStagingSite } from "../lib/site-env.ts";
 
 const header = (name) => SECURITY_HEADERS.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value;
@@ -43,6 +43,13 @@ test("the enforced checkout policy allows Stripe, Google Pay and Google Analytic
   assert.match(directives["frame-src"], /https:\/\/pay\.google\.com/);
   assert.match(directives["connect-src"], /https:\/\/www\.google-analytics\.com/);
   assert.doesNotMatch(CONTENT_SECURITY_POLICY_REPORT_ONLY, /\*(?!\.)/, "no bare wildcard source");
+});
+
+test("only the post-payment success policy allows ad-pixel origins", () => {
+  assert.doesNotMatch(CONTENT_SECURITY_POLICY_REPORT_ONLY, /connect\.facebook\.net|analytics\.tiktok\.com/);
+  assert.match(CHECKOUT_SUCCESS_SECURITY_POLICY, /connect\.facebook\.net/);
+  assert.match(CHECKOUT_SUCCESS_SECURITY_POLICY, /analytics\.tiktok\.com/);
+  assert.deepEqual(CHECKOUT_SUCCESS_ENFORCED_HEADERS, [{ key: "Content-Security-Policy", value: CHECKOUT_SUCCESS_SECURITY_POLICY }]);
 });
 
 test("the CSP locks down plugins, base tag, form targets and framing", () => {
@@ -93,11 +100,13 @@ test("only the staging site is told to stay out of search", () => {
 test("next.config hides X-Powered-By and applies the headers to every path", async () => {
   assert.equal(nextConfig.poweredByHeader, false);
   const rules = await nextConfig.headers();
-  assert.equal(rules.length, 2);
+  assert.equal(rules.length, 3);
   assert.equal(rules[0].source, "/:path*");
   assert.deepEqual(rules[0].headers, SECURITY_HEADERS);
   assert.equal(rules[1].source, "/checkout/:path*");
   assert.deepEqual(rules[1].headers, CHECKOUT_ENFORCED_HEADERS);
+  assert.equal(rules[2].source, "/checkout/success");
+  assert.deepEqual(rules[2].headers, CHECKOUT_SUCCESS_ENFORCED_HEADERS);
 });
 
 test("the existing redirects are untouched", async () => {

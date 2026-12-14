@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { CHECKOUT_ENFORCED_HEADERS, SECURITY_HEADERS } from "./lib/security-headers";
+import { CHECKOUT_ENFORCED_HEADERS, CHECKOUT_SUCCESS_ENFORCED_HEADERS, SECURITY_HEADERS } from "./lib/security-headers";
 
 const nextConfig: NextConfig = {
   // Do not advertise the framework (audit A2).
@@ -35,6 +35,9 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: SECURITY_HEADERS },
       // Matches /checkout and everything under it.
       { source: "/checkout/:path*", headers: CHECKOUT_ENFORCED_HEADERS },
+      // The success page has no card fields; it may load pixels to record a completed purchase.
+      // This comes after the broad checkout rule so its CSP wins for this exact path.
+      { source: "/checkout/success", headers: CHECKOUT_SUCCESS_ENFORCED_HEADERS },
     ];
   },
   async rewrites() {

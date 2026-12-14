@@ -29,22 +29,30 @@
 
 import { isStagingSite } from "./site-env";
 
-export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
-  "default-src 'self'",
-  // 'unsafe-inline' is required by Next.js inline hydration scripts (see above).
-  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://js.stripe.com https://*.js.stripe.com https://maps.googleapis.com https://www.googletagmanager.com",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' https://cloudflareinsights.com https://api.stripe.com https://m.stripe.network https://q.stripe.com https://r.stripe.com https://merchant-ui-api.stripe.com https://maps.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net",
-  // The admin previews email HTML in same-origin srcdoc iframes.
-  "frame-src 'self' about: https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://m.stripe.network https://pay.google.com",
-  "media-src 'self' https:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join("; ");
+function csp(adPixels = false) {
+  const scripts = "'self' 'unsafe-inline' https://static.cloudflareinsights.com https://js.stripe.com https://*.js.stripe.com https://maps.googleapis.com https://www.googletagmanager.com";
+  const connections = "'self' https://cloudflareinsights.com https://api.stripe.com https://m.stripe.network https://q.stripe.com https://r.stripe.com https://merchant-ui-api.stripe.com https://maps.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net";
+  return [
+    "default-src 'self'",
+    // 'unsafe-inline' is required by Next.js inline hydration scripts (see above).
+    `script-src ${scripts}${adPixels ? " https://connect.facebook.net https://analytics.tiktok.com" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src ${connections}${adPixels ? " https://www.facebook.com https://graph.facebook.com https://analytics.tiktok.com https://business-api.tiktok.com" : ""}`,
+    // The admin previews email HTML in same-origin srcdoc iframes.
+    "frame-src 'self' about: https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://m.stripe.network https://pay.google.com",
+    "media-src 'self' https:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+export const CONTENT_SECURITY_POLICY_REPORT_ONLY = csp();
+/** The confirmation page has no card fields, so ad pixels may report the completed purchase there. */
+export const CHECKOUT_SUCCESS_SECURITY_POLICY = csp(true);
 
 /**
  * Permissions-Policy turns off powerful features the site never uses. It does
@@ -71,6 +79,10 @@ export const STAGING_ROBOTS_VALUE = "noindex, nofollow, noarchive, nosnippet";
 /** Same policy, enforced. Sent only on the checkout pages. */
 export const CHECKOUT_ENFORCED_HEADERS: HeaderEntry[] = [
   { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY_REPORT_ONLY },
+];
+
+export const CHECKOUT_SUCCESS_ENFORCED_HEADERS: HeaderEntry[] = [
+  { key: "Content-Security-Policy", value: CHECKOUT_SUCCESS_SECURITY_POLICY },
 ];
 
 export const SECURITY_HEADERS: HeaderEntry[] = [
