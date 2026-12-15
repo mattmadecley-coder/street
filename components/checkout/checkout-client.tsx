@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { loadStripe } from "@stripe/stripe-js";
+// Use the pure loader here. The default @stripe/stripe-js entry point starts
+// loading Stripe.js as soon as the module is imported. On a client-rendered
+// Next page that can race the React Elements provider and leave its promise
+// pending forever, which results in empty Address/Payment containers.
+import { loadStripe } from "@stripe/stripe-js/pure";
 import { AddressElement, Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { CatalogImage } from "@/components/catalog-image";
 import { useCart } from "@/components/cart-context";
@@ -48,6 +52,7 @@ function readAttribution() {
 export function CheckoutClient({ publishableKey, initialEmail }: { publishableKey: string | null; initialEmail: string }) {
   const { items, ready } = useCart();
   const stripePromise = useMemo(() => (publishableKey ? loadStripe(publishableKey) : null), [publishableKey]);
+  const [stripeState, setStripeState] = useState<"loading" | "ready" | "error">(publishableKey ? "loading" : "error");
   const [address, setAddress] = useState<Address>(EMPTY_ADDRESS);
   const [meta, setMeta] = useState<QuoteMeta | null>(null);
   const [quote, setQuote] = useState<PublicQuote | null>(null);
@@ -64,6 +69,21 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
     ? { ...address, phone: "" }
     : { country: address.country, state: address.state, postalCode: address.postalCode };
   const quoteKey = JSON.stringify([cartLines, destination, refresh]);
+
+  useEffect(() => {
+    if (!stripePromise) {
+      setStripeState("error");
+      return;
+    }
+    let active = true;
+    setStripeState("loading");
+    stripePromise.then((stripe) => {
+      if (active) setStripeState(stripe ? "ready" : "error");
+    }).catch(() => {
+      if (active) setStripeState("error");
+    });
+    return () => { active = false; };
+  }, [stripePromise]);
 
   // The server said the price changed while paying: get a fresh quote.
   useEffect(() => {
@@ -130,14 +150,17 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
       </div>
     );
   }
-  if (!publishableKey || !stripePromise) {
+  if (!publishableKey || !stripePromise || stripeState === "error") {
     return (
       <div className="co-empty">
-        <h1>Checkout is not open yet</h1>
-        <p>We are getting payments ready. Please check back soon.</p>
+        <h1>Checkout is temporarily unavailable</h1>
+        <p>We couldn’t load the secure payment form. Please refresh and try again.</p>
         <Link className="co-button" href="/cart">Back to cart</Link>
       </div>
     );
+  }
+  if (stripeState === "loading") {
+    return <div className="co-loading" aria-busy="true">Loading secure checkout…</div>;
   }
   if (!quote || firstAmount == null) {
     return <div className="co-loading" aria-busy="true">{quoteError || "Getting your total…"}</div>;
