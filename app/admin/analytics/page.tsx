@@ -617,7 +617,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
           <div><h2>Cart and checkout</h2><p className={styles.rowMeta}>From adding to the cart to paying. Started checkout means someone opened Street&apos;s checkout page.</p></div>
         </div>
         {checkoutPhaseSplit ? <>
-          <p className={styles.rowMeta}>This range crossed the production rollout at {rolloutTimeLabel}. These windows keep pre-launch brand hand-offs out of the native checkout rates.</p>
+          <p className={styles.rowMeta}>This range crossed the checkout fix at {rolloutTimeLabel}. The before window may include sessions where checkout fields were blank; use the after window as the reliable checkout-rate baseline.</p>
           <div className="u-scroll-x u-mt-12">
             <table className={styles.table}>
               <thead><tr><th>Phase</th><th>Window</th><th>Sessions</th><th>Added to cart</th><th>Add-to-cart rate</th><th>Street checkouts</th><th>Cart → checkout</th><th>Paid orders</th><th>Checkout → paid</th><th>Brand hand-offs</th></tr></thead>
