@@ -8,7 +8,9 @@ import { getAnalyticsRowsForTab, getAnalyticsRowsLight, type SiteEventRow, type 
 import { analyzeAudience, buildAnalyticsTrend, buildReturningTrend, summarizePurchaseIntent } from "@/lib/analytics-audience";
 import { loadAudienceRollup, loadRangeRollup } from "@/lib/analytics-range";
 import { loadLiveSalesForRange } from "@/lib/sales";
-import { loadCheckoutStarts } from "@/lib/analytics-store-funnel";
+import { loadCheckoutStarts, type CheckoutStarts } from "@/lib/analytics-store-funnel";
+import { supabaseRest } from "@/lib/supabase-rest";
+import { CHECKOUT_ROLLOUT_AT_MS, checkoutPhaseWindows, type CheckoutPhaseKey } from "@/lib/analytics-cutover";
 import { cacheFriendlySinceMs, timeZoneLabel, ymdToInputValue, easternYmdOf } from "@/lib/date-range";
 import { getAdminRange } from "@/lib/admin-range";
 import { buildWindowStats, EMPTY_STATS, inWindow, type WindowStats } from "@/lib/analytics-metrics";
@@ -39,6 +41,59 @@ const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD
 
 function percent(value: number, total: number) {
   return total ? `${((value / total) * 100).toFixed(1)}%` : "0.0%";
+}
+
+function rate(value: number, total: number) {
+  return total > 0 ? percent(value, total) : "—";
+}
+
+type CheckoutPhaseSummary = {
+  key: CheckoutPhaseKey;
+  startMs: number;
+  endMs: number;
+  stats: WindowStats;
+  addToCartSessions: number;
+  checkoutStarts: CheckoutStarts | null;
+  paidOrders: number | null;
+};
+
+async function loadPaidOrdersForWindow(startMs: number, endMs: number): Promise<number | null> {
+  try {
+    const rows = await supabaseRest<Array<{ id: string }>>(
+      `orders?select=id&status=eq.paid&is_test=eq.false&placed_at=gte.${encodeURIComponent(new Date(startMs).toISOString())}&placed_at=lt.${encodeURIComponent(new Date(endMs).toISOString())}&limit=10000`,
+      { noStore: true },
+    );
+    return rows.length;
+  } catch (error) {
+    console.warn("Street phase order count unavailable", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/**
+ * The release day contains two different storefront funnels. Read just the
+ * two bounded windows so the dashboard can show rates without mixing the old
+ * brand hand-off flow into the native checkout flow.
+ */
+async function loadCheckoutPhaseSplit(range: { startMs: number; endMs: number }): Promise<CheckoutPhaseSummary[] | null> {
+  const phases = checkoutPhaseWindows(range.startMs, range.endMs);
+  if (phases.length !== 2) return null;
+  return Promise.all(phases.map(async (phase) => {
+    const [rows, checkoutStarts, paidOrders] = await Promise.all([
+      getAnalyticsRowsLight(new Date(phase.startMs).toISOString(), new Date(phase.endMs).toISOString()),
+      loadCheckoutStarts(phase.startMs, phase.endMs),
+      loadPaidOrdersForWindow(phase.startMs, phase.endMs),
+    ]);
+    const audience = analyzeAudience(rows.events, rows.clicks);
+    const addToCartSessions = new Set(rows.events
+      .filter((event) => event.event_type === "add_to_cart" && Boolean(event.anonymous_user_id && audience.likelyHumanIds.has(event.anonymous_user_id)) && event.session_id)
+      .map((event) => event.session_id as string)).size;
+    return { ...phase, stats: buildWindowStats(rows.events, rows.clicks), addToCartSessions, checkoutStarts, paidOrders };
+  }));
+}
+
+function phaseLabel(key: CheckoutPhaseKey) {
+  return key === "before" ? "Before Street checkout" : "After Street checkout";
 }
 
 function statsFromDailySnapshot(snapshot: DailySnapshot): WindowStats {
@@ -182,6 +237,10 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   // Real sales exist only once orders are recorded; until then this is null and the pre-sale tiles stay as they are.
   const liveSales = await loadLiveSalesForRange(rangeInfo);
   const checkoutStarts = needsOverview || needsCommerce ? await loadCheckoutStarts(rangeInfo.startMs, rangeInfo.endMs) : null;
+  const checkoutPhaseSplit = needsOverview || needsCommerce ? await loadCheckoutPhaseSplit(rangeInfo) : null;
+  const rolloutTimeLabel = new Intl.DateTimeFormat("en-US", { timeZone: rangeInfo.timeZone, dateStyle: "medium", timeStyle: "short" }).format(new Date(CHECKOUT_ROLLOUT_AT_MS));
+  const phaseTimeFormat = new Intl.DateTimeFormat("en-US", { timeZone: rangeInfo.timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const phaseWindowLabel = (phase: CheckoutPhaseSummary) => `${phaseTimeFormat.format(new Date(phase.startMs))} – ${phaseTimeFormat.format(new Date(phase.endMs))}`;
   const rollupOnly = needsOverview && !audienceLoad && !rangeInfo.hourly && rangeInfo.startDateInput === rangeInfo.endDateInput && rangeInfo.endMs <= now;
   const rollupPromise = rollupOnly
     ? Promise.all([
@@ -343,6 +402,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
       {dataFailed ? <Banner tone="warn">Unable to load analytics data right now. The numbers below are missing, not zero. Reload in a minute; if this keeps happening, check the database connection.</Banner> : null}{truncated ? <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events are left out and totals for long ranges may be low. {trendFromRollups ? `The day-by-day chart uses the daily summaries for ${trendFromRollups} older day${trendFromRollups === 1 ? "" : "s"}, so it is complete. ` : ""}{rangeInfo.compare && !compareTrusted ? "Change versus the previous period is hidden because that period is not fully loaded. " : ""}Pick a shorter range for exact numbers.</Banner> : null}
 
       <div className="u-mt-14"><AnalyticsControls range={rangeInfo.key} start={rangeInfo.startDateInput} end={rangeInfo.endDateInput} /></div>
+      {checkoutPhaseSplit ? <Banner tone="info">This range crosses the checkout rollout at {rolloutTimeLabel}. The old brand hand-off funnel and the new Street checkout funnel are separated below on the Cart &amp; checkout tab.</Banner> : null}
 
       <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Summary</p><h2>Performance at a glance</h2></div><span className={styles.sectionHint}>Qualified traffic only</span></div>
       <div className="adm-tiles u-my-18">
@@ -556,6 +616,30 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
         <div className={styles.sectionHead}>
           <div><h2>Cart and checkout</h2><p className={styles.rowMeta}>From adding to the cart to paying. Started checkout means someone opened Street&apos;s checkout page.</p></div>
         </div>
+        {checkoutPhaseSplit ? <>
+          <p className={styles.rowMeta}>This range crossed the production rollout at {rolloutTimeLabel}. These windows keep pre-launch brand hand-offs out of the native checkout rates.</p>
+          <div className="u-scroll-x u-mt-12">
+            <table className={styles.table}>
+              <thead><tr><th>Phase</th><th>Window</th><th>Sessions</th><th>Added to cart</th><th>Add-to-cart rate</th><th>Street checkouts</th><th>Cart → checkout</th><th>Paid orders</th><th>Checkout → paid</th><th>Brand hand-offs</th></tr></thead>
+              <tbody>{checkoutPhaseSplit.map((phase) => {
+                const checkoutSessions = phase.checkoutStarts?.sessions ?? 0;
+                const paidRate = phase.paidOrders === null ? "—" : rate(phase.paidOrders, checkoutSessions);
+                return <tr key={phase.key}>
+                  <th scope="row">{phaseLabel(phase.key)}</th>
+                  <td>{phaseWindowLabel(phase)}</td>
+                  <td>{phase.stats.sessions.toLocaleString()}</td>
+                  <td>{phase.addToCartSessions.toLocaleString()} sessions · {phase.stats.bagAdds.toLocaleString()} events</td>
+                  <td>{rate(phase.addToCartSessions, phase.stats.sessions)}</td>
+                  <td>{phase.checkoutStarts ? checkoutSessions.toLocaleString() : "—"}</td>
+                  <td>{phase.checkoutStarts ? rate(checkoutSessions, phase.addToCartSessions) : "—"}</td>
+                  <td>{phase.paidOrders === null ? "—" : phase.paidOrders.toLocaleString()}</td>
+                  <td>{paidRate}</td>
+                  <td>{phase.stats.handoffs.total.toLocaleString()}</td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+        </> : null}
         <div className={styles.analyticsDetailGrid}>
           <Metric label="Added to cart" value={commerce ? commerce.bagAdds : addToCartEvents.length} note={`${addToCartSessions.toLocaleString()} sessions`} />
           <Metric label="Blocked (needs a size)" value={commerce ? commerce.blocked : addToCartBlockedEvents.length} />
