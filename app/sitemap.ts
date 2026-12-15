@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
-import { getAllProductSitemapEntries, getBrandDirectory, getNotForSaleBrandSlugs } from "@/lib/catalog-store";
-import { PRODUCTS_PER_SITEMAP, resolveSitemapId, sitemapPageCount } from "@/lib/sitemap-index";
+import { getAllProductSitemapEntries, getBrandDirectory } from "@/lib/catalog-store";
+import { listCollections } from "@/lib/collections-store";
+import { getSeoLandingPages } from "@/lib/seo-landing-pages";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
@@ -8,23 +9,17 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 // sitemap doesn't drift far from what's actually indexable.
 export const revalidate = 3600;
 
-// Google's per-sitemap limit is 50k URLs. This used to be a single file
-// hard-capped at 5,000 product URLs "for now instead of needing
-// generateSitemaps()" -- but the catalog is already ~10k products (see
-// lib/catalog-store.ts), so that cap was silently leaving roughly half the
-// catalog out of the sitemap entirely. A product Google never learns a URL
-// for from the sitemap, and that isn't linked from a crawled page either,
-// effectively can't be indexed. Paginating via generateSitemaps() below
-// removes the cap instead of just raising it, so this doesn't quietly
-// regress again as the catalog keeps growing.
+// Google's per-sitemap limit is 50k URLs. Paginate product URLs so the sitemap
+// keeps covering the complete catalog as it grows.
+const PRODUCTS_PER_SITEMAP = 10000;
+
 export async function generateSitemaps() {
   const products = await getAllProductSitemapEntries();
-  const pageCount = sitemapPageCount(products.length);
+  const pageCount = Math.max(1, Math.ceil(products.length / PRODUCTS_PER_SITEMAP));
   return Array.from({ length: pageCount }, (_, id) => ({ id }));
 }
 
-export default async function sitemap(props: { id?: Promise<string> | string | number } = {}): Promise<MetadataRoute.Sitemap> {
-  const id = await resolveSitemapId(props?.id);
+export default async function sitemap({ id = 0 }: { id?: number } = {}): Promise<MetadataRoute.Sitemap> {
   const products = await getAllProductSitemapEntries();
   const start = id * PRODUCTS_PER_SITEMAP;
   const productRoutes: MetadataRoute.Sitemap = products.slice(start, start + PRODUCTS_PER_SITEMAP).map((product) => ({
@@ -34,13 +29,10 @@ export default async function sitemap(props: { id?: Promise<string> | string | n
     priority: 0.7,
   }));
 
-  // Static and brand routes only need to appear once — keep them on the
-  // first sitemap file rather than repeating (or dropping) them per page.
+  // Static, collection and brand routes only need to appear once.
   if (id !== 0) return productRoutes;
 
-  const { shopCategories } = await import("@/lib/shop-categories");
   const staticRoutes: MetadataRoute.Sitemap = [
-    ...shopCategories.map(({ slug }) => ({ url: `${siteUrl}/shop/${slug}`, changeFrequency: "daily" as const, priority: 0.8 })),
     { url: `${siteUrl}/`, changeFrequency: "daily", priority: 1 },
     { url: `${siteUrl}/catalog`, changeFrequency: "hourly", priority: 0.9 },
     { url: `${siteUrl}/brands`, changeFrequency: "daily", priority: 0.6 },
@@ -52,14 +44,31 @@ export default async function sitemap(props: { id?: Promise<string> | string | n
   // — a brand still importing (or one Street can't scrape yet) has nothing
   // to index, so it's left out rather than pointing crawlers at an empty
   // page.
-  const [brands, notForSale] = await Promise.all([getBrandDirectory(), getNotForSaleBrandSlugs()]);
+  const brands = await getBrandDirectory();
   const brandRoutes: MetadataRoute.Sitemap = brands
-    .filter((brand) => brand.productCount > 0 && !notForSale.has(brand.slug))
+    .filter((brand) => brand.productCount > 0)
     .map((brand) => ({
       url: `${siteUrl}/brands/${brand.slug}`,
       changeFrequency: "daily",
       priority: 0.5,
     }));
 
-  return [...staticRoutes, ...brandRoutes, ...productRoutes];
+  const [seoPages, collections] = await Promise.all([getSeoLandingPages(), listCollections()]);
+
+  const seoRoutes: MetadataRoute.Sitemap = seoPages.map((page) => ({
+    url: `${siteUrl}/collections/${page.slug}`,
+    changeFrequency: "daily",
+    priority: 0.6,
+  }));
+
+  const editorialRoutes: MetadataRoute.Sitemap = collections
+    .filter((collection) => collection.isActive && collection.productCount > 0)
+    .map((collection) => ({
+      url: `${siteUrl}/collections/${collection.slug}`,
+      changeFrequency: "weekly",
+      priority: 0.5,
+    }));
+
+  return [...staticRoutes, ...brandRoutes, ...editorialRoutes, ...seoRoutes, ...productRoutes];
 }
+
