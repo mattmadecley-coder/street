@@ -46,7 +46,6 @@ export default async function HomePage() {
           <div className={styles.heroShade} aria-hidden="true" />
           <div className={styles.heroCopy}>
             <h1>Independent streetwear, all in one place.</h1>
-            <Link href="/catalog" className={styles.heroButton}>Shop all</Link>
           </div>
           {featuredBrand ? <Link href={`/brands/${featuredBrand.slug}`} className={styles.brandSpotlight} aria-label={`View ${featuredBrand.name}`}><span className={styles.brandSpotlightLabel}>{settings.featured_brand_cta_label || "Shop this brand"}</span>{featuredBrand.logoUrl ? <CatalogImage src={featuredBrand.logoUrl} widthHint={360} fallback={<strong>{featuredBrand.name}</strong>} alt={featuredBrand.name} width={300} height={76} sizes="(max-width: 840px) 150px, 118px" className={styles.brandSpotlightLogo} style={featuredBrand.logoInvert ? { filter: "invert(1)" } : undefined} /> : <strong>{featuredBrand.name}</strong>}</Link> : null}
         </section>

@@ -63,6 +63,5 @@
 .heroShade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(to top, rgba(0,0,0,.6), rgba(0,0,0,0) 60%); pointer-events: none; }
 .heroCopy { position: absolute; left: 28px; bottom: 28px; z-index: 2; display: grid; gap: 16px; max-width: min(640px, 58%); color: #fff; }
 .heroCopy h1 { margin: 0; font-size: clamp(34px, 5vw, 72px); line-height: .95; letter-spacing: -.05em; }
-.heroButton { display: inline-flex; align-items: center; width: fit-content; min-height: 48px; padding: 0 28px; background: #fff; color: #101010; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .trustRow { display: flex; flex-wrap: wrap; gap: 8px 28px; justify-content: center; margin: 0; padding: 16px 0; border-bottom: 1px solid rgba(16,16,16,.18); list-style: none; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 @media (max-width: 840px) { .heroCopy { left: 14px; right: 14px; bottom: 84px; max-width: none; } .heroCopy h1 { font-size: 36px; } .trustRow { justify-content: center; gap: 6px 18px; padding: 14px 0; text-align: center; } }
