@@ -3,7 +3,7 @@ import { getAllProductSitemapEntries, getBrandDirectory } from "@/lib/catalog-st
 import { listCollections } from "@/lib/collections-store";
 import { getSeoLandingPages } from "@/lib/seo-landing-pages";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com";
 
 // Keep this in step with the ISR window on catalog/product pages so the
 // sitemap doesn't drift far from what's actually indexable.
