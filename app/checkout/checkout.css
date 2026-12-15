@@ -14,6 +14,9 @@
 .co-field input, .co-field textarea { width: 100%; min-height: 48px; padding: 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; font: inherit; font-size: 16px; font-weight: 400; background: #fff; color: #101010; box-sizing: border-box; }
 .co-field textarea { min-height: 72px; resize: vertical; }
 .co-field input:focus, .co-field textarea:focus { outline: 2px solid #101010; outline-offset: 1px; }
+.co-field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.co-card-element { min-height: 48px; padding: 14px 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; background: #fff; box-sizing: border-box; }
+.co-card-element.StripeElement--focus { outline: 2px solid #101010; outline-offset: 1px; }
 .co-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .co-delivery-estimate { display: grid; gap: 4px; margin-top: 14px; border: 1px solid rgba(16, 16, 16, 0.14); border-radius: 10px; padding: 12px 14px; font-size: 15px; }
