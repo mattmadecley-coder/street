@@ -93,7 +93,7 @@ async function loadCheckoutPhaseSplit(range: { startMs: number; endMs: number })
 }
 
 function phaseLabel(key: CheckoutPhaseKey) {
-  return key === "before" ? "Before Street checkout" : "After Street checkout";
+  return key === "before" ? "Before checkout fix" : "After checkout fix";
 }
 
 function statsFromDailySnapshot(snapshot: DailySnapshot): WindowStats {
@@ -402,7 +402,7 @@ const peopleWho = (type: string) => sqlFunnel ? (type === "product_view" ? sqlFu
       {dataFailed ? <Banner tone="warn">Unable to load analytics data right now. The numbers below are missing, not zero. Reload in a minute; if this keeps happening, check the database connection.</Banner> : null}{truncated ? <Banner tone="warn">There is more traffic than the dashboard can load at once, so the oldest events are left out and totals for long ranges may be low. {trendFromRollups ? `The day-by-day chart uses the daily summaries for ${trendFromRollups} older day${trendFromRollups === 1 ? "" : "s"}, so it is complete. ` : ""}{rangeInfo.compare && !compareTrusted ? "Change versus the previous period is hidden because that period is not fully loaded. " : ""}Pick a shorter range for exact numbers.</Banner> : null}
 
       <div className="u-mt-14"><AnalyticsControls range={rangeInfo.key} start={rangeInfo.startDateInput} end={rangeInfo.endDateInput} /></div>
-      {checkoutPhaseSplit ? <Banner tone="info">This range crosses the checkout rollout at {rolloutTimeLabel}. The old brand hand-off funnel and the new Street checkout funnel are separated below on the Cart &amp; checkout tab.</Banner> : null}
+      <Banner tone="info">Checkout fix cutoff: {rolloutTimeLabel}. Data before this time may include checkout sessions where the Delivery or Stripe fields did not load, so treat pre-cutoff checkout and purchase rates as diagnostic only. Use the <strong>Before checkout fix</strong> and <strong>After checkout fix</strong> rows on Cart &amp; checkout to compare periods fairly.</Banner>
 
       <div className={styles.analyticsSummaryHead}><div><p className={styles.analyticsEyebrow}>Summary</p><h2>Performance at a glance</h2></div><span className={styles.sectionHint}>Qualified traffic only</span></div>
       <div className="adm-tiles u-my-18">
