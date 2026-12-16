@@ -89,12 +89,13 @@ export type CatalogPageFilters = {
   color?: string;
   size?: string;
   availability?: string;
+  sale?: boolean;
   min?: number;
   max?: number;
   sort?: string;
 };
 
-export type CatalogPage = { products: StreetProduct[]; total: number; page: number; pageSize: number };
+export type CatalogPage = { products: StreetProduct[]; total: number; page: number; pageSize: number; correctedQuery?: string };
 
 export const CATALOG_PAGE_SIZE = 50;
 
