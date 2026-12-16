@@ -3,7 +3,8 @@ import { currencyRateToUsd } from "@/lib/currency";
 
 /** Keep the catalog session private to one import. Never forward cookies to a redirect. */
 export async function catalogMarket(storeUrl: string, request = safeFetch) {
-  const origin = new URL(storeUrl).origin;
+  const initialOrigin = new URL(storeUrl).origin;
+  let origin = initialOrigin;
   const jar = new Map<string,string>();
   let locale = "";
   async function read(path: string, body?: string) {
@@ -30,7 +31,14 @@ export async function catalogMarket(storeUrl: string, request = safeFetch) {
   if (selection.status === 404 || selection.status === 405) return null;
   if (!selection.ok && ![301,302,303,307,308].includes(selection.status)) throw new Error("US market unavailable. Catalog sync paused.");
   const target = new URL(selection.headers.get("location") || selection.url || "/cart", origin);
-  if (target.origin !== origin) throw new Error("US market redirected to a different store. Review the brand URL.");
+  // Brand URLs are frequently entered with (or without) `www`, while the
+  // canonical Shopify host uses the other form. Keep that exact registrable
+  // domain in the session, but continue rejecting every other origin.
+  const initial = new URL(initialOrigin);
+  const sameStoreHost = target.protocol === initial.protocol && target.port === initial.port &&
+    target.hostname.replace(/^www\./i, "") === initial.hostname.replace(/^www\./i, "");
+  if (!sameStoreHost) throw new Error("US market redirected to a different store. Review the brand URL.");
+  origin = target.origin;
   if (/^\/[a-zA-Z-]{2,9}\/cart$/.test(target.pathname)) locale = target.pathname.slice(0,-5);
   const verify = async () => {
     const response = await read("/cart.js");
