@@ -40,6 +40,17 @@ export async function catalogMarket(storeUrl: string, request = safeFetch) {
   if (!sameStoreHost) throw new Error("US market redirected to a different store. Review the brand URL.");
   origin = target.origin;
   if (/^\/[a-zA-Z-]{2,9}\/cart$/.test(target.pathname)) locale = target.pathname.slice(0,-5);
+  // Shopify's localization endpoint often returns 200 (rather than a
+  // redirect) and sets a country cookie scoped to the localized path, e.g.
+  // `localization=US; Path=/en-us`. The cookie itself is not sent to the
+  // root `/products.json` URL, so carry that path into every subsequent
+  // catalog request explicitly. Without this, a USD visitor can be synced
+  // from the store's default EUR market while the checkout uses USD.
+  if (!locale) {
+    const localizationCookie = selection.headers.getSetCookie().find((line) => /^\s*localization=/i.test(line));
+    const path = localizationCookie?.match(/;\s*path=(\/[a-zA-Z]{2,9}(?:-[a-zA-Z]{2,9})?)(?:;|$)/i)?.[1];
+    if (path) locale = path;
+  }
   const verify = async () => {
     const response = await read("/cart.js");
     const currency = response.ok ? String((await response.json())?.currency ?? "").toUpperCase() : "";

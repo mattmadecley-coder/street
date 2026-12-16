@@ -82,6 +82,13 @@ test("catalog session keeps the selected US market across pages and rejects curr
   });
   assert.ok(canonicalMarket);
   assert.equal(await canonicalMarket.verify(), "USD");
+  const cookieMarket=await catalogMarket("https://brand.example", async (url) => {
+    if (String(url).endsWith("/localization")) return new Response(null,{status:200,headers:{"set-cookie":"localization=US; Path=/en-us"}});
+    assert.match(String(url),/^https:\/\/brand\.example\/en-us\//);
+    return Response.json({currency:"USD"});
+  });
+  assert.ok(cookieMarket);
+  assert.equal(await cookieMarket.verify(), "USD");
   await assert.rejects(catalogMarket("https://brand.example",async()=>new Response(null,{status:302,headers:{location:"https://other.example/"}})),/different store/);
 });
 
