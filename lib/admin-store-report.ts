@@ -38,11 +38,11 @@ export function summarizeStoreOrders(orders: ReportOrder[], items: ReportItem[],
   const itemsBy = group(items);
   const brandsBy = group(brandOrders);
   const refundsBy = group(refunds);
-  const report: StoreReport = { orders: orders.length, testOrders: 0, paidCents: 0, refundedCents: 0, salesCents: 0, costCents: 0, feeCents: 0, profitCents: 0, allCostsKnown: true, byBrand: [], truncated };
+  const liveOrders = orders.filter((order) => !order.is_test);
+  const report: StoreReport = { orders: liveOrders.length, testOrders: orders.length - liveOrders.length, paidCents: 0, refundedCents: 0, salesCents: 0, costCents: 0, feeCents: 0, profitCents: 0, allCostsKnown: true, byBrand: [], truncated };
   const perBrand = new Map<string, number>();
 
-  for (const order of orders) {
-    if (order.is_test) report.testOrders += 1;
+  for (const order of liveOrders) {
     const allBrandOrders = brandsBy.get(order.id) ?? [];
     const live = allBrandOrders.filter((b) => b.status !== "cancelled");
     const liveBrands = new Set(live.map((b) => b.brand_slug));
@@ -78,19 +78,27 @@ async function inChunks<T>(table: string, select: string, ids: string[]): Promis
   return out;
 }
 
-/** Paid orders in a date range, summed up. Test-mode orders are counted too and reported separately. */
+/** Paid live orders in a date range, summed up. Test-mode orders are counted separately. */
 export async function loadStoreReport(startMs: number, endMs: number): Promise<StoreReport> {
   const start = encodeURIComponent(new Date(startMs).toISOString());
   const end = encodeURIComponent(new Date(endMs).toISOString());
-  const orders = await supabaseRest<ReportOrder[]>(
-    `orders?status=eq.paid&paid_at=gte.${start}&paid_at=lt.${end}&select=id,total_cents,tax_cents,stripe_fee_cents,is_test,fulfillment_status&order=paid_at.desc&limit=${ORDER_LIMIT}`,
+  const [orders, testOrders] = await Promise.all([
+    supabaseRest<ReportOrder[]>(
+    `orders?status=eq.paid&is_test=eq.false&paid_at=gte.${start}&paid_at=lt.${end}&select=id,total_cents,tax_cents,stripe_fee_cents,is_test,fulfillment_status&order=paid_at.desc&limit=${ORDER_LIMIT}`,
     { noStore: true },
-  );
+    ),
+    supabaseRest<Array<{ id: string }>>(
+      `orders?status=eq.paid&is_test=eq.true&paid_at=gte.${start}&paid_at=lt.${end}&select=id&limit=${ORDER_LIMIT}`,
+      { noStore: true },
+    ),
+  ]);
   const ids = orders.map((order) => order.id);
   const [items, brandOrders, refunds] = await Promise.all([
     inChunks<ReportItem>("order_items", "order_id,brand_slug,quantity,street_price_cents,unit_price,brand_price_cents", ids),
     inChunks<ReportBrandOrder>("brand_orders", "order_id,brand_slug,status,brand_shipping_cents,actual_cost_cents", ids),
     inChunks<ReportRefund>("order_refunds", "order_id,amount", ids),
   ]);
-  return summarizeStoreOrders(orders, items, brandOrders, refunds, orders.length >= ORDER_LIMIT);
+  const report = summarizeStoreOrders(orders, items, brandOrders, refunds, orders.length >= ORDER_LIMIT);
+  report.testOrders = testOrders.length;
+  return report;
 }

@@ -3,12 +3,13 @@ import { loadOrderSource, sourceDetail } from "@/lib/order-sources";
 import { getBrandOrders, getOrderById, getOrderItems, type BrandOrderRow, type OrderItemRow, type OrderRow } from "@/lib/orders";
 
 /** What the admin Orders pages read. Kept apart from the actions in lib/admin-orders.ts. */
-export type OrderView = "queue" | "progress" | "requests" | "all" | "unpaid";
+export type OrderView = "queue" | "progress" | "requests" | "all" | "test" | "unpaid";
 export const ORDER_VIEWS: Array<{ id: OrderView; label: string }> = [
   { id: "queue", label: "To buy" },
   { id: "progress", label: "In progress" },
   { id: "requests", label: "Requests" },
   { id: "all", label: "All paid" },
+  { id: "test", label: "Test orders" },
   { id: "unpaid", label: "Unpaid" },
 ];
 
@@ -33,11 +34,13 @@ export async function listOrders(view: OrderView, search: string, limit = 100): 
   const base = `orders?select=${LIST_COLUMNS}&order_number=not.is.null&limit=${limit}${searchFilter}`;
   switch (view) {
     case "unpaid":
-      return supabaseRest<OrderListRow[]>(`${base}&status=neq.paid&order=placed_at.desc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&status=neq.paid&is_test=eq.false&order=placed_at.desc`, { noStore: true });
+    case "test":
+      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&is_test=eq.true&order=paid_at.desc`, { noStore: true });
     case "all":
-      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&order=paid_at.desc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&is_test=eq.false&order=paid_at.desc`, { noStore: true });
     case "progress":
-      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&fulfillment_status=in.(queued,partially_placed,placed,shipped,needs_attention,return_requested)&order=paid_at.asc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&is_test=eq.false&fulfillment_status=in.(queued,partially_placed,placed,shipped,needs_attention,return_requested)&order=paid_at.asc`, { noStore: true });
     case "requests": {
       const open = await supabaseRest<Array<{ order_id: string }>>("order_requests?status=eq.requested&select=order_id&limit=200", { noStore: true });
       const ids = [...new Set(open.map((row) => row.order_id))];
@@ -61,7 +64,7 @@ export async function loadQueue(): Promise<QueueGroup[]> {
   if (!brandOrders.length) return [];
   const orderIds = [...new Set(brandOrders.map((b) => b.order_id))];
   const [orders, items] = await Promise.all([
-    supabaseRest<OrderRow[]>(`orders?id=in.(${orderIds.join(",")})&status=eq.paid&select=*`, { noStore: true }),
+    supabaseRest<OrderRow[]>(`orders?id=in.(${orderIds.join(",")})&status=eq.paid&is_test=eq.false&select=*`, { noStore: true }),
     supabaseRest<OrderItemRow[]>(`order_items?order_id=in.(${orderIds.join(",")})&select=*&limit=2000`, { noStore: true }),
   ]);
   const orderById = new Map(orders.map((o) => [o.id, o]));

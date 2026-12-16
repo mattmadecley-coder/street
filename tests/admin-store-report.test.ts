@@ -61,7 +61,7 @@ test("test orders are counted and reported separately, brands are ranked by orde
     [brandOrder("a", "beta"), brandOrder("b", "alpha"), brandOrder("c", "alpha")],
     [],
   );
-  assert.equal(report.orders, 3);
+  assert.equal(report.orders, 2);
   assert.equal(report.testOrders, 1);
-  assert.deepEqual(report.byBrand, [{ label: "alpha", count: 2 }, { label: "beta", count: 1 }]);
+  assert.deepEqual(report.byBrand, [{ label: "alpha", count: 2 }]);
 });
