@@ -11,6 +11,7 @@ import { CartProvider } from "@/components/cart-context";
 import { SavedProvider } from "@/components/saved-context";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { CatalogAnalytics } from "@/components/catalog-analytics";
+import { ConsentBanner } from "@/components/consent-banner";
 import { EmailPopupLoader } from "@/components/email-popup-loader";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com";
@@ -93,6 +94,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <CatalogAnalytics />
               <EmailPopupLoader />
             </Suspense>
+            <ConsentBanner />
           </SavedProvider>
         </CartProvider>
       </body>
