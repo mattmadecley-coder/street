@@ -183,6 +183,30 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
   return priced;
 }
 
+/**
+ * Final safety net for addressed carts. Keep this at the quote boundary as
+ * well as inside the provider loop: a provider can return an empty/partial
+ * result and an addressed shopper must still receive a deterministic $8
+ * shipping choice instead of a checkout-blocking error.
+ */
+function ensureAddressedShipping(
+  groups: QuoteGroup[],
+  products: ProductRecord[],
+  destination: Destination,
+  settings: CommerceSettings,
+  shipping: Record<string, ShippingChoice | null>,
+): Record<string, ShippingChoice | null> {
+  if (!hasValidDestination(destination)) return shipping;
+  const byBrand = new Map(products.map((product) => [product.brand.slug, product.brand]));
+  const completed = { ...shipping };
+  for (const group of groups) {
+    if (completed[group.brandSlug]) continue;
+    const brand = byBrand.get(group.brandSlug);
+    if (brand) completed[group.brandSlug] = fallbackShipping(brand, settings);
+  }
+  return completed;
+}
+
 function hasValidDestination(destination: Destination): boolean {
   return Boolean(destination.postalCode) && (destination.country !== "US" || /^\d{5}(-\d{4})?$/.test(destination.postalCode!));
 }
@@ -194,7 +218,8 @@ export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, op
   const destination = cleanDestination(destinationRaw);
   const products = await loadProducts(cart.map((line) => line.productId));
   const initial = planCart(cart, products, destination.country);
-  const shipping = initial.groups.length ? await priceShipping(initial.groups, products, destination, settings, options.freshShipping) : {};
+  const pricedShipping = initial.groups.length ? await priceShipping(initial.groups, products, destination, settings, options.freshShipping) : {};
+  const shipping = ensureAddressedShipping(initial.groups, products, destination, settings, pricedShipping);
   const planned = planCart(cart, products, destination.country);
   const quote = finishQuote(planned, shipping, destination.country, 0, settings);
   const address = settings.taxMode === "stripe" ? cleanShipTo(destinationRaw) : null;
