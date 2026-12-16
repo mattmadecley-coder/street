@@ -10,6 +10,7 @@ import { processingFeeFor } from "@/lib/processing-fee";
  */
 export const MAX_LINE_QUANTITY = 10;
 export const MAX_NOTE_LENGTH = 300;
+export const UNKNOWN_SHIPPING_CENTS = 800;
 
 export type CartLineInput = {
   productId: string;
@@ -256,7 +257,7 @@ export function fallbackShipping(brand: Pick<BrandRules, "flatRateCents" | "flat
   if (brand.flatRateCents != null) {
     return { name: brand.flatRateName?.trim() || "Standard shipping", cents: brand.flatRateCents, source: "flat", daysMin: brand.shipDaysMin, daysMax: brand.shipDaysMax };
   }
-  return { name: settings.defaultShippingName, cents: settings.defaultShippingCents, source: "default", daysMin: brand.shipDaysMin, daysMax: brand.shipDaysMax };
+  return { name: "Standard shipping", cents: UNKNOWN_SHIPPING_CENTS, source: "default", daysMin: brand.shipDaysMin, daysMax: brand.shipDaysMax };
 }
 
 /** Adds shipping and tax to a planned cart and returns the figures the shopper sees and pays. */

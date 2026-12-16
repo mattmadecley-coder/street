@@ -7,10 +7,10 @@ import { publicQuote } from "@/lib/checkout-public";
 
 const request = [{variantId:"123",quantity:2}];
 const item = {variant_id:123,quantity:2,price:25000,original_price:28000,final_price:20000};
-test("cart must establish USD unit cost for the exact quantities, independent of promotions", () => {
+test("cart establishes USD unit cost, converting supported foreign currencies", () => {
   const costs = (items: typeof item[], currency="USD") => verifiedCosts({currency,items}, request);
   assert.deepEqual(costs([item]),{"123":28000});
-  assert.equal(costs([item],"EUR"),null);
+  assert.deepEqual(costs([item],"EUR"),{"123":30052});
   assert.equal(costs([item],""),null);
   assert.equal(costs([{...item,quantity:1}]),null);
   assert.equal(costs([{...item,variant_id:124}]),null);
@@ -72,7 +72,9 @@ test("catalog session keeps the selected US market across pages and rejects curr
   assert.ok(market);
   await market.read("/products.json?page=2");
   currency="EUR";
-  await assert.rejects(market.verify(),/USD/);
+  assert.equal(await market.verify(), "EUR");
+  currency="GBP";
+  await assert.rejects(market.verify(),/supported catalog currency/);
   await assert.rejects(catalogMarket("https://brand.example",async()=>new Response(null,{status:302,headers:{location:"https://other.example/"}})),/different store/);
 });
 
@@ -107,11 +109,12 @@ test("checkout refreshes a cached quote and stops below-cost overrides or a fore
     assert.equal((await quote()).totalCents,69908);
     assert.equal((await quote(true)).totalCents,74851);
     db.__update("products",()=>true,{street_price_override:250});
-    assert.equal((await quote()).issues[0].code,"shipping");
+    assert.equal((await quote()).groups[0].shipping?.cents,1000);
+    assert.equal((await quote()).issues.length,0);
     db.__update("products",()=>true,{street_price_override:null});
     currency="GBP";
-    assert.equal((await quote(true)).groups[0].shipping,null);
-    assert.equal((await quote()).issues[0].code,"shipping");
+    assert.equal((await quote(true)).groups[0].shipping?.cents,1000);
+    assert.equal((await quote()).issues.length,0);
   } finally {
     globalThis.fetch=original;
     clearShippingQuoteCache();

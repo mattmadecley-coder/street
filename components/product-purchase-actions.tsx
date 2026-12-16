@@ -32,14 +32,8 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
   const [busy, setBusy] = useState(false);
   const [showSticky, setShowSticky] = useState(false);
   const requiresVariant = product.variantCount > 1;
-  // A product without a stored variant is not safely purchasable. Shopify
-  // still supplies one default variant for one-size items; zero variants here
-  // means the catalog sync did not capture the brand's options yet. Never ask
-  // the shopper to type a size into a free-form note: Street cannot verify,
-  // price, or ship that request reliably.
-  const missingVariantData = product.variantCount === 0;
   const selectedUnavailable = Boolean(selectedVariant && !selectedVariant.available);
-  const soldOut = product.stockStatus === "sold_out" || selectedUnavailable || missingVariantData;
+  const soldOut = product.stockStatus === "sold_out" || selectedUnavailable;
   const needsPick = requiresVariant && !selectedVariant;
 
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -106,8 +100,8 @@ export function ProductPurchaseActions({ product, optionLabel = "size" }: { prod
 
   if (soldOut) {
     return <>
-      <div className="purchase-actions"><button type="button" className="cta" disabled><span>{missingVariantData ? "Temporarily unavailable" : "Sold out"}</span></button></div>
-      {missingVariantData ? <p className="product-checkout-note">We&apos;re confirming this item&apos;s options and price with the brand. Please check back soon.</p> : <NotifyMe productId={product.id} variantId={selectedUnavailable ? selectedVariant?.externalId : undefined} label={selectedUnavailable ? selectedVariant?.label : undefined} />}
+      <div className="purchase-actions"><button type="button" className="cta" disabled><span>Sold out</span></button></div>
+      <NotifyMe productId={product.id} variantId={selectedUnavailable ? selectedVariant?.externalId : undefined} label={selectedUnavailable ? selectedVariant?.label : undefined} />
     </>;
   }
 

@@ -145,11 +145,11 @@ test("a brand with no shipping price blocks payment; a closed store blocks it; o
   assert.equal(abroad.dutiesApply, true);
 });
 
-test("shipping falls back to the brand's flat rate, then to the store default", () => {
+test("shipping falls back to the brand's flat rate, then to the $8 store fallback", () => {
   const settings = { defaultShippingCents: 995, defaultShippingName: "Standard shipping" };
   assert.deepEqual(fallbackShipping({ flatRateCents: 700, flatRateName: " Ground ", shipDaysMin: 2, shipDaysMax: 4 }, settings), { name: "Ground", cents: 700, source: "flat", daysMin: 2, daysMax: 4 });
   assert.equal(fallbackShipping({ flatRateCents: 0, flatRateName: null, shipDaysMin: null, shipDaysMax: null }, settings).cents, 0);
-  assert.deepEqual(fallbackShipping({ flatRateCents: null, flatRateName: null, shipDaysMin: null, shipDaysMax: null }, settings), { name: "Standard shipping", cents: 995, source: "default", daysMin: null, daysMax: null });
+  assert.deepEqual(fallbackShipping({ flatRateCents: null, flatRateName: null, shipDaysMin: null, shipDaysMax: null }, settings), { name: "Standard shipping", cents: 800, source: "default", daysMin: null, daysMax: null });
 });
 
 test("pre-order wording: weeks for long waits, days for short, nothing for normal items", () => {

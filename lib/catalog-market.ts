@@ -1,6 +1,7 @@
 import { safeFetch } from "@/lib/safe-fetch";
+import { currencyRateToUsd } from "@/lib/currency";
 
-/** Keep the USD catalog session private to one import. Never forward cookies to a redirect. */
+/** Keep the catalog session private to one import. Never forward cookies to a redirect. */
 export async function catalogMarket(storeUrl: string, request = safeFetch) {
   const origin = new URL(storeUrl).origin;
   const jar = new Map<string,string>();
@@ -33,9 +34,11 @@ export async function catalogMarket(storeUrl: string, request = safeFetch) {
   if (/^\/[a-zA-Z-]{2,9}\/cart$/.test(target.pathname)) locale = target.pathname.slice(0,-5);
   const verify = async () => {
     const response = await read("/cart.js");
-    if (!response.ok || (await response.json())?.currency !== "USD") {
-      throw new Error("Could not verify USD catalog prices. Existing prices retained.");
+    const currency = response.ok ? String((await response.json())?.currency ?? "").toUpperCase() : "";
+    if (!response.ok || currencyRateToUsd(currency) == null) {
+      throw new Error("Could not verify a supported catalog currency. Existing prices retained.");
     }
+    return currency;
   };
   await verify();
   return { read, verify };

@@ -23,7 +23,7 @@ export const DEFAULT_COMMERCE_SETTINGS: CommerceSettings = {
   returnDays: 30,
   supportEmail: "",
   taxMode: "off",
-  defaultShippingCents: 1500,
+  defaultShippingCents: 800,
   defaultShippingName: "Standard shipping",
   testModeBanner: true,
   markupPct: 20,

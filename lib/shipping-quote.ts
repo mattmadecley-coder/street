@@ -7,6 +7,7 @@
  * than guessing a price.
  */
 import { verifiedCosts, type UnitCosts } from "@/lib/market-cost";
+import { convertMajorToUsd } from "@/lib/currency";
 
 export type QuoteItem = { variantId: string; quantity: number };
 export type QuoteAddress = { country: string; province?: string; zip: string };
@@ -46,20 +47,21 @@ export function clearShippingQuoteCache() {
 type RawRate = { name?: unknown; presentment_name?: unknown; code?: unknown; price?: unknown; delivery_days?: unknown };
 
 /** Pure: turns the brand's `shipping_rates` JSON into options, cheapest first. Skips rows without a usable price. */
-export function parseShippingRates(json: unknown): ShippingOption[] {
+export function parseShippingRates(json: unknown, currency = "USD"): ShippingOption[] {
   const rates = (json as { shipping_rates?: unknown } | null)?.shipping_rates;
   if (!Array.isArray(rates)) return [];
   const options: ShippingOption[] = [];
   for (const raw of rates as RawRate[]) {
     if (!raw || !["string", "number"].includes(typeof raw.price) || !/^\d+(\.\d{1,2})?$/.test(String(raw.price))) continue;
     const price = Number(raw.price);
-    if (!Number.isSafeInteger(Math.round(price * 100)) || price < 0) continue;
+    const priceUsd = convertMajorToUsd(price, currency);
+    if (priceUsd == null || !Number.isSafeInteger(Math.round(priceUsd * 100)) || price < 0) continue;
     const days = Array.isArray(raw.delivery_days) ? raw.delivery_days.map(Number).filter((n) => Number.isFinite(n) && n >= 0) : [];
     const name = String(raw.presentment_name ?? raw.name ?? "Shipping").slice(0, 80);
     options.push({
       code: String(raw.code ?? name).slice(0, 80),
       name,
-      priceCents: Math.round(price * 100),
+      priceCents: Math.round(priceUsd * 100),
       transitDaysMin: days.length ? Math.min(...days) : null,
       transitDaysMax: days.length ? Math.max(...days) : null,
     });
@@ -177,7 +179,7 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
     if (!cart.ok) return fallbackResult("cart not verified");
     const snapshot = await cart.json();
     costs = verifiedCosts(snapshot, items) ?? undefined;
-    if (!costs) return { status: "unavailable", reason: "unverified USD item costs" };
+    if (!costs) return { status: "unavailable", reason: "unverified item costs" };
     if (verifyCostsOnly) {
       const result: ShippingQuote = { status: "ok", source: "brand_rates", costs, cachedAt: nowMs(), options: [] };
       if (cache.size >= 2000) cache.delete(cache.keys().next().value!);
@@ -191,8 +193,9 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
     const payload = await rates.json() as { shipping_rates?: (RawRate & { currency?: string })[] };
     if (!Array.isArray(payload.shipping_rates)) return fallbackResult("invalid rates");
     if (!payload.shipping_rates.length) return { status: "unavailable", reason: "no delivery options" };
-    const choices = parseShippingRates({ shipping_rates: payload.shipping_rates.filter(rate => rate && (rate.currency ?? snapshot.currency) === "USD") });
-    if (!choices.length) return { status: "unavailable", reason: "no usable USD rate" };
+    const currency = String(snapshot.currency ?? "").toUpperCase();
+    const choices = parseShippingRates({ shipping_rates: payload.shipping_rates.filter(rate => rate && String(rate.currency ?? currency).toUpperCase() === currency) }, currency);
+    if (!choices.length) return fallbackResult("no usable shipping rate");
     const result: ShippingQuote = { status: "ok", source: "brand_rates", costs, options: choices, cachedAt: nowMs() };
     if (cache.size >= 2000) cache.delete(cache.keys().next().value!);
     cache.set(key, { at: nowMs(), value: result });

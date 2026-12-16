@@ -1,4 +1,5 @@
 import { catalogMarket } from "@/lib/catalog-market";
+import { convertMajorToUsd, currencyRateToUsd } from "@/lib/currency";
 import { safeFetch } from "@/lib/safe-fetch";
 import type { StreetBrand } from "@/lib/brands";
 
@@ -21,7 +22,7 @@ const text = (value = "") => value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")
 const money = (value: number | string | null | undefined, cents: boolean) => { const parsed = Number(value ?? 0); return Number.isFinite(parsed) ? Number((cents ? parsed / 100 : parsed).toFixed(2)) : 0; };
 const category = (title: string, type: string) => { const value = `${title} ${type}`.toLowerCase(); if (/decal|sticker/.test(value)) return "Decals"; if (/keychain|air freshener|accessor|balaclava|beanie|hat|cap/.test(value)) return "Accessories"; if (/denim|jean/.test(value)) return "Denim"; if (/cargo|sweatpant|pants|trouser/.test(value)) return "Pants"; if (/short/.test(value)) return "Shorts"; if (/jacket|coat|outerwear/.test(value)) return "Outerwear"; if (/hoodie|hooded|zip[ -]?up|sweatshirt/.test(value)) return "Hoodies & Sweatshirts"; if (/tee|t-shirt|t shirt/.test(value)) return "T-Shirts"; if (/polo|rugby|thermal|shirt/.test(value)) return "Tops"; return type || "Other"; };
 
-function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean): ImportedProduct {
+function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean, currency = "USD"): ImportedProduct {
   const productType = raw.product_type ?? raw.type ?? "";
   const description = text(raw.body_html ?? raw.description ?? "");
   const tags = Array.isArray(raw.tags) ? raw.tags : (raw.tags ?? "").split(",").map((tag) => tag.trim()).filter(Boolean);
@@ -37,7 +38,8 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean): Importe
   for (const image of rawImages) {
     for (const variantId of image.variantIds ?? []) imageByVariantId.set(String(variantId), absoluteSrc(image.src));
   }
-  const variants = (raw.variants ?? []).map((variant) => ({ externalId: String(variant.id), title: variant.title ?? [variant.option1, variant.option2, variant.option3].filter((value): value is string => typeof value === "string").join(" / "), price: money(variant.price, cents), compareAtPrice: variant.compare_at_price ? money(variant.compare_at_price, cents) : undefined, available: Boolean(variant.available), option1: variant.option1 ?? undefined, option2: variant.option2 ?? undefined, option3: variant.option3 ?? undefined, imageUrl: (variant.image_id != null ? imageById.get(String(variant.image_id)) : undefined) ?? imageByVariantId.get(String(variant.id)) }));
+  const toUsd = (value: number) => convertMajorToUsd(value, currency) ?? 0;
+  const variants = (raw.variants ?? []).map((variant) => ({ externalId: String(variant.id), title: variant.title ?? [variant.option1, variant.option2, variant.option3].filter((value): value is string => typeof value === "string").join(" / "), price: toUsd(money(variant.price, cents)), compareAtPrice: variant.compare_at_price ? toUsd(money(variant.compare_at_price, cents)) : undefined, available: Boolean(variant.available), option1: variant.option1 ?? undefined, option2: variant.option2 ?? undefined, option3: variant.option3 ?? undefined, imageUrl: (variant.image_id != null ? imageById.get(String(variant.image_id)) : undefined) ?? imageByVariantId.get(String(variant.id)) }));
   const options = raw.options ?? [];
   const colorOption = options.find((option) => /color|colour/.test(option.name));
   const sizeOption = options.find((option) => /size/.test(option.name));
@@ -285,14 +287,15 @@ function extractHydrationProduct(html: string): Record<string, unknown> | null {
 }
 
 /** Normalizes a Shopify-shaped product object pulled out of a Remix/Next hydration payload (real-world example: {id, title, descriptionHtml, images: string[], prices: {minPrice, compareAtPriceRange}, variants: [{availableForSale, quantityAvailable, options: [{name, value}]}], productType, tags, handle}). */
-function normalizeHydrationProduct(raw: Record<string, unknown>, sourceUrl: string): ImportedProduct | null {
+function normalizeHydrationProduct(raw: Record<string, unknown>, sourceUrl: string, currency = "USD"): ImportedProduct | null {
   const handle = typeof raw.handle === "string" ? raw.handle : null;
   const title = typeof raw.title === "string" ? raw.title : null;
   if (!handle || !title) return null;
 
   const prices = (raw.prices ?? {}) as { minPrice?: string | number; compareAtPriceRange?: { minPrice?: string | number } };
-  const basePrice = money(prices.minPrice, false);
-  const compareAtPrice = money(prices.compareAtPriceRange?.minPrice, false) || undefined;
+  const toUsd = (value: number) => convertMajorToUsd(value, currency) ?? 0;
+  const basePrice = toUsd(money(prices.minPrice, false));
+  const compareAtPrice = toUsd(money(prices.compareAtPriceRange?.minPrice, false)) || undefined;
 
   const rawVariants = Array.isArray(raw.variants) ? (raw.variants as Array<Record<string, unknown>>) : [];
   const variants: ImportedVariant[] = rawVariants.map((variant, index) => {
@@ -346,14 +349,14 @@ function normalizeHydrationProduct(raw: Record<string, unknown>, sourceUrl: stri
 type JsonLdOffer = { price?: number | string; lowPrice?: number | string; availability?: string };
 
 /** Normalizes a schema.org Product JSON-LD block. `offers` varies by site: a single Offer, an array of Offers (one per size/SKU — common on Shopify themes), or an AggregateOffer ({lowPrice, highPrice, offerCount}) that only tells us a price range and overall stock, not per-size detail. Whichever shape it is, we can only ever recover one representative price/availability from it — good enough to list the product, not a full size matrix. */
-function normalizeJsonLdProduct(raw: Record<string, unknown>, sourceUrl: string): ImportedProduct | null {
+function normalizeJsonLdProduct(raw: Record<string, unknown>, sourceUrl: string, currency = "USD"): ImportedProduct | null {
   const title = typeof raw.name === "string" ? raw.name : null;
   if (!title) return null;
 
   const offersRaw = raw.offers;
   const offersList: JsonLdOffer[] = Array.isArray(offersRaw) ? (offersRaw as JsonLdOffer[]) : offersRaw ? [offersRaw as JsonLdOffer] : [];
   const priceValues = offersList.map((offer) => Number(offer.price ?? offer.lowPrice ?? 0)).filter((value) => Number.isFinite(value) && value > 0);
-  const price = priceValues.length ? Math.min(...priceValues) : 0;
+  const price = priceValues.length ? (convertMajorToUsd(Math.min(...priceValues), currency) ?? 0) : 0;
   const available = offersList.some((offer) => /InStock/i.test(String(offer.availability ?? "")));
 
   // Some sites' Product JSON-LD ends up listing every image on the site
@@ -416,19 +419,22 @@ async function importViaGenericScrape(brand: StreetBrand): Promise<ImportedProdu
     const html = await fetchHtml(url);
     if (!html) return null;
     const hydrationProduct = extractHydrationProduct(html);
-    if (hydrationProduct && (hydrationProduct.currencyCode ?? hydrationProduct.currency) === "USD") {
-      const normalized = normalizeHydrationProduct(hydrationProduct, url);
+    const hydrationCurrency = String(hydrationProduct?.currencyCode ?? hydrationProduct?.currency ?? "").toUpperCase();
+    if (hydrationProduct && currencyRateToUsd(hydrationCurrency) != null) {
+      const normalized = normalizeHydrationProduct(hydrationProduct, url, hydrationCurrency);
       if (normalized) return normalized;
     }
     const jsonLdProduct = extractJsonLdProduct(html);
     if (jsonLdProduct) {
       const offers = [jsonLdProduct.offers].flat();
-      if (!offers.length || !offers.every(offer => offer && typeof offer === "object" && "priceCurrency" in offer && offer.priceCurrency === "USD")) {
-        throw new Error("Cannot confirm USD pricing for this catalog. Existing prices retained.");
+      const currencies = offers.map(offer => offer && typeof offer === "object" ? String((offer as { priceCurrency?: unknown }).priceCurrency ?? "").toUpperCase() : "");
+      const currency = currencies[0];
+      if (!offers.length || !currency || !currencies.every(value => value === currency) || currencyRateToUsd(currency) == null) {
+        throw new Error("Cannot confirm a supported currency for this catalog. Existing prices retained.");
       }
-      return normalizeJsonLdProduct(jsonLdProduct, url);
+      return normalizeJsonLdProduct(jsonLdProduct, url, currency);
     }
-    if (hydrationProduct) throw new Error("Catalog has no confirmed USD pricing.");
+    if (hydrationProduct) throw new Error("Catalog has no confirmed supported pricing.");
     return null;
   });
 
@@ -446,20 +452,20 @@ export async function importBrandCatalog(brand: StreetBrand): Promise<ImportedPr
   // silently capped each brand at 250 products.) Stops on a short/empty page or a repeated page.
   const feedProducts = await collectFeedProducts((page) => jsonPage<{ products?: RawProduct[] }>(market.read, `/products.json?limit=250&page=${page}`));
   if (feedProducts.length) {
-    await market.verify();
-    return feedProducts.map((product) => normalize(product, brand, false));
+    const currency = await market.verify();
+    return feedProducts.map((product) => normalize(product, brand, false, currency));
   }
 
+  const currency = await market.verify();
   const productHandles = await handles(base);
   const products = await Promise.all(productHandles.map(async (handle) => {
     const response = await market.read(`/products/${handle}.js`);
-    if (!response.ok) throw new Error("Incomplete USD catalog. Existing prices retained.");
+    if (!response.ok) throw new Error("Incomplete catalog. Existing prices retained.");
     const product = await response.json() as RawProduct;
-    return product ? normalize(product, brand, true) : null;
+    return product ? normalize(product, brand, true, currency) : null;
   }));
   const found = products.filter((product): product is ImportedProduct => product !== null);
   if (found.length) {
-    await market.verify();
     return found;
   }
 

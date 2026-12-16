@@ -670,6 +670,10 @@ export async function syncSingleBrand(brand: StreetBrand, options?: { approveLar
         const productId = ids.get(product.externalId);
         if (!productId) continue;
         const previous = existingByExternalId.get(product.externalId) ?? relinkTarget(product);
+        // An empty variant list is an incomplete source response, not proof
+        // that every purchasable option disappeared. Keep the last known
+        // variants so a transient feed failure cannot break checkout.
+        if (!product.variants.length) continue;
         const incoming = new Set(product.variants.map((variant) => variant.externalId));
         const stale = (previous?.product_variants ?? []).map((variant) => variant.external_id).filter((externalId) => !incoming.has(externalId));
         for (const chunk of chunkIds(stale, 100)) {

@@ -125,7 +125,7 @@ test("checkout waits for a complete ZIP, then uses the configured fallback when 
     globalThis.fetch = async () => {calls++; throw new Error("offline");};
     assert.equal((await quote("303")).shop,null);
     assert.equal(calls,0);
-    assert.equal((await quote("30303")).shop?.cents, 1500);
+    assert.equal((await quote("30303")).shop?.cents, 800);
     assert.ok(calls>0);
     brand.flatRateCents=0;
     assert.equal((await quote("30303")).shop?.cents, 0);
