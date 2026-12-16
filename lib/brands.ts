@@ -32,14 +32,14 @@ export const STREET_BRANDS: StreetBrand[] = [
   { slug: "crvdae", name: "CRVDAE", storeUrl: "https://crvdae.com", catalogEnabled: true },
   { slug: "no-maintenance", name: "No Maintenance", storeUrl: "https://nomaintenance.us", catalogEnabled: true },
   { slug: "sys-temic", name: "SYS-TEMIC", storeUrl: "https://sys-temic.com", catalogEnabled: true },
-  { slug: "6pm-season", name: "6PM Season", storeUrl: "https://6pmseason.com", catalogEnabled: true },
+  { slug: "6pm-season", name: "6PM Season", storeUrl: "https://www.6pmseason.com", catalogEnabled: true },
   { slug: "unknown-london", name: "Unknown London", storeUrl: "https://unknownlondon.com", catalogEnabled: true },
   { slug: "vague-studios", name: "Vague Studios", storeUrl: "https://vaguestudios.com", catalogEnabled: true },
   { slug: "the-gv-gallery", name: "The GV Gallery", storeUrl: "https://thegvgallery.com", catalogEnabled: true },
   { slug: "greddy-unit", name: "Greedy Unit", storeUrl: "https://greedyunit.com", catalogEnabled: true },
   { slug: "ditch", name: "DITCH", storeUrl: "https://ditch.la", catalogEnabled: true },
-  { slug: "racer-worldwide", name: "Racer Worldwide", storeUrl: "https://racerworldwide.net", catalogEnabled: true },
-  { slug: "vicinity", name: "Vicinity", storeUrl: "https://vicinityclo.de", catalogEnabled: true },
+  { slug: "racer-worldwide", name: "Racer Worldwide", storeUrl: "https://www.racerworldwide.net", catalogEnabled: true },
+  { slug: "vicinity", name: "Vicinity", storeUrl: "https://www.vicinityclo.de", catalogEnabled: true },
 ];
 
 export function getBrand(slug: string) {
