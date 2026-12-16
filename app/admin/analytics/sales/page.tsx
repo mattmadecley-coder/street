@@ -9,7 +9,7 @@ import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
 import { loadRangeRollup } from "@/lib/analytics-range";
 import { cacheFriendlySinceMs, timeZoneLabel } from "@/lib/date-range";
 import { appEnvironment } from "@/lib/environment";
-import { loadCheckoutStarts } from "@/lib/analytics-store-funnel";
+import { loadCheckoutProgress, loadCheckoutStarts, type CheckoutProgress } from "@/lib/analytics-store-funnel";
 import { loadOrderSources } from "@/lib/order-sources";
 import { checkoutFunnel, currentMs, EMPTY_SALES, hasLiveOrders, loadSales, salesMode } from "@/lib/sales";
 
@@ -30,11 +30,12 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const range = await getAdminRange(await searchParams);
   const now = currentMs();
   const environment = appEnvironment();
-  const [live, sales, funnelRollup, starts, sources] = await Promise.all([
+  const [live, sales, funnelRollup, starts, checkoutProgress, sources] = await Promise.all([
     hasLiveOrders(now),
     loadSales(range.timeZone, range.startDateInput, range.endDateInput),
     loadRangeRollup(range, now, true),
     loadCheckoutStarts(range.startMs, range.endMs),
+    loadCheckoutProgress(range.startMs, range.endMs),
     loadOrderSources(range.startMs, range.endMs),
   ]);
   const mode = salesMode(live);
@@ -48,6 +49,11 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const intent = stats?.intentValue ?? 0;
   const customers = data.newCustomers + data.returningCustomers;
   const noOrders = data.orders === 0;
+  const progressStep = (type: keyof CheckoutProgress["steps"]) => checkoutProgress?.steps[type];
+  const progressNote = (type: keyof CheckoutProgress["steps"], fallback: string) => {
+    const step = progressStep(type);
+    return step ? `${step.sessions.toLocaleString()} sessions · ${step.people.toLocaleString()} people` : fallback;
+  };
 
   const salesTiles = (
     <div className="adm-tiles u-my-18">
@@ -106,6 +112,15 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               <tr><td>Sessions</td><td>{funnel.sessions.toLocaleString()}</td><td>Likely-human sessions</td></tr>
               <tr><td>Added to cart</td><td>{funnel.addToCartEvents.toLocaleString()}</td><td>Add-to-cart events</td></tr>
               <tr><td>Started checkout</td><td>{starts ? funnel.checkoutsInitiated.toLocaleString() : "Unknown"}</td><td>Visits that opened the checkout page</td></tr>
+              <tr><td>Form field progress</td><td>{progressStep("checkout_field_progress")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_field_progress", "The event log could not be read")}</td></tr>
+              <tr><td>Address completed</td><td>{progressStep("checkout_address_completed")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_address_completed", "The event log could not be read")}</td></tr>
+              <tr><td>Shipping quoted</td><td>{progressStep("checkout_shipping_quoted")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_shipping_quoted", "The event log could not be read")}</td></tr>
+              <tr><td>Payment ready</td><td>{progressStep("checkout_payment_ready")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_payment_ready", "The event log could not be read")}</td></tr>
+              <tr><td>Complete-order button clicks</td><td>{progressStep("checkout_complete_order_clicked")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_complete_order_clicked", "The event log could not be read")}</td></tr>
+              <tr><td>Complete-order attempts</td><td>{progressStep("checkout_submit_clicked")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_submit_clicked", "The event log could not be read")}</td></tr>
+              <tr><td>Payment attempts</td><td>{progressStep("checkout_payment_attempted")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_payment_attempted", "The event log could not be read")}</td></tr>
+              <tr><td>Validation failures</td><td>{progressStep("checkout_validation_failed")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_validation_failed", "The event log could not be read")}</td></tr>
+              <tr><td>Payment failures</td><td>{progressStep("checkout_payment_failed")?.events.toLocaleString() ?? "Unknown"}</td><td>{progressNote("checkout_payment_failed", "The event log could not be read")}</td></tr>
               <tr><td>Orders completed</td><td>{funnel.ordersCompleted.toLocaleString()}</td><td>{noOrders ? "None recorded" : "Recorded paid orders"}</td></tr>
               <tr><td>Conversion rate</td><td>{pct(funnel.conversionRate)}</td><td>Orders ÷ sessions</td></tr>
               <tr><td>Checkout completion</td><td>{pct(funnel.checkoutCompletionRate)}</td><td>{funnel.checkoutCompletionRate === null ? "Unknown until orders are recorded" : "Orders ÷ checkout visits (capped at 100%)"}</td></tr>

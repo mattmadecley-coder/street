@@ -13,6 +13,11 @@ export const MEANINGFUL_EVENTS = new Set([
   "add_to_cart_blocked",
   "share_product",
   "save_product",
+  "checkout_started",
+  "checkout_payment_ready",
+  "checkout_complete_order_clicked",
+  "checkout_payment_attempted",
+  "purchase",
 ]);
 
 function timestamp(value: string) {

@@ -147,6 +147,28 @@ function trackGoogleEvent(eventType: string, details: Record<string, unknown>) {
     sendGAEvent("event", "begin_checkout", compact({ currency: "USD", value: details.price }));
     return;
   }
+  if ([
+    "checkout_address_completed",
+    "checkout_field_progress",
+    "checkout_shipping_quoted",
+    "checkout_payment_ready",
+    "checkout_complete_order_clicked",
+    "checkout_submit_clicked",
+    "checkout_payment_attempted",
+    "checkout_validation_failed",
+    "checkout_payment_failed",
+  ].includes(eventType)) {
+    const metadata = details.metadata && typeof details.metadata === "object" ? details.metadata as Record<string, unknown> : {};
+    sendGAEvent("event", eventType, compact({
+      currency: "USD",
+      value: details.price,
+      ready: metadata.ready,
+      reason: metadata.reason,
+      stage: metadata.stage,
+      retry: metadata.retry,
+    }));
+    return;
+  }
   if (eventType === "purchase") {
     const metadata = details.metadata && typeof details.metadata === "object" ? details.metadata as Record<string, unknown> : {};
     // Test orders never reach the real analytics property.

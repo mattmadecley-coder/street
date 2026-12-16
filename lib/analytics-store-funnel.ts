@@ -6,6 +6,22 @@ import { supabaseRest } from "@/lib/supabase-rest";
  */
 export type CheckoutStarts = { sessions: number; people: number; events: number };
 
+export const CHECKOUT_PROGRESS_EVENT_TYPES = [
+  "checkout_address_completed",
+  "checkout_field_progress",
+  "checkout_shipping_quoted",
+  "checkout_payment_ready",
+  "checkout_complete_order_clicked",
+  "checkout_submit_clicked",
+  "checkout_payment_attempted",
+  "checkout_validation_failed",
+  "checkout_payment_failed",
+] as const;
+
+export type CheckoutProgressEventType = typeof CHECKOUT_PROGRESS_EVENT_TYPES[number];
+export type CheckoutProgressStep = { sessions: number; people: number; events: number };
+export type CheckoutProgress = { steps: Record<CheckoutProgressEventType, CheckoutProgressStep> };
+
 type StartRow = { anonymous_user_id: string | null; session_id: string | null };
 
 /** Pure counting step, kept apart so it can be tested. */
@@ -17,6 +33,37 @@ export function countCheckoutStarts(rows: StartRow[]): CheckoutStarts {
     if (row.anonymous_user_id) people.add(row.anonymous_user_id);
   }
   return { sessions: sessions.size, people: people.size, events: rows.length };
+}
+
+type ProgressRow = { event_type: string | null; anonymous_user_id: string | null; session_id: string | null };
+
+function emptyCheckoutProgress(): CheckoutProgress {
+  return {
+    steps: Object.fromEntries(CHECKOUT_PROGRESS_EVENT_TYPES.map((type) => [type, { sessions: 0, people: 0, events: 0 }])) as Record<CheckoutProgressEventType, CheckoutProgressStep>,
+  };
+}
+
+/** Counts each checkout progress event and its distinct sessions/people without retaining any form values. */
+export function countCheckoutProgress(rows: ProgressRow[]): CheckoutProgress {
+  const progress = emptyCheckoutProgress();
+  const sessions = new Map<CheckoutProgressEventType, Set<string>>();
+  const people = new Map<CheckoutProgressEventType, Set<string>>();
+  for (const type of CHECKOUT_PROGRESS_EVENT_TYPES) {
+    sessions.set(type, new Set());
+    people.set(type, new Set());
+  }
+  for (const row of rows) {
+    if (!CHECKOUT_PROGRESS_EVENT_TYPES.includes(row.event_type as CheckoutProgressEventType)) continue;
+    const type = row.event_type as CheckoutProgressEventType;
+    progress.steps[type].events += 1;
+    if (row.session_id) sessions.get(type)?.add(row.session_id);
+    if (row.anonymous_user_id) people.get(type)?.add(row.anonymous_user_id);
+  }
+  for (const type of CHECKOUT_PROGRESS_EVENT_TYPES) {
+    progress.steps[type].sessions = sessions.get(type)?.size ?? 0;
+    progress.steps[type].people = people.get(type)?.size ?? 0;
+  }
+  return progress;
 }
 
 const PAGE = 1000;
@@ -42,4 +89,26 @@ export async function loadCheckoutStarts(startMs: number, endMs: number): Promis
     return null;
   }
   return countCheckoutStarts(rows);
+}
+
+/** Loads the privacy-safe progress events used by the checkout funnel table. */
+export async function loadCheckoutProgress(startMs: number, endMs: number): Promise<CheckoutProgress | null> {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return countCheckoutProgress([]);
+  const from = new Date(startMs).toISOString();
+  const to = new Date(endMs).toISOString();
+  const rows: ProgressRow[] = [];
+  try {
+    for (let offset = 0; offset < MAX_ROWS; offset += PAGE) {
+      const page = await supabaseRest<ProgressRow[]>(
+        `site_events?select=event_type,anonymous_user_id,session_id&event_type=in.(${CHECKOUT_PROGRESS_EVENT_TYPES.join(",")})&excluded=not.is.true&created_at=gte.${encodeURIComponent(from)}&created_at=lt.${encodeURIComponent(to)}&order=created_at.asc&limit=${PAGE}&offset=${offset}`,
+        { noStore: true },
+      );
+      rows.push(...page);
+      if (page.length < PAGE) break;
+    }
+  } catch (error) {
+    console.warn("Street checkout progress unavailable", error instanceof Error ? error.message : error);
+    return null;
+  }
+  return countCheckoutProgress(rows);
 }

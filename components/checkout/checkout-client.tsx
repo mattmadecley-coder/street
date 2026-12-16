@@ -194,6 +194,10 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const [error, setError] = useState("");
   const attempt = useRef<Attempt | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const addressTracked = useRef(false);
+  const shippingQuoteKey = useRef("");
+  const paymentReadyTracked = useRef(false);
+  const fieldProgressKey = useRef("");
   const addressComplete = Boolean(
     address.name.trim() && address.line1.trim() && address.city.trim() &&
     address.state.trim() && address.postalCode.trim() && address.country,
@@ -204,25 +208,99 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const closed = meta?.checkoutOpen === false;
   const emailValid = EMAIL.test(email.trim());
   const canPay = Boolean(stripe && elements) && !paying && !quoting && !quoteError && !hasIssues && !closed && quote.totalCents >= 50;
+  const acknowledgementsReady = (!quote.hasPreorder || preorderOk) && (!quote.dutiesApply || dutiesOk);
+  const completedFields = [
+    emailValid ? "email" : null,
+    address.name.trim() ? "name" : null,
+    address.line1.trim() ? "address" : null,
+    address.city.trim() ? "city" : null,
+    address.state.trim() ? "state" : null,
+    address.postalCode.trim() ? "postal_code" : null,
+    paymentComplete ? "card" : null,
+  ].filter((field): field is string => Boolean(field));
+
+  useEffect(() => {
+    const key = completedFields.join(",");
+    if (key === fieldProgressKey.current || !completedFields.length) return;
+    const previous = new Set(fieldProgressKey.current ? fieldProgressKey.current.split(",") : []);
+    fieldProgressKey.current = key;
+    void trackStreetEvent("checkout_field_progress", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { completedFields: completedFields.length, requiredFields: 7, newlyCompleted: completedFields.filter((field) => !previous.has(field)) },
+    });
+  }, [completedFields, quote.totalCents]);
+
+  useEffect(() => {
+    if (!addressComplete || addressTracked.current) return;
+    addressTracked.current = true;
+    void trackStreetEvent("checkout_address_completed", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { requiredFields: 5 },
+    });
+  }, [addressComplete, quote.totalCents]);
+
+  useEffect(() => {
+    if (!addressComplete || quoting || quoteError || quote.groups.some((group) => !group.shipping)) return;
+    const key = `${quote.shippingCents}:${quote.taxCents}:${quote.totalCents}:${quote.groups.length}`;
+    if (shippingQuoteKey.current === key) return;
+    shippingQuoteKey.current = key;
+    void trackStreetEvent("checkout_shipping_quoted", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { shippingCents: quote.shippingCents, taxCents: quote.taxCents, groups: quote.groups.length },
+    });
+  }, [addressComplete, quote, quoting, quoteError]);
+
+  useEffect(() => {
+    if (!paymentComplete || !addressComplete || !emailValid || !acknowledgementsReady || paymentReadyTracked.current) return;
+    paymentReadyTracked.current = true;
+    void trackStreetEvent("checkout_payment_ready", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { shippingQuoted: !quote.groups.some((group) => !group.shipping) },
+    });
+  }, [paymentComplete, addressComplete, emailValid, acknowledgementsReady, quote.totalCents, quote.groups]);
+
+  const trackValidationFailure = useCallback((reason: string) => {
+    void trackStreetEvent("checkout_validation_failed", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { reason },
+    });
+  }, [quote.totalCents]);
+
+  const trackPaymentFailure = useCallback((stage: string, reason: string, code?: string) => {
+    void trackStreetEvent("checkout_payment_failed", {
+      price: quote.totalCents / 100,
+      sourceComponent: "checkout",
+      metadata: { stage, reason, code: code || undefined },
+    });
+  }, [quote.totalCents]);
 
   const pay = useCallback(async () => {
     if (!stripe || !elements || !canPay) return;
     setError("");
     if (!emailValid) {
       setError("Enter a valid email address.");
+      trackValidationFailure("email_invalid");
       emailRef.current?.focus();
       return;
     }
     if (!addressComplete) {
       setError("Enter your full delivery address.");
+      trackValidationFailure("address_incomplete");
       return;
     }
     if (quote.hasPreorder && !preorderOk) {
       setError("Please confirm the pre-order note below.");
+      trackValidationFailure("preorder_ack_missing");
       return;
     }
     if (quote.dutiesApply && !dutiesOk) {
       setError("Please confirm the import duties note below.");
+      trackValidationFailure("duties_ack_missing");
       return;
     }
     setPaying(true);
@@ -230,10 +308,17 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
       const card = elements.getElement(CardElement);
       if (!card || !paymentComplete) {
         setError("Enter your card details.");
+        trackValidationFailure("card_incomplete");
         return;
       }
       const signature = JSON.stringify([quote.totalCents, quote.lines.map((l) => [l.productId, l.variantId, l.quantity, l.note]), email.trim().toLowerCase(), address, note, preorderOk, dutiesOk]);
       let current = attempt.current;
+      const retry = Boolean(current && current.signature === signature);
+      void trackStreetEvent("checkout_payment_attempted", {
+        price: quote.totalCents / 100,
+        sourceComponent: "checkout",
+        metadata: { retry, shippingQuoted: !quote.groups.some((group) => !group.shipping) },
+      });
       if (current && current.signature === signature) {
         const response = await fetch("/api/checkout/quote", {
           method: "POST",
@@ -265,6 +350,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         const data = (await response.json().catch(() => null)) as { error?: string; clientSecret?: string; orderId?: string; token?: string; returnUrl?: string; changed?: boolean; quote?: PublicQuote } | null;
         if (!response.ok || !data?.clientSecret || !data.orderId || !data.token || !data.returnUrl) {
           setError(data?.error ?? "We could not start your payment. Please try again.");
+          trackPaymentFailure("intent", data?.changed ? "quote_changed" : "intent_rejected");
           if (data?.changed || data?.quote?.issues?.length) window.dispatchEvent(new Event("street:requote"));
           return;
         }
@@ -295,13 +381,21 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         window.location.assign(current.returnUrl);
         return;
       }
-      if (result.error) setError(result.error.message ?? "Your payment did not go through.");
+      if (result.error) {
+        setError(result.error.message ?? "Your payment did not go through.");
+        trackPaymentFailure("stripe", result.error.type ?? "payment_failed", result.error.code);
+      } else {
+        const status = result.paymentIntent?.status ?? "payment_incomplete";
+        setError("Your payment is still being confirmed. Please check your email before trying again.");
+        trackPaymentFailure("stripe", status);
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
+      trackPaymentFailure("unexpected", "request_failed");
     } finally {
       setPaying(false);
     }
-  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note, marketingOptIn]);
+  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note, marketingOptIn, paymentComplete, trackValidationFailure, trackPaymentFailure]);
 
   return (
     <div className="co-layout">
@@ -309,7 +403,23 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         <Summary quote={quote} quoting={quoting} />
       </aside>
 
-      <form className="co-form" onSubmit={(event) => { event.preventDefault(); void pay(); }} noValidate>
+      <form className="co-form" onSubmit={(event) => {
+        event.preventDefault();
+        void trackStreetEvent("checkout_submit_clicked", {
+          price: quote.totalCents / 100,
+          sourceComponent: "checkout",
+          metadata: {
+            ready: canPay && paymentComplete && addressComplete && emailValid && acknowledgementsReady,
+            paymentComplete,
+            addressComplete,
+            emailValid,
+            acknowledgementsReady,
+            quoting,
+            quoteIssues: quote.issues.length,
+          },
+        });
+        void pay();
+      }} noValidate>
         {meta?.testMode ? <p className="co-test" role="note">Test mode: payments are not real. Use card 4242 4242 4242 4242, any future date, any code.</p> : null}
         {closed ? <p className="co-alert" role="alert">Checkout is closed right now. Please try again soon.</p> : null}
         {quoteError ? <p className="co-alert" role="alert">{quoteError}</p> : null}
@@ -384,7 +494,13 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         </p>
 
         <div className="co-pay-bar">
-          <button type="submit" className="co-pay" disabled={!canPay} data-ready={paymentComplete && addressComplete && emailValid ? "yes" : "no"}>
+          <button type="submit" className="co-pay" disabled={!canPay} data-ready={paymentComplete && addressComplete && emailValid ? "yes" : "no"} onClick={() => {
+            void trackStreetEvent("checkout_complete_order_clicked", {
+              price: quote.totalCents / 100,
+              sourceComponent: "checkout",
+              metadata: { ready: canPay && paymentComplete && addressComplete && emailValid && acknowledgementsReady },
+            });
+          }}>
             {paying ? "Processing…" : quoting ? "Updating total…" : "Complete order"}
           </button>
         </div>
