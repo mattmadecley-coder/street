@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getAllProductSitemapEntries, getBrandDirectory } from "@/lib/catalog-store";
 import { listCollections } from "@/lib/collections-store";
 import { getSeoLandingPages } from "@/lib/seo-landing-pages";
+import { resolveSitemapId } from "@/lib/sitemap-index";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com";
 
@@ -19,9 +20,10 @@ export async function generateSitemaps() {
   return Array.from({ length: pageCount }, (_, id) => ({ id }));
 }
 
-export default async function sitemap({ id = 0 }: { id?: number } = {}): Promise<MetadataRoute.Sitemap> {
+export default async function sitemap({ id = 0 }: { id?: number | Promise<string> } = {}): Promise<MetadataRoute.Sitemap> {
   const products = await getAllProductSitemapEntries();
-  const start = id * PRODUCTS_PER_SITEMAP;
+  const sitemapId = await resolveSitemapId(id);
+  const start = sitemapId * PRODUCTS_PER_SITEMAP;
   const productRoutes: MetadataRoute.Sitemap = products.slice(start, start + PRODUCTS_PER_SITEMAP).map((product) => ({
     url: `${siteUrl}/products/${product.slug}`,
     lastModified: product.lastSyncedAt,
@@ -30,7 +32,7 @@ export default async function sitemap({ id = 0 }: { id?: number } = {}): Promise
   }));
 
   // Static, collection and brand routes only need to appear once.
-  if (id !== 0) return productRoutes;
+  if (sitemapId !== 0) return productRoutes;
 
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${siteUrl}/`, changeFrequency: "daily", priority: 1 },
