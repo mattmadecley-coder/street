@@ -1,7 +1,3 @@
-import { streetPrices } from "@/lib/pricing";
-import { keptOutFilter } from "@/lib/store-rules";
-import { brandSlugsOf } from "@/lib/catalog-params";
-import { extractFulfillment, manualFulfillment } from "@/lib/fulfillment";
 import type { StreetProduct } from "@/lib/catalog";
 import {
   balanceProductsByBrand,
@@ -18,9 +14,9 @@ import { hasSupabaseCatalog, supabaseRest, supabaseRestAll, supabaseRestPage } f
 
 export { balanceProductsByBrand, balanceProductsForRelevance, filterProductsForSearch, rankProductsForSearch } from "@/lib/catalog-ranking";
 
-type BrandRow = { slug: string; name: string; ship_flat_rate_cents?: number | null; ship_countries?: string[] | null; resale_enabled?: boolean | null } | null;
+type BrandRow = { slug: string; name: string } | null;
 type ImageRow = { source_url: string; sort_order: number };
-type VariantRow = { external_id: string; title?: string | null; price?: string | number; compare_at_price?: string | number | null; street_price?: string | number | null; street_compare_at_price?: string | number | null; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; image_url?: string | null };
+type VariantRow = { external_id: string; title?: string | null; price?: string | number; compare_at_price?: string | number | null; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; image_url?: string | null };
 type ProductRow = {
   id: string;
   handle: string;
@@ -29,15 +25,8 @@ type ProductRow = {
   source_url: string;
   price: string | number;
   compare_at_price: string | number | null;
-  street_price?: string | number | null;
-  street_compare_at_price?: string | number | null;
   stock_status: "in_stock" | "sold_out";
   is_preorder: boolean;
-  ship_manual_override?: boolean | null;
-  fulfillment_type?: string | null;
-  ship_days_min?: number | null;
-  ship_days_max?: number | null;
-  ship_note?: string | null;
   category: string;
   tags: string[];
   colors: string[];
@@ -96,17 +85,17 @@ export type CatalogPageFilters = {
   category?: string;
   type?: string;
   detail?: string;
+  tags?: string[];
   color?: string;
   size?: string;
   availability?: string;
-  /** Only items with a marked-down price. Ignored when searching (the search function has no such filter). */
   sale?: boolean;
   min?: number;
   max?: number;
   sort?: string;
 };
 
-export type CatalogPage = { correctedQuery?: string; products: StreetProduct[]; total: number; page: number; pageSize: number };
+export type CatalogPage = { products: StreetProduct[]; total: number; page: number; pageSize: number; correctedQuery?: string };
 
 export const CATALOG_PAGE_SIZE = 50;
 
@@ -141,7 +130,7 @@ export function normalizeCatalogSort(value?: string): CatalogSort {
 const number = (value: string | number | null | undefined) => Number(value ?? 0);
 
 function toVariantSummary(row: VariantRow) {
-  return { externalId: row.external_id, title: row.title ?? "", ...streetPrices(row), available: Boolean(row.available), option1: row.option1 ?? undefined, option2: row.option2 ?? undefined, option3: row.option3 ?? undefined, imageUrl: row.image_url ?? undefined };
+  return { externalId: row.external_id, title: row.title ?? "", price: number(row.price), compareAtPrice: row.compare_at_price == null ? undefined : number(row.compare_at_price), available: Boolean(row.available), option1: row.option1 ?? undefined, option2: row.option2 ?? undefined, option3: row.option3 ?? undefined, imageUrl: row.image_url ?? undefined };
 }
 
 function toStreetProduct(row: ProductRow): StreetProduct {
@@ -153,12 +142,11 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     handle: row.handle,
     brandSlug: row.brands?.slug ?? "brand",
     brandName: row.brands?.name ?? "Unknown brand",
-    brandShipping: row.brands?.ship_flat_rate_cents == null ? undefined : { cents: row.brands.ship_flat_rate_cents, countries: row.brands.ship_countries ?? null },
-    resaleEnabled: row.brands?.resale_enabled !== false,
     title: row.title,
     description: row.description,
     sourceUrl: row.source_url,
-    ...streetPrices(row),
+    price: number(row.price),
+    compareAtPrice: row.compare_at_price === null ? undefined : number(row.compare_at_price),
     stockStatus: row.stock_status,
     isPreorder: row.is_preorder,
     primaryImage: row.primary_image_url ?? images[0] ?? "",
@@ -175,7 +163,6 @@ function toStreetProduct(row: ProductRow): StreetProduct {
     streetDetail: row.street_detail ?? undefined,
     variantCount: variants.length,
     variants: variants.map(toVariantSummary),
-    fulfillment: manualFulfillment(row) ?? extractFulfillment({ title: row.title, tags: row.tags ?? [], description: row.description, variantAvailability: variants.map((variant) => Boolean(variant.available)) }),
   };
 }
 
@@ -201,7 +188,7 @@ function arrayContains(value: string) {
 }
 
 const LISTING_SELECT = [
-  "id", "handle", "title", "description", "source_url", "price", "compare_at_price", "street_price", "street_compare_at_price", "stock_status", "is_preorder", "category", "tags", "colors", "sizes", "primary_image_url", "last_synced_at", "created_at", "updated_at", "street_group", "street_category", "street_type", "street_detail", "brands!inner(slug,name)", "product_images(source_url,sort_order)", "product_variants(external_id)",
+  "id", "handle", "title", "description", "source_url", "price", "compare_at_price", "stock_status", "is_preorder", "category", "tags", "colors", "sizes", "primary_image_url", "last_synced_at", "created_at", "updated_at", "street_group", "street_category", "street_type", "street_detail", "brands!inner(slug,name)", "product_images(source_url,sort_order)", "product_variants(external_id)",
 ].join(",");
 const BALANCE_SELECT = "id,brands!inner(slug,name)";
 const SEARCH_SELECT = "id,title,description,category,tags,colors,street_group,street_category,street_type,street_detail,brands!inner(slug,name)";
@@ -212,31 +199,19 @@ function productPath(filters: CatalogPageFilters, select = LISTING_SELECT) {
   params.set("select", select);
   params.set("is_active", "eq.true");
   params.set("is_hidden", "eq.false");
-  // Items with no photo or no price are not sold: a shopper cannot judge them and the price would be wrong.
-  params.append("primary_image_url", "not.is.null");
-  params.append("primary_image_url", "neq.");
-  params.set("street_price", "gt.0");
-  params.set("or", keptOutFilter());
-  params.set("order", sort === "price-low" ? "street_price.asc,id.asc" : sort === "price-high" ? "street_price.desc,id.desc" : "updated_at.desc,id.desc");
+  params.set("order", sort === "price-low" ? "price.asc,id.asc" : sort === "price-high" ? "price.desc,id.desc" : "updated_at.desc,id.desc");
 
-  // Brands switched off for sale never show in the shop grid, shelves or search.
-  params.set("brands.resale_enabled", "eq.true");
-  if (filters.brand) {
-    const slugs = brandSlugsOf(filters.brand);
-    // Several brands: any of them. A value with no usable brand matches nothing.
-    params.set("brands.slug", slugs.length > 1 ? `in.(${slugs.join(",")})` : `eq.${slugs[0] ?? "-"}`);
-  }
+  if (filters.brand) params.set("brands.slug", `eq.${filters.brand}`);
   if (filters.group) params.set("street_group", `eq.${filters.group}`);
   if (filters.category) params.set("street_category", `eq.${filters.category}`);
   if (filters.type) params.set("street_type", `eq.${filters.type}`);
   if (filters.detail) params.set("street_detail", `eq.${filters.detail}`);
+  if (filters.tags?.length) params.set("street_tags", `cs.{${filters.tags.map((tag) => tag.replace(/[\\\"]/g, "\\$&")).join(",")}}`);
   if (filters.color) params.set("colors", arrayContains(filters.color));
   if (filters.size) params.set("sizes", arrayContains(filters.size));
   if (filters.availability !== "all") params.set("stock_status", "eq.in_stock");
-  // The stored sale price is only filled in when it is higher than the current price, so "has one" means "on sale".
-  if (filters.sale) params.set("street_compare_at_price", "not.is.null");
-  if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("street_price", `gte.${filters.min}`);
-  if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("street_price", `lte.${filters.max}`);
+  if (typeof filters.min === "number" && Number.isFinite(filters.min) && filters.min > 0) params.append("price", `gte.${filters.min}`);
+  if (typeof filters.max === "number" && Number.isFinite(filters.max) && filters.max > 0) params.append("price", `lte.${filters.max}`);
 
   return `products?${params.toString()}`;
 }
@@ -246,11 +221,6 @@ function selectedProductsPath(ids: string[]) {
   params.set("select", LISTING_SELECT);
   params.set("is_active", "eq.true");
   params.set("is_hidden", "eq.false");
-  params.append("primary_image_url", "not.is.null");
-  params.append("primary_image_url", "neq.");
-  params.set("street_price", "gt.0");
-  params.set("or", keptOutFilter());
-  params.set("brands.resale_enabled", "eq.true");
   params.set("id", `in.(${ids.join(",")})`);
   return `products?${params.toString()}`;
 }
@@ -263,29 +233,13 @@ function selectedProductsPath(ids: string[]) {
  * on any failure so the caller can use the slower in-memory path -- this
  * keeps search itself the fast path without ever hard-depending on it.
  */
-/** The search function takes one brand, so several picked brands are searched one by one and merged by rank. */
 async function searchProductsRanked(tsQuery: string, filters: CatalogPageFilters): Promise<RankedSearchEntry[] | null> {
-  const slugs = brandSlugsOf(filters.brand);
-  if (slugs.length < 2) return searchProductsRankedForBrand(tsQuery, filters, slugs[0] ?? (filters.brand ? "-" : undefined));
-  const parts = await Promise.all(slugs.map((slug) => searchProductsRankedForBrand(tsQuery, filters, slug)));
-  if (parts.some((part) => part === null)) return null;
-  const seen = new Set<string>();
-  const merged: RankedSearchEntry[] = [];
-  for (const entry of (parts as RankedSearchEntry[][]).flat().sort((a, b) => b.rank - a.rank)) {
-    if (seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    merged.push(entry);
-  }
-  return merged.slice(0, CANDIDATE_SCAN_CAP);
-}
-
-async function searchProductsRankedForBrand(tsQuery: string, filters: CatalogPageFilters, brand: string | undefined): Promise<RankedSearchEntry[] | null> {
   try {
     const rows = await supabaseRest<Array<{ id: string; brand_slug: string | null; rank: number }>>("rpc/search_products_ranked", {
       method: "POST",
       body: {
         p_tsquery: tsQuery,
-        p_brand: brand ?? null,
+        p_brand: filters.brand ?? null,
         p_group: filters.group ?? null,
         p_category: filters.category ?? null,
         p_type: filters.type ?? null,
@@ -315,7 +269,7 @@ let searchBrandsCache: { at: number; brands: SearchBrand[] } | null = null;
 async function getSearchBrands(): Promise<SearchBrand[]> {
   if (searchBrandsCache && Date.now() - searchBrandsCache.at < SEARCH_BRANDS_TTL_MS) return searchBrandsCache.brands;
   try {
-    const rows = await supabaseRest<Array<{ slug: string; name: string }>>("brands?select=slug,name&is_active=eq.true&resale_enabled=eq.true&limit=1000");
+    const rows = await supabaseRest<Array<{ slug: string; name: string }>>("brands?select=slug,name&is_active=eq.true&limit=1000");
     const brands = rows.filter((row) => row.slug && row.name).map((row) => ({ slug: row.slug, name: row.name }));
     searchBrandsCache = { at: Date.now(), brands };
     return brands;
@@ -327,7 +281,7 @@ async function getSearchBrands(): Promise<SearchBrand[]> {
 
 async function getProductPopularityScores() {
   try {
-    const rows = await supabaseRestAll<PopularityRow[]>("catalog_product_popularity?select=product_id,popularity_score&order=product_id.asc");
+    const rows = await supabaseRestAll<PopularityRow[]>("catalog_product_popularity?select=product_id,popularity_score");
     return new Map(rows.map((row) => [row.product_id, number(row.popularity_score)]));
   } catch (error) {
     console.error("Street product popularity read failed", error);
@@ -394,7 +348,6 @@ export async function getCatalogPage(filters: CatalogPageFilters): Promise<Catal
           sort === "best-sellers" ? getProductPopularityScores() : Promise.resolve(null),
         ]);
         let ranked = firstRanked;
-        let correctedQuery: string | undefined;
         // Nothing matched: retry once with obvious typos fixed ("hoddie" ->
         // "hoodie"). Only runs on an empty result, so normal searches pay nothing.
         // Also runs when the result is thin (< 24) and a word looks misspelled
@@ -404,18 +357,15 @@ export async function getCatalogPage(filters: CatalogPageFilters): Promise<Catal
           const correctedTsQuery = corrected ? buildSearchTsQuery(corrected, searchBrands) : null;
           if (correctedTsQuery && correctedTsQuery !== tsQuery) {
             const retry = await searchProductsRanked(correctedTsQuery, filters);
-            if (corrected && retry && retry.length > ranked.length) {
-              ranked = retry;
-              correctedQuery = corrected;
-            }
+            if (retry && retry.length > ranked.length) ranked = retry;
           }
         }
         if (ranked) {
           if (sort === "best-sellers" && scores) {
             const sorted = [...ranked].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || b.rank - a.rank);
-            return { ...await hydrateCandidatePage(sorted, requestedPage), correctedQuery };
+            return hydrateCandidatePage(sorted, requestedPage);
           }
-          return { ...await hydrateCandidatePage(balanceRankedEntriesForRelevance(ranked), requestedPage), correctedQuery };
+          return hydrateCandidatePage(balanceRankedEntriesForRelevance(ranked), requestedPage);
         }
       }
     }
@@ -511,7 +461,7 @@ export async function getStoredProduct(slug: string): Promise<StreetProduct | nu
   if (!brandSlug || !handle) return null;
 
   const params = new URLSearchParams();
-  params.set("select", "*,brands!inner(slug,name,resale_enabled,ship_flat_rate_cents,ship_countries),product_images(source_url,sort_order),product_variants(*)");
+  params.set("select", "*,brands!inner(slug,name),product_images(source_url,sort_order),product_variants(*)");
   params.set("brands.slug", `eq.${brandSlug}`);
   params.set("handle", `eq.${handle}`);
   params.set("is_active", "eq.true");
@@ -527,3 +477,4 @@ export async function getStoredProduct(slug: string): Promise<StreetProduct | nu
     return null;
   }
 }
+

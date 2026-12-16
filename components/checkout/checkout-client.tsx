@@ -2,8 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { loadStripe } from "@stripe/stripe-js";
-import { AddressElement, Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
+// Use the pure loader here. The default @stripe/stripe-js entry point starts
+// loading Stripe.js as soon as the module is imported. On a client-rendered
+// Next page that can race the React Elements provider and leave its promise
+// pending forever, which results in empty Address/Payment containers.
+import { loadStripe } from "@stripe/stripe-js/pure";
+import { CardElement, Elements, useElements, useStripe } from "@stripe/react-stripe-js";
 import { CatalogImage } from "@/components/catalog-image";
 import { useCart } from "@/components/cart-context";
 import { trackStreetEvent } from "@/components/analytics-tracker";
@@ -48,6 +52,7 @@ function readAttribution() {
 export function CheckoutClient({ publishableKey, initialEmail }: { publishableKey: string | null; initialEmail: string }) {
   const { items, ready } = useCart();
   const stripePromise = useMemo(() => (publishableKey ? loadStripe(publishableKey) : null), [publishableKey]);
+  const [stripeState, setStripeState] = useState<"loading" | "ready" | "error">(publishableKey ? "loading" : "error");
   const [address, setAddress] = useState<Address>(EMPTY_ADDRESS);
   const [meta, setMeta] = useState<QuoteMeta | null>(null);
   const [quote, setQuote] = useState<PublicQuote | null>(null);
@@ -64,6 +69,21 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
     ? { ...address, phone: "" }
     : { country: address.country, state: address.state, postalCode: address.postalCode };
   const quoteKey = JSON.stringify([cartLines, destination, refresh]);
+
+  useEffect(() => {
+    if (!stripePromise) {
+      setStripeState("error");
+      return;
+    }
+    let active = true;
+    setStripeState("loading");
+    stripePromise.then((stripe) => {
+      if (active) setStripeState(stripe ? "ready" : "error");
+    }).catch(() => {
+      if (active) setStripeState("error");
+    });
+    return () => { active = false; };
+  }, [stripePromise]);
 
   // The server said the price changed while paying: get a fresh quote.
   useEffect(() => {
@@ -130,24 +150,24 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
       </div>
     );
   }
-  if (!publishableKey || !stripePromise) {
+  if (!publishableKey || !stripePromise || stripeState === "error") {
     return (
       <div className="co-empty">
-        <h1>Checkout is not open yet</h1>
-        <p>We are getting payments ready. Please check back soon.</p>
+        <h1>Checkout is temporarily unavailable</h1>
+        <p>We couldn’t load the secure payment form. Please refresh and try again.</p>
         <Link className="co-button" href="/cart">Back to cart</Link>
       </div>
     );
+  }
+  if (stripeState === "loading") {
+    return <div className="co-loading" aria-busy="true">Loading secure checkout…</div>;
   }
   if (!quote || firstAmount == null) {
     return <div className="co-loading" aria-busy="true">{quoteError || "Getting your total…"}</div>;
   }
 
   return (
-    <Elements
-      stripe={stripePromise}
-      options={{ mode: "payment", amount: Math.max(50, firstAmount), currency: "usd", appearance: APPEARANCE, paymentMethodCreation: "manual" }}
-    >
+    <Elements stripe={stripePromise} options={{ appearance: APPEARANCE }}>
       <CheckoutForm quote={quote} meta={meta} quoting={quoting} quoteError={quoteError} setAddress={setAddress} initialEmail={initialEmail} address={address} />
     </Elements>
   );
@@ -167,7 +187,6 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const [email, setEmail] = useState(initialEmail);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [note, setOrderNote] = useState("");
-  const [addressComplete, setAddressComplete] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [preorderOk, setPreorderOk] = useState(false);
   const [dutiesOk, setDutiesOk] = useState(false);
@@ -175,11 +194,10 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const [error, setError] = useState("");
   const attempt = useRef<Attempt | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
-
-  // Keep the payment form's amount in step with the real total (shipping changes with the address).
-  useEffect(() => {
-    if (elements && quote.totalCents >= 50) elements.update({ amount: quote.totalCents });
-  }, [elements, quote.totalCents]);
+  const addressComplete = Boolean(
+    address.name.trim() && address.line1.trim() && address.city.trim() &&
+    address.state.trim() && address.postalCode.trim() && address.country,
+  );
 
   const waitingForShipping = quote.groups.some(group => !group.shipping);
   const hasIssues = quote.issues.length > 0;
@@ -209,9 +227,9 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     }
     setPaying(true);
     try {
-      const submitted = await elements.submit();
-      if (submitted.error) {
-        setError(submitted.error.message ?? "Check your payment details.");
+      const card = elements.getElement(CardElement);
+      if (!card || !paymentComplete) {
+        setError("Enter your card details.");
         return;
       }
       const signature = JSON.stringify([quote.totalCents, quote.lines.map((l) => [l.productId, l.variantId, l.quantity, l.note]), email.trim().toLowerCase(), address, note, preorderOk, dutiesOk]);
@@ -266,11 +284,17 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         phone: address.phone || undefined,
         address: { line1: address.line1, line2: address.line2 || undefined, city: address.city, state: address.state || undefined, postal_code: address.postalCode || undefined, country: address.country },
       };
-      const result = await stripe.confirmPayment({
-        elements,
-        clientSecret: current.clientSecret,
-        confirmParams: { return_url: current.returnUrl, receipt_email: email.trim(), payment_method_data: { billing_details: billing } },
+      const result = await stripe.confirmCardPayment(current.clientSecret, {
+        payment_method: {
+          card,
+          billing_details: billing,
+        },
+        receipt_email: email.trim(),
       });
+      if (!result.error && result.paymentIntent?.status === "succeeded") {
+        window.location.assign(current.returnUrl);
+        return;
+      }
       if (result.error) setError(result.error.message ?? "Your payment did not go through.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.");
@@ -309,23 +333,17 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
         <section className="co-section">
           <h2>Delivery</h2>
-          <AddressElement
-            options={{ mode: "shipping", fields: { phone: "always" }, validation: { phone: { required: "never" } } }}
-            onChange={(event) => {
-              setAddressComplete(event.complete);
-              const v = event.value;
-              setAddress({
-                name: v.name ?? "",
-                phone: v.phone ?? "",
-                line1: v.address.line1 ?? "",
-                line2: v.address.line2 ?? "",
-                city: v.address.city ?? "",
-                state: v.address.state ?? "",
-                postalCode: v.address.postal_code ?? "",
-                country: v.address.country || "US",
-              });
-            }}
-          />
+          <label className="co-field"><span>Full name</span><input autoComplete="name" value={address.name} onChange={(event) => setAddress({ ...address, name: event.target.value })} required /></label>
+          <label className="co-field"><span>Address</span><input autoComplete="address-line1" value={address.line1} onChange={(event) => setAddress({ ...address, line1: event.target.value })} required /></label>
+          <label className="co-field"><span>Apartment, suite, unit <span className="co-optional">optional</span></span><input autoComplete="address-line2" value={address.line2} onChange={(event) => setAddress({ ...address, line2: event.target.value })} /></label>
+          <div className="co-field-row">
+            <label className="co-field"><span>City</span><input autoComplete="address-level2" value={address.city} onChange={(event) => setAddress({ ...address, city: event.target.value })} required /></label>
+            <label className="co-field"><span>State</span><input autoComplete="address-level1" value={address.state} onChange={(event) => setAddress({ ...address, state: event.target.value })} required /></label>
+          </div>
+          <div className="co-field-row">
+            <label className="co-field"><span>ZIP code</span><input autoComplete="postal-code" inputMode="numeric" value={address.postalCode} onChange={(event) => setAddress({ ...address, postalCode: event.target.value })} required /></label>
+            <label className="co-field"><span>Phone <span className="co-optional">optional</span></span><input autoComplete="tel" type="tel" value={address.phone} onChange={(event) => setAddress({ ...address, phone: event.target.value })} /></label>
+          </div>
           {addressComplete ? <div className="co-delivery-estimate">
             <strong>Estimated delivery</strong>
             <span>{deliveryEstimate(quote)}</span>
@@ -343,16 +361,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
         <section className="co-section">
           <h2>Payment</h2>
-          <PaymentElement
-            options={{
-              layout: { type: "accordion", defaultCollapsed: false, radios: "never", spacedAccordionItems: true },
-              paymentMethodOrder: ["apple_pay", "google_pay", "card"],
-              fields: { billingDetails: { name: "never", email: "never", phone: "never", address: "never" } },
-              // We already ask for the email above, so no second "save my info with Link" box.
-              wallets: { link: "never" },
-            }}
-            onChange={(event) => setPaymentComplete(event.complete)}
-          />
+          <label className="co-field"><span>Card details</span><div className="co-card-element"><CardElement options={{ hidePostalCode: true }} onChange={(event) => setPaymentComplete(event.complete)} /></div></label>
           <p className="co-muted co-secure">Secure payment by Stripe. We never see your card number.</p>
         </section>
 

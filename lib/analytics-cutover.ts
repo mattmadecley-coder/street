@@ -1,12 +1,11 @@
 /**
- * The production rollout completed at this instant. Before it, Street sent
- * shoppers to brand checkouts; after it, Street's own checkout was live.
- *
- * Keep this boundary explicit instead of inferring it from event types: both
- * storefronts recorded page views and cart activity, while only the newer
- * storefront recorded Street checkout starts.
+ * The production checkout fix was verified healthy at this instant. Before
+ * it, shoppers could reach checkout but the Delivery and Stripe payment fields
+ * could be blank, so checkout and purchase rates from that period are not a
+ * reliable baseline. Keep this boundary explicit instead of inferring it from
+ * event types: both periods recorded page views and cart activity.
  */
-export const CHECKOUT_ROLLOUT_AT = "2026-12-14T22:06:00.000Z";
+export const CHECKOUT_ROLLOUT_AT = "2026-12-15T19:25:00.000Z";
 export const CHECKOUT_ROLLOUT_AT_MS = Date.parse(CHECKOUT_ROLLOUT_AT);
 
 export type CheckoutPhaseKey = "before" | "after";
