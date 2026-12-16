@@ -640,11 +640,45 @@ export async function syncSingleBrand(brand: StreetBrand, options?: { approveLar
       }
 
       const ids = new Map(saved.map((product) => [product.external_id, product.id]));
-      await Promise.all(saved.flatMap((product) => [supabaseRest(`product_images?product_id=eq.${product.id}`, { method: "DELETE", prefer: "return=minimal" }), supabaseRest(`product_variants?product_id=eq.${product.id}`, { method: "DELETE", prefer: "return=minimal" })]));
+      // Images are replaced as a set. Variants are upserted below before any
+      // stale rows are removed: a large catalog sync must never leave a
+      // product with no purchasable variants just because the final bulk
+      // request timed out (the failure that affected King Spider).
+      await Promise.all(saved.map((product) => supabaseRest(`product_images?product_id=eq.${product.id}`, { method: "DELETE", prefer: "return=minimal" })));
       const images = changedOrNew.flatMap((product) => { const productId = ids.get(product.externalId); return productId ? product.images.map((sourceUrl, sortOrder) => ({ product_id: productId, source_url: sourceUrl, sort_order: sortOrder, alt_text: product.title })) : []; });
       const variants = changedOrNew.flatMap((product) => { const productId = ids.get(product.externalId); return productId ? product.variants.map((variant) => ({ product_id: productId, external_id: variant.externalId, title: variant.title || null, price: variant.price, compare_at_price: variant.compareAtPrice ?? null, available: variant.available, option1: variant.option1 ?? null, option2: variant.option2 ?? null, option3: variant.option3 ?? null, image_url: variant.imageUrl ?? null })) : []; });
-      if (images.length) await supabaseRest("product_images", { method: "POST", body: images, prefer: "return=minimal" });
-      if (variants.length) await supabaseRest("product_variants", { method: "POST", body: variants, prefer: "return=minimal" });
+      if (images.length) {
+        await Promise.all(chunkIds(images, 250).map((chunk) => supabaseRest("product_images", { method: "POST", body: chunk, prefer: "return=minimal" })));
+      }
+      if (variants.length) {
+        // PostgREST and the proxy can reject a many-thousand-row request even
+        // when each individual row is valid. Keep requests bounded and merge
+        // by the product/variant key so existing rows remain available while
+        // the refresh is being written.
+        await Promise.all(chunkIds(variants, 250).map((chunk) => supabaseRest("product_variants?on_conflict=product_id,external_id", {
+          method: "POST",
+          body: chunk,
+          prefer: "resolution=merge-duplicates,return=minimal",
+        })));
+      }
+
+      // Remove variants that disappeared from the source only after every new
+      // variant was safely written. This makes a failed sync recoverable on
+      // the next attempt instead of creating a zero-variant product.
+      const staleDeletes: Promise<unknown>[] = [];
+      for (const product of changedOrNew) {
+        const productId = ids.get(product.externalId);
+        if (!productId) continue;
+        const previous = existingByExternalId.get(product.externalId) ?? relinkTarget(product);
+        const incoming = new Set(product.variants.map((variant) => variant.externalId));
+        const stale = (previous?.product_variants ?? []).map((variant) => variant.external_id).filter((externalId) => !incoming.has(externalId));
+        for (const chunk of chunkIds(stale, 100)) {
+          if (!chunk.length) continue;
+          const filter = chunk.map((externalId) => encodeURIComponent(externalId)).join(",");
+          staleDeletes.push(supabaseRest(`product_variants?product_id=eq.${productId}&external_id=in.(${filter})`, { method: "DELETE", prefer: "return=minimal" }));
+        }
+      }
+      if (staleDeletes.length) await Promise.all(staleDeletes);
     }
 
     // Last step: take only the products the feed dropped off the site. Seen
