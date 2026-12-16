@@ -158,8 +158,12 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
         const best = result.options[0];
         return [group.brandSlug, { name: best.name, cents: best.priceCents, source: "brand_rates", daysMin: best.transitDaysMin, daysMax: best.transitDaysMax }];
       }
+      // A provider can answer successfully without returning a usable rate.
+      // Keep the order purchasable by applying the configured store fallback.
+      return [group.brandSlug, fallback];
     } catch {
-      // A flat shipping price cannot establish the merchandise cost.
+      // Provider failures must not strand an otherwise valid paid checkout.
+      return [group.brandSlug, hasValidPostalCode ? fallback : null];
     }
     return [group.brandSlug, null];
   }));
