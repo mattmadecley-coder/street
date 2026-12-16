@@ -39,7 +39,14 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean, currency
     for (const variantId of image.variantIds ?? []) imageByVariantId.set(String(variantId), absoluteSrc(image.src));
   }
   const toUsd = (value: number) => convertMajorToUsd(value, currency) ?? 0;
-  const variants = (raw.variants ?? []).map((variant) => ({ externalId: String(variant.id), title: variant.title ?? [variant.option1, variant.option2, variant.option3].filter((value): value is string => typeof value === "string").join(" / "), price: toUsd(money(variant.price, cents)), compareAtPrice: variant.compare_at_price ? toUsd(money(variant.compare_at_price, cents)) : undefined, available: Boolean(variant.available), option1: variant.option1 ?? undefined, option2: variant.option2 ?? undefined, option3: variant.option3 ?? undefined, imageUrl: (variant.image_id != null ? imageById.get(String(variant.image_id)) : undefined) ?? imageByVariantId.get(String(variant.id)) }));
+  const variants = (raw.variants ?? []).map((variant) => {
+    const price = toUsd(money(variant.price, cents));
+    // A source can report an available SKU while omitting its price. It is
+    // not safe to expose that SKU as purchasable: checkout cannot charge a
+    // zero-dollar merchandise line. Keep it in the catalog for diagnostics,
+    // but make it unavailable until the next sync supplies a real price.
+    return { externalId: String(variant.id), title: variant.title ?? [variant.option1, variant.option2, variant.option3].filter((value): value is string => typeof value === "string").join(" / "), price, compareAtPrice: variant.compare_at_price ? toUsd(money(variant.compare_at_price, cents)) : undefined, available: Boolean(variant.available) && price > 0, option1: variant.option1 ?? undefined, option2: variant.option2 ?? undefined, option3: variant.option3 ?? undefined, imageUrl: (variant.image_id != null ? imageById.get(String(variant.image_id)) : undefined) ?? imageByVariantId.get(String(variant.id)) };
+  });
   const options = raw.options ?? [];
   const colorOption = options.find((option) => /color|colour/.test(option.name));
   const sizeOption = options.find((option) => /size/.test(option.name));
@@ -55,7 +62,8 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean, currency
   // should not trigger the pre-order acknowledgement in checkout.
   if (/pre[ -]?order/.test(haystack)) generated.add("pre-order");
   else if (/made[ -]?to[ -]?order/.test(haystack)) generated.add("made-to-order");
-  return { externalId: String(raw.id), handle: raw.handle, title: raw.title, description, sourceUrl: `${brand.storeUrl.replace(/\/$/, "")}/products/${raw.handle}`, price: variants[0]?.price ?? 0, compareAtPrice: variants[0]?.compareAtPrice, stockStatus: variants.some((variant) => variant.available) ? "in_stock" : "sold_out", isPreorder: generated.has("pre-order"), category: productCategory, tags: [...generated], images, colors: productColors, sizes, variants };
+  const firstPriced = variants.find((variant) => variant.price > 0);
+  return { externalId: String(raw.id), handle: raw.handle, title: raw.title, description, sourceUrl: `${brand.storeUrl.replace(/\/$/, "")}/products/${raw.handle}`, price: firstPriced?.price ?? 0, compareAtPrice: firstPriced?.compareAtPrice, stockStatus: variants.some((variant) => variant.available) ? "in_stock" : "sold_out", isPreorder: generated.has("pre-order"), category: productCategory, tags: [...generated], images, colors: productColors, sizes, variants };
 }
 
 // A brand site that hangs (never responds) would otherwise block an entire
@@ -308,7 +316,7 @@ function normalizeHydrationProduct(raw: Record<string, unknown>, sourceUrl: stri
       title: [sizeOption?.value, colorOption?.value].filter(Boolean).join(" / "),
       price: basePrice,
       compareAtPrice,
-      available: Boolean(variant.availableForSale ?? (quantity !== undefined && quantity > 0)),
+      available: Boolean(variant.availableForSale ?? (quantity !== undefined && quantity > 0)) && basePrice > 0,
       option1: sizeOption?.value,
       option2: colorOption?.value,
     };
@@ -333,7 +341,7 @@ function normalizeHydrationProduct(raw: Record<string, unknown>, sourceUrl: stri
     title,
     description,
     sourceUrl,
-    price: variants[0]?.price ?? basePrice,
+    price: variants.find((variant) => variant.price > 0)?.price ?? basePrice,
     compareAtPrice,
     stockStatus: variants.some((variant) => variant.available) ? "in_stock" : "sold_out",
     isPreorder: false,
@@ -357,7 +365,7 @@ function normalizeJsonLdProduct(raw: Record<string, unknown>, sourceUrl: string,
   const offersList: JsonLdOffer[] = Array.isArray(offersRaw) ? (offersRaw as JsonLdOffer[]) : offersRaw ? [offersRaw as JsonLdOffer] : [];
   const priceValues = offersList.map((offer) => Number(offer.price ?? offer.lowPrice ?? 0)).filter((value) => Number.isFinite(value) && value > 0);
   const price = priceValues.length ? (convertMajorToUsd(Math.min(...priceValues), currency) ?? 0) : 0;
-  const available = offersList.some((offer) => /InStock/i.test(String(offer.availability ?? "")));
+  const available = price > 0 && offersList.some((offer) => /InStock/i.test(String(offer.availability ?? "")));
 
   // Some sites' Product JSON-LD ends up listing every image on the site
   // rather than just this product's — cap it so a bug on their end can't
