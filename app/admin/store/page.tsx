@@ -5,7 +5,7 @@ import { SubmitButton } from "@/components/admin/submit-button";
 import { requireUser } from "@/lib/admin-guard";
 import { can } from "@/lib/admin-permissions";
 import { getCommerceSettings } from "@/lib/commerce-settings";
-import { cleanKey } from "@/lib/stripe-api";
+import { stripeMode, stripeWebhookSecret } from "@/lib/stripe-api";
 import { saveStoreSettingsAction } from "./actions";
 import { STORE_TABS } from "./tabs";
 import o from "@/app/admin/orders/orders.module.css";
@@ -29,9 +29,8 @@ export default async function AdminStorePage({ searchParams }: { searchParams: P
   const { notice, error } = await searchParams;
   const settings = await getCommerceSettings({ fresh: true });
 
-  const stripeKey = cleanKey(process.env.STRIPE_SECRET_KEY);
-  const stripeMode = stripeKey.startsWith("sk_live") || stripeKey.startsWith("rk_live") ? "live" : stripeKey ? "test" : "missing";
-  const hasWebhook = Boolean(process.env.STRIPE_WEBHOOK_SECRET);
+  const mode = stripeMode() ?? "missing";
+  const hasWebhook = Boolean(stripeWebhookSecret());
   const hasEmail = Boolean(process.env.RESEND_API_KEY);
   const hasAddress = Boolean(process.env.BRAND_REPORTS_MAILING_ADDRESS);
 
@@ -45,8 +44,8 @@ export default async function AdminStorePage({ searchParams }: { searchParams: P
       <section className={styles.section}>
         <div className={styles.sectionHead}><h2>Before real orders</h2></div>
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
-          <Setup ok={stripeMode !== "missing"} label="Payments" detail={stripeMode === "test" ? "Stripe is in test mode: only test cards work. Switch to live keys when you go live." : stripeMode === "live" ? "Stripe is live: real cards are charged." : "Add the Stripe keys in Coolify."} />
-          <Setup ok={hasWebhook} label="Stripe webhook" detail={hasWebhook ? "Stripe tells the store about payments, refunds and disputes." : "In Stripe, add a webhook to /api/webhooks/stripe, then put its signing secret in Coolify as STRIPE_WEBHOOK_SECRET."} />
+          <Setup ok={mode !== "missing"} label="Payments" detail={mode === "test" ? "Stripe is in test mode: only test cards work. Switch to live keys when you go live." : mode === "live" ? "Stripe is live: real cards are charged." : "Add the Stripe keys in Coolify."} />
+          <Setup ok={hasWebhook} label="Stripe webhook" detail={hasWebhook ? "Stripe tells the store about payments, refunds and disputes." : "In Stripe, add a webhook to /api/webhooks/stripe, then put its signing secret in Coolify as STRIPE_WEBHOOK_SECRET (or STRIPE_TEST_WEBHOOK_SECRET on staging)."} />
           <Setup ok={hasEmail} label="Email sending" detail={hasEmail ? "Order emails and sign-in codes can be sent." : "Add RESEND_API_KEY in Coolify. Until then no emails are sent, including sign-in codes and shipping updates."} />
           <Setup ok={hasAddress} label="Mailing address" detail={hasAddress ? "Added to the bottom of marketing emails." : "Add BRAND_REPORTS_MAILING_ADDRESS in Coolify (a real postal address for email rules)."} />
         </ul>

@@ -13,14 +13,14 @@ export function cleanKey(value: string | undefined): string {
 }
 
 export function stripeSecretKey(): string | null {
-  const key = cleanKey(process.env.STRIPE_SECRET_KEY);
+  const key = cleanKey(isStagingSite() ? (process.env.STRIPE_TEST_SECRET_KEY || process.env.STRIPE_SECRET_KEY) : process.env.STRIPE_SECRET_KEY);
   if (!key || !/^sk_(test|live)_/.test(key)) return null;
   if (isStagingSite() && key.startsWith("sk_live_")) return null;
   return key;
 }
 
 export function stripePublishableKey(): string | null {
-  const key = cleanKey(process.env.STRIPE_PUBLISHABLE_KEY) || cleanKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
+  const key = cleanKey(isStagingSite() ? (process.env.STRIPE_TEST_PUBLISHABLE_KEY || process.env.STRIPE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) : (process.env.STRIPE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY));
   if (!key || !/^pk_(test|live)_/.test(key)) return null;
   if (isStagingSite() && key.startsWith("pk_live_")) return null;
   return key;
@@ -39,7 +39,7 @@ export function stripeMode(): StripeMode | null {
 }
 
 export function stripeWebhookSecret(): string | null {
-  const secret = cleanKey(process.env.STRIPE_WEBHOOK_SECRET);
+  const secret = cleanKey(isStagingSite() ? (process.env.STRIPE_TEST_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET) : process.env.STRIPE_WEBHOOK_SECRET);
   return secret && secret.startsWith("whsec_") ? secret : null;
 }
 
