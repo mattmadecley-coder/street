@@ -7,6 +7,11 @@ export const MEANINGFUL_EVENTS = new Set([
   "search_click",
   "filter_applied",
   "sort_changed",
+  // Seeing a product grid is meaningful shopping activity even when the
+  // visitor does not click a product. Without this, a one-page browse of a
+  // brand/category can be hidden as a "short passive bounce" despite dozens
+  // of product impressions being recorded.
+  "product_impression",
   "product_click",
   "product_view",
   "add_to_cart",
