@@ -13,7 +13,7 @@ export type SafeFetchOptions = RequestInit & {
   maxRedirects?: number;
   /** Largest response body accepted. Default 5 MB. */
   maxBytes?: number;
-  /** If set, every redirect must stay on this exact origin. */
+  /** If set, every redirect must stay on this origin (allowing its canonical `www` form). */
   allowedRedirectOrigin?: string;
 };
 export type SafeFetchDeps = {
@@ -145,8 +145,11 @@ export async function safeFetch(input: string | URL, init: SafeFetchOptions = {}
       if (hop >= maxRedirects) throw new UnsafeUrlError("Too many redirects.");
       await response.body?.cancel().catch(() => {});
       const nextUrl = await assertSafeUrl(new URL(response.headers.get("location") as string, url), deps.resolve);
-      if (allowedRedirectOrigin && nextUrl.origin !== allowedRedirectOrigin) {
-        throw new UnsafeUrlError("Redirect changed origin.");
+      if (allowedRedirectOrigin) {
+        const allowed = new URL(allowedRedirectOrigin);
+        const sameCanonicalOrigin = nextUrl.protocol === allowed.protocol && nextUrl.port === allowed.port &&
+          nextUrl.hostname.replace(/^www\./i, "") === allowed.hostname.replace(/^www\./i, "");
+        if (!sameCanonicalOrigin) throw new UnsafeUrlError("Redirect changed origin.");
       }
       url = nextUrl;
       continue;

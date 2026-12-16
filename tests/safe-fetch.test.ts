@@ -82,6 +82,16 @@ test("safeFetch: an origin-pinned request rejects a public cross-origin redirect
   assert.equal(calls, 1);
 });
 
+test("safeFetch: an origin-pinned request allows the canonical www form", async () => {
+  let calls = 0;
+  const fetchImpl = async (url: string) => {
+    calls += 1;
+    return calls === 1 ? new Response(null, { status: 302, headers: { location: "https://www.a.example.com/catalog" } }) : new Response("ok");
+  };
+  const response = await safeFetch("https://a.example.com/", { allowedRedirectOrigin: "https://a.example.com" }, { resolve: publicDns, fetchImpl });
+  assert.equal(await response.text(), "ok");
+});
+
 test("safeFetch: redirect loops stop at the limit", async () => {
   let calls = 0;
   const fetchImpl = async () => { calls += 1; return new Response(null, { status: 302, headers: { location: "https://a.example.com/" } }); };
