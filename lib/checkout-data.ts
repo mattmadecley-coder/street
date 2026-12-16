@@ -167,7 +167,24 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
     }
     return [group.brandSlug, null];
   }));
-  return Object.fromEntries(entries);
+  // Never leave a valid, addressed group without a shipping choice. Some
+  // providers return an apparently successful response with no usable rate,
+  // and a few integrations can fail outside the try/catch boundary above.
+  // The configured store fallback keeps the order purchasable in either case.
+  const priced = Object.fromEntries(entries);
+  if (hasValidDestination(destination)) {
+    for (const group of groups) {
+      if (!priced[group.brandSlug]) {
+        const brand = byBrand.get(group.brandSlug);
+        if (brand) priced[group.brandSlug] = fallbackShipping(brand, settings);
+      }
+    }
+  }
+  return priced;
+}
+
+function hasValidDestination(destination: Destination): boolean {
+  return Boolean(destination.postalCode) && (destination.country !== "US" || /^\d{5}(-\d{4})?$/.test(destination.postalCode!));
 }
 
 /** The whole server-side price: load, validate, price shipping, total. */
