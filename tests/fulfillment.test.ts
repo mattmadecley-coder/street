@@ -42,6 +42,13 @@ test("made to order", () => {
   assert.equal(info.note, "Ships in 6-8 weeks");
 });
 
+test("made-to-order text overrides a stale generated pre-order tag", () => {
+  const info = extractFulfillment({ title: "Metallic Silver Asymmetric Alligator", tags: ["pre-order"], description: "Made to order. Ships within 7 days.", variantAvailability: [true] });
+  assert.equal(info.type, "made_to_order");
+  assert.equal(info.shipDaysMin, 7);
+  assert.equal(info.shipDaysMax, 7);
+});
+
 test("in stock falls back to the brand policy window, sold out stays sold out", () => {
   const inStock = extractFulfillment({ title: "Cap", variantAvailability: [true, false], policyText: "Orders are processed and ship within 1-3 business days. Returns accepted for 30 days." });
   assert.equal(inStock.type, "in_stock");

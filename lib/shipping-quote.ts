@@ -94,10 +94,13 @@ export type GetQuoteOptions = {
   fetchImpl?: FetchLike;
   nowMs?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Verify the brand cart's item prices without requesting a shipping rate. */
+  verifyCostsOnly?: boolean;
 };
 
 export async function getShippingQuote(options: GetQuoteOptions): Promise<ShippingQuote> {
   const { storeUrl, items, address, fallback } = options;
+  const verifyCostsOnly = options.verifyCostsOnly === true;
   const fetchImpl = options.fetchImpl ?? fetch;
   const nowMs = options.nowMs ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -112,9 +115,9 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
   if (!items.length || items.some((item) => !/^\d+$/.test(item.variantId) || !Number.isSafeInteger(Number(item.variantId)) || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20)) {
     return { status: "unavailable", reason: "invalid items" };
   }
-  if (!address.zip.trim() || !address.country.trim()) return { status: "unavailable", reason: "address incomplete" };
+  if ((!verifyCostsOnly && !address.zip.trim()) || !address.country.trim()) return { status: "unavailable", reason: "address incomplete" };
 
-  const key = quoteCacheKey(origin.host, items, address);
+  const key = quoteCacheKey(origin.host, items, verifyCostsOnly ? { ...address, zip: "*" } : address);
   const hit = cache.get(key);
   if (options.fresh) cache.delete(key);
   if (!options.fresh && hit && nowMs() - hit.at < CACHE_TTL_MS) return hit.value;
@@ -175,6 +178,12 @@ export async function getShippingQuote(options: GetQuoteOptions): Promise<Shippi
     const snapshot = await cart.json();
     costs = verifiedCosts(snapshot, items) ?? undefined;
     if (!costs) return { status: "unavailable", reason: "unverified USD item costs" };
+    if (verifyCostsOnly) {
+      const result: ShippingQuote = { status: "ok", source: "brand_rates", costs, cachedAt: nowMs(), options: [] };
+      if (cache.size >= 2000) cache.delete(cache.keys().next().value!);
+      cache.set(key, { at: nowMs(), value: result });
+      return result;
+    }
     const params = new URLSearchParams({ "shipping_address[zip]": address.zip, "shipping_address[country]": address.country });
     if (address.province) params.set("shipping_address[province]", address.province);
     const rates = await request(locale + "/cart/shipping_rates.json?" + params);

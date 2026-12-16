@@ -364,18 +364,14 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
           body: JSON.stringify({ email: email.trim(), source: "checkout", pagePath: "/checkout" }),
         }).catch(() => undefined);
       }
-      const billing = {
-        name: address.name,
-        email: email.trim(),
-        phone: address.phone || undefined,
-        address: { line1: address.line1, line2: address.line2 || undefined, city: address.city, state: address.state || undefined, postal_code: address.postalCode || undefined, country: address.country },
-      };
+      // The server created the PaymentIntent with the shipping address and
+      // receipt email using the secret key. Do not resend address fields from
+      // the publishable-key confirmation call: Stripe rejects attempts to
+      // mutate secret-key-owned shipping data from the browser.
       const result = await stripe.confirmCardPayment(current.clientSecret, {
         payment_method: {
           card,
-          billing_details: billing,
         },
-        receipt_email: email.trim(),
       });
       if (!result.error && result.paymentIntent?.status === "succeeded") {
         window.location.assign(current.returnUrl);

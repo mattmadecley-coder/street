@@ -50,7 +50,7 @@ export function ProductDetailPanel({ product, recentlyAdded, returnDays = 30 }: 
     <p className="brand product-brand"><Link href={`/brands/${product.brandSlug}`}>{product.brandName} →</Link></p>
     <h1>{product.title}</h1>
     <div className="product-price-row"><p className="price product-live-price">${price.toFixed(2)}</p>{product.compareAtPrice && product.compareAtPrice > price ? <p className="product-compare-price">${product.compareAtPrice.toFixed(2)}</p> : null}</div>
-    <div className="product-status-row"><span className={`status${available ? "" : " product-status-sold"}`}>{!offered ? "Not available right now" : available ? "In stock" : "Sold out"}{offered && product.isPreorder ? " · Pre-order" : ""}</span>{recentlyAdded ? <span className="status product-status-new">Just added</span> : null}</div>
+    <div className="product-status-row"><span className={`status${available ? "" : " product-status-sold"}`}>{!offered ? "Not available right now" : available ? "In stock" : "Sold out"}{offered && (product.fulfillment ? product.fulfillment.type === "preorder" : product.isPreorder) ? " · Pre-order" : ""}</span>{recentlyAdded ? <span className="status product-status-new">Just added</span> : null}</div>
     {offered ? <VariantPicker variants={product.variants} colors={product.colors} sizes={product.sizes} /> : null}
     {offered ? <ProductPurchaseActions product={product} optionLabel={product.sizes.length ? "size" : "option"} /> : <p className="product-delivery-note">We can&apos;t take orders for {product.brandName} right now. <Link href="/catalog">Keep browsing</Link></p>}
     <DeliveryInfo info={product.fulfillment} available={available} />

@@ -45,6 +45,17 @@ test("fetches the quote with the cart cookie, then serves the repeat from cache"
   assert.equal(calls.length, 4, "same ZIP and cart must not call the brand again");
 });
 
+test("can verify merchandise prices before an address exists", async () => {
+  clearShippingQuoteCache();
+  const result = await getShippingQuote({ ...base, address: { country: "US", province: "Georgia", zip: "" }, verifyCostsOnly: true, fetchImpl: fakeFetch([]) });
+  assert.equal(result.status, "ok");
+  if (result.status === "ok") {
+    assert.equal(result.source, "brand_rates");
+    assert.deepEqual(result.costs, { "111": 9000 });
+    assert.deepEqual(result.options, []);
+  }
+});
+
 test("falls back to the flat rate when the brand lookup fails, and is unavailable without one", async () => {
   clearShippingQuoteCache();
   const fb = await getShippingQuote({ ...base, fallback: { name: "Flat rate", priceCents: 1000 }, fetchImpl: fakeFetch([], { ratesStatus: 404 }) });
@@ -102,7 +113,7 @@ test("empty options never use fallback, and a failed quote cannot poison the nex
   assert.equal(parseShippingRates({shipping_rates:[{price:null},{price:""},{price:false},{price:"0.00"}]}).length,1);
 });
 
-test("checkout waits for a complete ZIP and never substitutes the general estimate", async () => {
+test("checkout waits for a complete ZIP, then uses the configured fallback when a brand is unreachable", async () => {
   const { priceShipping } = await import("@/lib/checkout-data");
   const brand = {slug:"shop", flatRateCents:null as number | null};
   const groups = [{brandSlug:"shop",lines:[{variantId:"123",quantity:1}],storeUrl:"https://shop.example"}];
@@ -114,9 +125,9 @@ test("checkout waits for a complete ZIP and never substitutes the general estima
     globalThis.fetch = async () => {calls++; throw new Error("offline");};
     assert.equal((await quote("303")).shop,null);
     assert.equal(calls,0);
-    assert.equal((await quote("30303")).shop,null);
+    assert.equal((await quote("30303")).shop?.cents, 1500);
     assert.ok(calls>0);
     brand.flatRateCents=0;
-    assert.equal((await quote("30303")).shop,null,"even a free shipping rule cannot confirm item costs");
+    assert.equal((await quote("30303")).shop?.cents, 0);
   } finally {globalThis.fetch=original;}
 });

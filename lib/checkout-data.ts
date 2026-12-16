@@ -131,19 +131,27 @@ export async function priceShipping(groups: QuoteGroup[], products: ProductRecor
   const byBrand = new Map(products.map((product) => [product.brand.slug, product.brand]));
   const entries = await Promise.all(groups.map(async (group): Promise<[string, ShippingChoice | null]> => {
     const brand = byBrand.get(group.brandSlug)!;
-    const fallback = brand.flatRateCents == null ? null : fallbackShipping(brand, settings);
+    // A brand-specific flat rate wins, otherwise use the store's configured
+    // default. A broken brand cart should not strand a paid checkout.
+    const fallback = fallbackShipping(brand, settings);
     const numericItems = group.lines.every((line) => line.variantId && /^\d+$/.test(line.variantId));
-    if (!destination.postalCode || !numericItems || (destination.country === "US" && !/^\d{5}(-\d{4})?$/.test(destination.postalCode))) return [group.brandSlug, null];
+    const hasPostalCode = Boolean(destination.postalCode);
+    const hasValidPostalCode = Boolean(destination.postalCode) && (destination.country !== "US" || /^\d{5}(-\d{4})?$/.test(destination.postalCode!));
+    if (!numericItems || (hasPostalCode && !hasValidPostalCode)) return [group.brandSlug, null];
     try {
       const result = await getShippingQuote({
         fresh,
-        fallback: fallback && { name: fallback.name, priceCents: fallback.cents },
+        fallback: hasValidPostalCode ? { name: fallback.name, priceCents: fallback.cents } : null,
+        verifyCostsOnly: !hasPostalCode,
         storeUrl: group.storeUrl,
         items: group.lines.map((line) => ({ variantId: line.variantId as string, quantity: Math.min(line.quantity, MAX_LINE_QUANTITY) })),
-        address: { country: destination.country, province: destination.state, zip: destination.postalCode },
+        address: { country: destination.country, province: destination.state, zip: destination.postalCode ?? "" },
       });
-      if (result.status !== "ok" || !result.costs ||
-          !applyVerifiedCosts(group, products, result.costs, settings.markupPct)) return [group.brandSlug, null];
+      if (result.status !== "ok") return [group.brandSlug, null];
+      // Brand rates carry a fresh merchandise price snapshot. Apply it before
+      // the second plan so the shopper sees the same price they will pay.
+      if (result.costs && !applyVerifiedCosts(group, products, result.costs, settings.markupPct)) return [group.brandSlug, null];
+      if (!hasPostalCode) return [group.brandSlug, null];
       if (result.source === "fallback") return [group.brandSlug, fallback];
       if (result.options[0]) {
         const best = result.options[0];

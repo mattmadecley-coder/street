@@ -88,10 +88,15 @@ export function extractFulfillment(input: FulfillmentInput): FulfillmentInfo {
   const description = input.description ?? "";
   const tagText = tags.join(" | ");
   const productText = `${input.title}\n${tagText}\n${description}`;
-  const flagSource: ShipWindowSource = PREORDER.test(input.title) || MADE_TO_ORDER.test(input.title) ? "title" : PREORDER.test(tagText) || MADE_TO_ORDER.test(tagText) ? "tag" : "description";
-
-  const isPreorder = PREORDER.test(productText);
-  const isMadeToOrder = !isPreorder && MADE_TO_ORDER.test(productText);
+  const titlePreorder = PREORDER.test(input.title);
+  const tagPreorder = PREORDER.test(tagText);
+  const explicitPreorder = titlePreorder || PREORDER.test(description);
+  const isMadeToOrder = MADE_TO_ORDER.test(productText);
+  // Older catalog syncs used a generated "pre-order" tag for both kinds of
+  // delayed fulfillment. If the product text clearly says made-to-order,
+  // that stronger product-specific fact wins over the stale tag.
+  const isPreorder = explicitPreorder || (tagPreorder && !isMadeToOrder);
+  const flagSource: ShipWindowSource = titlePreorder || MADE_TO_ORDER.test(input.title) ? "title" : tagPreorder || MADE_TO_ORDER.test(tagText) ? "tag" : "description";
   const availability = input.variantAvailability ?? [];
   const allSoldOut = availability.length > 0 && availability.every((available) => !available);
 

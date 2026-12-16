@@ -48,7 +48,11 @@ function normalize(raw: RawProduct, brand: StreetBrand, cents: boolean): Importe
   const generated = new Set(["streetwear", productCategory.toLowerCase(), ...tags.map((tag) => tag.toLowerCase()), ...productColors.map((color) => color.toLowerCase())]);
   if (/moto|bike|motocross|racing/.test(haystack)) ["moto", "motorcycle", "racing"].forEach((tag) => generated.add(tag));
   if (/cargo|utility|military|army|infantry/.test(haystack)) ["utility", "workwear", "military"].forEach((tag) => generated.add(tag));
-  if (/pre[ -]?order|made to order|made-to-order/.test(haystack)) generated.add("pre-order");
+  // Keep made-to-order distinct from a pre-order. A made-to-order item is
+  // produced after purchase, but it is not a customer-funded pre-order and
+  // should not trigger the pre-order acknowledgement in checkout.
+  if (/pre[ -]?order/.test(haystack)) generated.add("pre-order");
+  else if (/made[ -]?to[ -]?order/.test(haystack)) generated.add("made-to-order");
   return { externalId: String(raw.id), handle: raw.handle, title: raw.title, description, sourceUrl: `${brand.storeUrl.replace(/\/$/, "")}/products/${raw.handle}`, price: variants[0]?.price ?? 0, compareAtPrice: variants[0]?.compareAtPrice, stockStatus: variants.some((variant) => variant.available) ? "in_stock" : "sold_out", isPreorder: generated.has("pre-order"), category: productCategory, tags: [...generated], images, colors: productColors, sizes, variants };
 }
 
