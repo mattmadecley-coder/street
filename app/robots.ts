@@ -1,8 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { isStagingSite } from "@/lib/site-env";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com";
 
 // Crawlers were spidering the full combinatorial space of catalog filters
 // (color x size x price x sort x page, etc.) — each combination triggers a
@@ -12,18 +10,13 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 const NON_INDEXABLE_CATALOG_PARAMS = ["q", "color", "size", "min", "max", "sort", "availability", "page"];
 
 export default function robots(): MetadataRoute.Robots {
-  // The staging copy is closed to every crawler.
-  if (isStagingSite()) return { rules: { userAgent: "*", disallow: "/" } };
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: [
-        ...NON_INDEXABLE_CATALOG_PARAMS.map((param) => `/catalog?*${param}=*`),
-        // Private or one-person pages: nothing here belongs in search results.
-        "/cart", "/checkout", "/account", "/orders/", "/admin", "/api/",
-      ],
+      disallow: NON_INDEXABLE_CATALOG_PARAMS.map((param) => `/catalog?*${param}=*`),
     },
     sitemap: `${siteUrl}/sitemap.xml`,
   };
 }
+
