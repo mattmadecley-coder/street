@@ -27,3 +27,15 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  # Separate job so a newly published advisory is visible on its own and
+  # never hides the result of the type check, tests or build above.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Audit production dependencies (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
