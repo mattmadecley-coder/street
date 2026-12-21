@@ -43,13 +43,12 @@ async function RelatedProducts({ product }: { product: StreetProduct }) {
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { product: listed, source } = await getProduct(slug);
+  const [{ product: listed, source }, { returnDays }] = await Promise.all([getProduct(slug), getCommerceSettings({ cached: true })]);
   if (!listed || isKeptOutOfStore(listed.streetCategory ?? listed.category)) notFound();
   // What the shopper sees is tidied (repeated brand names, shouting, HTML leftovers); the stored text is not touched.
   const product = { ...listed, title: cleanTitle(listed.title, listed.brandName) || listed.title, description: cleanDescription(listed.description) };
 
   void source;
-  const { returnDays } = await getCommerceSettings({ cached: true });
   const siteBase = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://streetdotcom.com").replace(/\/$/, "");
   const recentlyAdded = isRecentlyAdded(product.createdAt);
   const jsonLd = {

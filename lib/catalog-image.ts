@@ -92,3 +92,24 @@ export function catalogImageCandidates(source: string, widthHint: number): strin
     return [trimmed];
   }
 }
+
+export function mobileCatalogSrcSet(source: string, candidate: string, widthHint: number, widths: readonly number[]) {
+  if (!widths.length) return undefined;
+  try {
+    const original = new URL(source);
+    if (original.protocol === "http:") original.protocol = "https:";
+    if (candidate === original.href) return undefined;
+    const current = new URL(candidate);
+    const proxy = imageProxyUrl(original.href, widthHint);
+    const shopify = isShopifyCdnHost(original.hostname) && original.origin === current.origin && original.pathname === current.pathname && current.searchParams.has("width");
+    if (!shopify && candidate !== proxy) return undefined;
+    return widths.map(width => {
+      if (shopify) {
+        const resized = new URL(current);
+        resized.searchParams.set("width", String(width));
+        return resized.href + " " + width + "w";
+      }
+      return imageProxyUrl(original.href, width / 2) + " " + width + "w";
+    }).join(", ");
+  } catch { return undefined; }
+}

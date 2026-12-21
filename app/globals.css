@@ -86,8 +86,10 @@ h1, h2, h3, p { margin-top: 0; }
    plain ":hover" rule which faded the primary photo to nothing on every
    card whether or not a replacement was ever going to appear. */
 .card-image-secondary { opacity: 0; transition: opacity .15s ease; }
+@media (hover: hover) and (pointer: fine) {
 .card-media-has-alt:hover .card-image-secondary { opacity: 1; }
 .card-media-has-alt:hover .card-image-primary { opacity: 0; }
+}
 @media (hover: none) { .card-image-secondary { display: none; } }
 
 /* --- Header search overlay --- */
