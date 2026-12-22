@@ -9,6 +9,7 @@ import {
 } from "@/lib/store-reviews";
 import { cleanReviewId, parseReviewCsv, reviewDuplicateKey, textField, validateReviewFields, type ReviewFields } from "@/lib/review-import-validation";
 import type { CsvPreviewRow, CsvImportRow, CsvPreviewResult, CsvImportResult } from "@/lib/review-csv-batches";
+import {validateBulkRequest,validateReviewTargets,MAX_BULK_SELECTION,BULK_BATCH_SIZE,type ReviewTarget,type BulkResult,type BulkOutcome,type BulkReviewStatus} from "@/lib/review-bulk-actions";
 import { normalizeReviewImage } from "@/lib/review-image-normalization";
 
 type ProductRow={id:string;title:string;brands:{name:string}|null};
@@ -143,4 +144,31 @@ export async function deleteReviewPhoto(id:string,photoId:string,reason:string):
 export async function loadAdminReviewPhoto(id:string):Promise<string|null>{
  await requirePermission("reviews.manage");
  try{const photo=await getReviewPhoto(cleanReviewId(id),false);if(!photo||!["image/jpeg","image/webp"].includes(photo.mime)||photo.base64.length>800000)return null;return "data:"+photo.mime+";base64,"+photo.base64;}catch{return null;}
+}
+
+
+/** Exact snapshot of eligible selections across every matching page; no review text or private evidence returned. */
+export async function selectReviewResults(status:string,query:string):Promise<{ok:boolean;message:string;rows:ReviewTarget[];matched_count:number;truncated:boolean}>{
+ await requirePermission("reviews.manage");
+ try{
+  if(!["all","draft","published","archived"].includes(status)||typeof query!=="string"||query.length>160)throw Error("Invalid selection filter.");
+  const result=await supabaseRest<{rows:ReviewTarget[];matched_count:number;truncated:boolean}>("rpc/admin_store_review_selection",{method:"POST",noStore:true,body:{p_status:status,p_query:query.trim(),p_limit:MAX_BULK_SELECTION}});
+  if(!Number.isInteger(result.matched_count)||result.matched_count<0||!Array.isArray(result.rows)||result.rows.length>MAX_BULK_SELECTION)throw Error("Invalid selection response.");
+  if(result.truncated||result.matched_count>MAX_BULK_SELECTION)return {ok:false,message:"Over 20,000 matching reviews. Narrow the filter before selecting all.",rows:[],matched_count:result.matched_count,truncated:true};
+  const rows=result.rows.length?validateReviewTargets(result.rows):[];
+  if(rows.length!==result.matched_count)throw Error("Incomplete selection. Please retry.");
+  return {ok:true,message:rows.length.toLocaleString("en-US")+" matching reviews selected.",rows,matched_count:rows.length,truncated:false};
+ }catch(e){return {ok:false,message:e instanceof Error?e.message:"Could not select reviews.",rows:[],matched_count:0,truncated:false};}
+}
+/** Every batch re-authenticates and enforces exact selected status. SQL locks each row before moderation. */
+export async function bulkModerateReviews(targets:ReviewTarget[],status:BulkReviewStatus,reason:string,attested:boolean):Promise<BulkResult>{
+ const who=await actor();
+ try{
+  const input=validateBulkRequest(targets,status,reason,attested,BULK_BATCH_SIZE);
+  const rows=await supabaseRest<BulkOutcome[]>("rpc/admin_store_review_bulk_status",{method:"POST",noStore:true,body:{p_targets:input.targets,p_status:input.status,p_reason:input.reason,p_attested:input.attested,p_actor:who}});
+  const expected=new Set(input.targets.map(r=>r.id));
+  if(!Array.isArray(rows)||rows.length!==input.targets.length||rows.some(r=>!expected.delete(r.id)||!["changed","skipped","failed"].includes(r.outcome)||typeof r.message!=="string"))throw Error("Unexpected moderation response.");
+  // The public reviews and admin list already read no-store. Client refreshes once after the batch run.
+  return {ok:true,message:"Batch completed.",rows};
+ }catch(e){return {...failure(e),rows:[]};}
 }

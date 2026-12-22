@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import ts from "typescript";
 import {planReviewCsvUpload,previewReviewUpload,importReviewUpload,REVIEW_CSV_COLUMNS,MAX_UPLOAD_ROWS,MAX_UPLOAD_BYTES,BATCH_ROWS} from "../lib/review-csv-batches.ts";
+import * as bulkActions from "../lib/review-bulk-actions.ts";
 import * as validation from "../lib/review-import-validation.ts";
 const require=createRequire(import.meta.url);
 const header=REVIEW_CSV_COLUMNS.join(",");
@@ -26,6 +27,7 @@ function actionFixture(){
    createReview:async (i,actor)=>{assert.equal(actor,"test-admin");assert.equal(i.consent,true);assert.ok(i.consent_evidence);assert.equal("status" in i,false);const k=validation.reviewDuplicateKey(i);if(saved.has(k))throw Error("Duplicate review (already recorded)");if(i.display_name==="Test 222"&&!saved.has("simulated-retry")){saved.set("simulated-retry",null);throw Error("Connection lost");}saved.set(k,i)}
  },
  "@/lib/review-import-validation":validation,
+ "@/lib/review-bulk-actions":bulkActions,
  "@/lib/review-image-normalization":{},
  };
  new Function("require","module","exports",output)((s)=>{if(Object.hasOwn(bindings,s))return bindings[s];if(s==="node:crypto")return require(s);throw Error("Unexpected dependency "+s)},compiled,compiled.exports);
