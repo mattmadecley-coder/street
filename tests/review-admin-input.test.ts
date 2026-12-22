@@ -32,3 +32,9 @@ test("actual image normalization strips metadata and reencodes allowed formats",
  const png=await sharp(synthetic).png().toBuffer();
  await assert.rejects(normalizeReviewImage(new File([new Uint8Array(png)],"fake.jpg",{type:"image/jpeg"})));
 });
+
+test("explicit browser-only source preview validates public HTTPS references", async()=>{
+ const {previewableReviewSources}=await import("../lib/review-source-preview");
+ assert.deepEqual(previewableReviewSources("https://cdn.shopify.com/s/image.jpg"),["https://cdn.shopify.com/s/image.jpg"]);
+ for(const url of ["http://example.com/a","https://user:pass@cdn.shopify.com/a","https://127.0.0.1/a","https://server.internal/a","https://cdn.shopify.com:1234/a","https://[::1]/a","https://localhost/a"])assert.throws(()=>previewableReviewSources(url));
+});

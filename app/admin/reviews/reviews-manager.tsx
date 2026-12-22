@@ -6,6 +6,7 @@ import Image from "next/image";
 import type {AdminReview,ReviewItem} from "@/lib/store-reviews";
 import type {ReviewFields} from "@/lib/review-import-validation";
 import {searchReviewProducts,saveReviewDraft,previewReviewCsv,importReviewCsv,moderateReview,redactReviewText,uploadReviewPhoto,deleteReviewPhoto,type ProductOption,type CsvPreviewRow} from "./actions";
+import {previewableReviewSources} from "@/lib/review-source-preview";
 import styles from "./reviews.module.css";
 
 const EMPTY:ReviewFields={display_name:"",rating:"5",review_text:"",review_date:"",source:"",consent:"false",consent_evidence:"",items:"",photo_links:"",order_evidence:""};
@@ -26,6 +27,7 @@ function ProductPicker({items,onChange}:{items:ReviewItem[];onChange:(items:Revi
 export function ReviewsManager({rows,page,hasMore}:{rows:AdminReview[];page:number;hasMore:boolean}){
  const router=useRouter();const [pending,start]=useTransition();const [notice,setNotice]=useState<Result|null>(null);
  const [mode,setMode]=useState<"new"|"edit"|"csv"|null>(null),[editing,setEditing]=useState<AdminReview|null>(null),[fields,setFields]=useState<ReviewFields>(EMPTY),[items,setItems]=useState<ReviewItem[]>([]),[reason,setReason]=useState("");
+ const [sourcePreviews,setSourcePreviews]=useState<string[]>([]),[sourcePreviewError,setSourcePreviewError]=useState("");
  const [csv,setCsv]=useState(""),[preview,setPreview]=useState<CsvPreviewRow[]|null>(null),[csvReady,setCsvReady]=useState(false);
  const [status,setStatus]=useState("all"),[search,setSearch]=useState("");
  const [moderation,setModeration]=useState<{row:AdminReview;status:"draft"|"published"|"archived"}|null>(null),[category,setCategory]=useState(REASONS[0]),[moderationReason,setModerationReason]=useState("");
@@ -34,7 +36,7 @@ export function ReviewsManager({rows,page,hasMore}:{rows:AdminReview[];page:numb
  useEffect(()=>()=>{if(imageURL)URL.revokeObjectURL(imageURL)},[imageURL]);
  function chooseFile(next:File|null){setFile(next);setImageURL(next?URL.createObjectURL(next):"");}
  function run(fn:()=>Promise<Result>,success?:()=>void){setNotice(null);start(async()=>{try{const result=await fn();setNotice(result);if(result.ok){success?.();router.refresh();}}catch{setNotice({ok:false,message:"Request failed. Please check your admin session and retry."});}})}
- function begin(row?:AdminReview){setEditing(row??null);setFields(row?fieldsFor(row):{...EMPTY});setItems(row?[...row.items]:[]);setReason("");setMode(row?"edit":"new");}
+ function begin(row?:AdminReview){setSourcePreviews([]);setSourcePreviewError("");setEditing(row??null);setFields(row?fieldsFor(row):{...EMPTY});setItems(row?[...row.items]:[]);setReason("");setMode(row?"edit":"new");}
  function field(key:keyof ReviewFields,value:string){setFields(f=>({...f,[key]:value}));}
  function download(){const a=document.createElement("a");const url=URL.createObjectURL(new Blob([CSV_HEADER],{type:"text/csv;charset=utf-8"}));a.href=url;a.download="street-reviews-template.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),500);}
  function openPhotos(r:AdminReview){setPhotoReview(r);chooseFile(null);setAuthorized(false);setPhotoConsent("");}
@@ -57,8 +59,8 @@ export function ReviewsManager({rows,page,hasMore}:{rows:AdminReview[];page:numb
      <label className={styles.wide}>Order evidence (optional, private)<input maxLength={500} value={fields.order_evidence} onChange={e=>field("order_evidence",e.target.value)} placeholder="Internal reference, not payment or personal details"/></label>
     </div>
     <ProductPicker items={items} onChange={setItems}/>
-    <label>Image source URLs (optional, private; separate with semicolons)<textarea value={fields.photo_links} onChange={e=>field("photo_links",e.target.value)} placeholder="https://…"/></label>
-    <p className={styles.hint}>Save a draft, then use Photos to upload cleared JPG, PNG or WebP files. We never fetch an external source URL or expose it to shoppers.</p>
+    <label>Image source URLs (optional, private; separate with semicolons)<textarea value={fields.photo_links} onChange={e=>{field("photo_links",e.target.value);setSourcePreviews([]);setSourcePreviewError("");}} placeholder="https://…"/></label>
+    <div className={styles.buttons}><button type="button" disabled={!fields.photo_links.trim()} onClick={()=>{try{setSourcePreviews(previewableReviewSources(fields.photo_links));setSourcePreviewError("");}catch{setSourcePreviewError("Enter up to four ordinary public HTTPS image URLs.");}}}>Preview external image links</button>{sourcePreviews.length>0&&<button type="button" onClick={()=>setSourcePreviews([])}>Hide previews</button>}</div><p className={styles.hint}>Clicking Preview connects your browser to those third-party hosts without sending the page referrer. Links stay private and are never published as shopper-facing hotlinks. Save a draft, then use Photos to upload cleared JPG, PNG or WebP files. Street’s server never fetches external review images.</p>{sourcePreviewError&&<p role="alert">{sourcePreviewError}</p>}{sourcePreviews.length>0&&<div className={styles.photos}>{sourcePreviews.map(url=><Image key={url} unoptimized width={112} height={112} src={url} alt="External source preview; not a published review photo" referrerPolicy="no-referrer"/>)}</div>}
     {editing&&<label>Metadata correction reason<input required value={reason} onChange={e=>setReason(e.target.value)} maxLength={500}/></label>}
     <div className={styles.buttons}><button className={styles.primary} disabled={pending} type="submit">{editing?"Save metadata":"Save draft"}</button><button type="button" onClick={()=>setMode(null)}>Cancel</button></div>
    </form>
