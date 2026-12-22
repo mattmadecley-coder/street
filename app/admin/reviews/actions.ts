@@ -1,0 +1,144 @@
+"use server";
+
+import { revalidatePath, revalidateTag } from "next/cache";
+import { requirePermission, actorOf } from "@/lib/admin-guard";
+import { supabaseRest } from "@/lib/supabase-rest";
+import {
+  createReview, editReview, redactReview, setReviewStatus, addReviewPhoto, removeReviewPhoto, findReviewDuplicates, getReviewPhoto,
+  type ReviewInput, type ReviewItem,
+} from "@/lib/store-reviews";
+import { cleanReviewId, parseReviewCsv, reviewDuplicateKey, textField, validateReviewFields, type ReviewFields } from "@/lib/review-import-validation";
+import { normalizeReviewImage } from "@/lib/review-image-normalization";
+
+type ProductRow={id:string;title:string;brands:{name:string}|null};
+type BrandRow={id:string;name:string};
+export type ProductOption={id:string;name:string};
+type Result={ok:boolean;message:string;id?:string};
+function changed(){revalidatePath("/admin/reviews");revalidateTag("street-store-reviews","max");}
+const failure=(e:unknown):Result=>({ok:false,message:e instanceof Error? e.message:"Review action failed."});
+const actor = async () => actorOf(await requirePermission("reviews.manage")).label;
+const productName=(r:ProductRow)=>[r.brands?.name,r.title].filter(Boolean).join(" ");
+
+async function resolveItems(items:ReviewItem[]):Promise<ReviewItem[]>{
+ if(!items.length)return [];
+ const q=new URLSearchParams({select:"id,title,brands(name)",id:"in.("+items.map(x=>cleanReviewId(x.product_id)).join(",")+")"});
+ const rows=await supabaseRest<ProductRow[]>("products?"+q,{noStore:true});
+ const map=new Map(rows.map(r=>[r.id,productName(r)]));
+ return items.map(i=>{const name=map.get(i.product_id);if(!name)throw new Error("A purchased item does not match an existing catalog product.");return {...i,name};});
+}
+export async function searchReviewProducts(query:string):Promise<ProductOption[]>{
+ await requirePermission("reviews.manage");
+ const q=typeof query==="string"?query.trim().replace(/[%*,()\\]/g," ").slice(0,80):"";
+ if(q.length<2)return [];
+ const p=new URLSearchParams({select:"id,title,brands(name)",title:"ilike.*"+q+"*",limit:"12",is_active:"eq.true",order:"title.asc"});
+ const b=new URLSearchParams({select:"id,name",name:"ilike.*"+q+"*",limit:"8"});
+ const [products,brands]=await Promise.all([supabaseRest<ProductRow[]>("products?"+p,{noStore:true}),supabaseRest<BrandRow[]>("brands?"+b,{noStore:true})]);
+ let fromBrands:ProductRow[]=[];
+ if(brands.length){
+   const bp=new URLSearchParams({select:"id,title,brands(name)",brand_id:"in.("+brands.map(x=>cleanReviewId(x.id)).join(",")+")",limit:"12",is_active:"eq.true",order:"title.asc"});
+   fromBrands=await supabaseRest<ProductRow[]>("products?"+bp,{noStore:true});
+ }
+ return Array.from(new Map([...products,...fromBrands].map(r=>[r.id,{id:r.id,name:productName(r)}])).values()).slice(0,12);
+}
+async function validated(fields:ReviewFields,allowRevocation=false):Promise<ReviewInput>{
+ const input=validateReviewFields(fields,allowRevocation);
+ return {...input,items:await resolveItems(input.items)};
+}
+export async function saveReviewDraft(fields:ReviewFields, id?:string, reason?:string):Promise<Result>{
+ const who=await actor();
+ try{
+  const row=await validated(fields,Boolean(id));
+  if(id){
+   const {rating: _rating,review_text: _review_text,...metadata}=row;
+   // Source review and rating are immutable; storage only receives metadata.
+   void _rating;void _review_text;
+   await editReview(cleanReviewId(id),metadata,textField(reason??"","Metadata correction reason",500),who);
+   changed();return {ok:true,message:"Review metadata saved.",id};
+  }
+  const newId=await createReview(row,who);changed();return {ok:true,message:"Draft created; verify the source and consent before publishing.",id:newId};
+ }catch(e){return failure(e)}
+}
+
+export type CsvPreviewRow={line:number;name:string;valid:boolean;message:string};
+async function inspectCsv(csv:string):Promise<{report:CsvPreviewRow[];valid:ReviewInput[]}>{
+ const parsed=parseReviewCsv(csv);const prelim: {line:number;input:ReviewInput}[]=[];const report:CsvPreviewRow[]=[];
+ const seen=new Set<string>();
+ for(const row of parsed){
+  if(!row.fields){report.push({line:row.line,name:"",valid:false,message:row.error??"Invalid row"});continue;}
+  try{
+   const input=validateReviewFields(row.fields);
+   const key=reviewDuplicateKey(input);
+   if(seen.has(key))throw new Error("Duplicate in this CSV.");
+   seen.add(key);prelim.push({line:row.line,input});
+  }catch(e){report.push({line:row.line,name:String(row.fields.display_name??"").slice(0,100),valid:false,message:e instanceof Error?e.message:"Invalid row."});}
+ }
+ // Resolve all product IDs in bounded batches; don't fan out to 200 requests.
+ const unique=Array.from(new Set(prelim.flatMap(r=>r.input.items.map(i=>i.product_id))));
+ const names=new Map<string,string>();
+ for(let i=0;i<unique.length;i+=80){
+  const chunk=unique.slice(i,i+80);
+  const q=new URLSearchParams({select:"id,title,brands(name)",id:"in.("+chunk.join(",")+")"});
+  const rows=await supabaseRest<ProductRow[]>("products?"+q,{noStore:true});
+  for(const r of rows)names.set(r.id,productName(r));
+ }
+ const checked:typeof prelim=[];
+ for(const r of prelim){
+  if(r.input.items.some(i=>!names.has(i.product_id))){report.push({line:r.line,name:r.input.display_name,valid:false,message:"Purchased item ID not found in catalog."});continue;}
+  checked.push({line:r.line,input:{...r.input,items:r.input.items.map(i=>({...i,name:names.get(i.product_id)!}))}});
+ }
+ const duplicates=checked.length?await findReviewDuplicates(checked.map(r=>r.input)):[];
+ const valid:ReviewInput[]=[];
+ checked.forEach((r,i)=>{
+  if(duplicates[i])report.push({line:r.line,name:r.input.display_name,valid:false,message:"Duplicate already in reviews."});
+  else{valid.push(r.input);report.push({line:r.line,name:r.input.display_name,valid:true,message:"Ready to import as draft."});}
+ });
+ return {report:report.sort((a,b)=>a.line-b.line),valid};
+}
+export async function previewReviewCsv(csv:string):Promise<{ok:boolean;message:string;rows:CsvPreviewRow[]}>{
+ await requirePermission("reviews.manage");
+ try{const {report}=await inspectCsv(csv);return {ok:true,message:report.filter(r=>r.valid).length+" valid rows",rows:report};}
+ catch(e){return {...failure(e),rows:[]};}
+}
+export async function importReviewCsv(csv:string):Promise<Result>{
+ const who=await actor();
+ try{
+  // Re-parse/revalidate the exact submitted CSV, not the preview state.
+  const {report,valid}=await inspectCsv(csv);
+  if(!valid.length)return {ok:false,message:"No valid, new drafts to import."};
+  let inserted=0,failed=0;
+  for(const input of valid){try{await createReview(input,who);inserted++;}catch{failed++;}}
+  changed();
+  return {ok:inserted>0,message:`Imported ${inserted} draft(s); ${report.length-valid.length} invalid/duplicate skipped; ${failed} could not be saved. No reviews were published.`};
+ }catch(e){return failure(e)}
+}
+export async function moderateReview(id:string, status:"draft"|"published"|"archived", reason:string):Promise<Result>{
+ const who=await actor();
+ try{if(!["draft","published","archived"].includes(status))throw new Error("Invalid review status.");
+  await setReviewStatus(cleanReviewId(id),status,textField(reason,"Moderation reason",500),who);changed();return {ok:true,message:"Review status updated."};
+ }catch(e){return failure(e)}
+}
+export async function redactReviewText(id:string, exact:string,reason:string):Promise<Result>{
+ const who=await actor();
+ try{await redactReview(cleanReviewId(id),textField(exact,"Exact text to redact",1000),textField(reason,"Redaction reason",500),who);changed();return {ok:true,message:"Redaction saved. Original text and audit retained."};}catch(e){return failure(e)}
+}
+export async function uploadReviewPhoto(form:FormData):Promise<Result>{
+ const who=await actor();
+ try{
+  const file=form.get("photo");
+  if(!(file instanceof File))throw new Error("Select an image.");
+  const consent=textField(form.get("photoConsent"),"Photo publication consent evidence",1000);
+  if(form.get("authorized")!=="yes")throw new Error("Confirm the image is cleared for publication.");
+  const {base64,mime}=await normalizeReviewImage(file);
+  await addReviewPhoto(cleanReviewId(form.get("id")),base64,mime,consent,who);
+  changed();return {ok:true,message:"Private image stored. Published reviews expose only consented photos."};
+ }catch(e){return failure(e)}
+}
+export async function deleteReviewPhoto(id:string,photoId:string,reason:string):Promise<Result>{
+ const who=await actor();
+ try{await removeReviewPhoto(cleanReviewId(id),cleanReviewId(photoId),textField(reason,"Photo removal reason",500),who);changed();return {ok:true,message:"Photo removed from public display."};}catch(e){return failure(e)}
+}
+
+export async function loadAdminReviewPhoto(id:string):Promise<string|null>{
+ await requirePermission("reviews.manage");
+ try{const photo=await getReviewPhoto(cleanReviewId(id),false);if(!photo||!["image/jpeg","image/webp"].includes(photo.mime)||photo.base64.length>800000)return null;return "data:"+photo.mime+";base64,"+photo.base64;}catch{return null;}
+}
