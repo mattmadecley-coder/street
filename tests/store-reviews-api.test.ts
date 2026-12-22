@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import ts from "typescript";
 import {NextRequest} from "next/server";
+import * as reviewSort from "../lib/review-sort.ts";
 import {cleanUuid} from "../lib/admin-input.ts";
 const require=createRequire(import.meta.url);
 
@@ -29,7 +30,7 @@ const empty={reviews:[],review_count:0,average_rating:null,distribution:[0,0,0,0
 function routes(rpcs){
  const calls=[];
  const lib=load("../lib/store-reviews.ts",{
-  "server-only":{},"@/lib/admin-input":{cleanUuid},
+  "server-only":{},"@/lib/admin-input":{cleanUuid},"@/lib/review-sort":reviewSort,
   "@/lib/supabase-rest":{supabaseRest:async (path,options)=>{
     assert.equal(options.method,"POST");assert.equal(options.noStore,true);
     calls.push({path,body:options.body});
@@ -39,17 +40,17 @@ function routes(rpcs){
  });
  return {
   calls,
-  list:load("../app/api/store-reviews/route.ts",{"@/lib/store-reviews":lib}).GET,
+  list:load("../app/api/store-reviews/route.ts",{"@/lib/store-reviews":lib,"@/lib/review-sort":reviewSort}).GET,
   photo:load("../app/api/store-reviews/photo/[id]/route.ts",{"@/lib/store-reviews":lib}).POST,
   photoGet:load("../app/api/store-reviews/photo/[id]/route.ts",{"@/lib/store-reviews":lib}).GET
  };
 }
-function request(offset){return new NextRequest("https://example.invalid/api/store-reviews"+(offset===undefined?"":"?offset="+encodeURIComponent(offset)))}
+function request(offset,sort){const params=new URLSearchParams();if(offset!==undefined)params.set("offset",offset);if(sort!==undefined)params.set("sort",sort);return new NextRequest("https://example.invalid/api/store-reviews?"+params)}
 function photoRequest(id){return [new Request("https://example.invalid/api/store-reviews/photo/"+id,{method:"POST",headers:{"x-street-review-photo":"1"}}),{params:Promise.resolve({id})}]}
 test("public list projects the public fields, preserves critical ratings, strips private and nested fields and uses no-store",async()=>{
  const privateFields={source:"PRIVATE-SOURCE",original_text:"PRIVATE-ORIGINAL",consent_evidence:"PRIVATE-CONSENT",order_evidence:"PRIVATE-ORDER",audit:[{actor:"PRIVATE-ACTOR"}],photo_links:["https://example.invalid/private"]};
  const review={id:publishedId,display_name:"Synthetic test record",rating:1,review_text:"Critical test [redacted]",review_date:"2026-01-01",items:[{name:"Synthetic product",quantity:2,product_id:"PRIVATE-PRODUCT-ID",source:"PRIVATE-ITEM-SOURCE"}],photo_ids:[photoId],...privateFields};
- const api=routes({"rpc/public_store_reviews":(body)=>{assert.deepEqual(body,{p_limit:20,p_offset:2});return {reviews:[review],review_count:3,average_rating:1,distribution:[3,0,0,0,0],...privateFields,drafts:[{id:draftId}]}}});
+ const api=routes({"rpc/public_store_reviews_sorted":(body)=>{assert.deepEqual(body,{p_limit:20,p_offset:2,p_sort:"photos"});return {reviews:[review],review_count:3,average_rating:1,distribution:[3,0,0,0,0],...privateFields,drafts:[{id:draftId}]}}});
  const response=await api.list(request("2"));
  assert.equal(response.status,200);assert.equal(response.headers.get("cache-control"),"no-store");
  const data=await response.json();
@@ -57,7 +58,7 @@ test("public list projects the public fields, preserves critical ratings, strips
  assert.equal(api.calls.length,1);
 });
 test("public empty list is honest and invalid offsets never invoke the RPC",async()=>{
- const api=routes({"rpc/public_store_reviews":()=>empty});
+ const api=routes({"rpc/public_store_reviews_sorted":()=>empty});
  let response=await api.list(request());
  assert.deepEqual(await response.json(),empty);assert.equal(response.headers.get("cache-control"),"no-store");
  for(const offset of ["-1","1.5","1e3","100001","1234567","NaN",""]){
@@ -66,7 +67,7 @@ test("public empty list is honest and invalid offsets never invoke the RPC",asyn
  assert.equal(api.calls.length,1);
 });
 test("public list RPC failure is generic and no-store",async()=>{
- const api=routes({"rpc/public_store_reviews":()=>{throw Error("PRIVATE_INTERNAL_ERROR")}});
+ const api=routes({"rpc/public_store_reviews_sorted":()=>{throw Error("PRIVATE_INTERNAL_ERROR")}});
  const response=await api.list(request());
  assert.equal(response.status,503);assert.equal(response.headers.get("cache-control"),"no-store");
  assert.deepEqual(await response.json(),{error:"Reviews are temporarily unavailable"});
@@ -93,4 +94,11 @@ test("optimizer-style GET or headerless POST cannot access review photo bytes, i
  const api=routes({"rpc/public_store_review_photo":()=>{throw Error("must not call")}});
  const get=api.photoGet();assert.equal(get.status,405);assert.equal(get.headers.get("cache-control"),"no-store");
  const noHeader=await api.photo(new Request("https://example.invalid/api/store-reviews/photo/"+encodeURIComponent(photoId),{method:"POST"}),{params:Promise.resolve({id:photoId})});assert.equal(noHeader.status,403);assert.equal(noHeader.headers.get("cache-control"),"no-store");assert.equal(api.calls.length,0);
+});
+
+test("each explicit sort delegates global pagination to database, invalid choice is rejected without RPC",async()=>{
+ const api=routes({"rpc/public_store_reviews_sorted":()=>empty});
+ for(const choice of ["photos","newest","highest","lowest"]){const response=await api.list(request("40",choice));assert.equal(response.status,200);assert.deepEqual(await response.json(),empty)}
+ assert.deepEqual(api.calls.map(c=>c.body),["photos","newest","highest","lowest"].map(p_sort=>({p_limit:20,p_offset:40,p_sort})));
+ for(const bad of ["","rating","high","photos;drop table"]){const response=await api.list(request("0",bad));assert.equal(response.status,400);assert.equal(response.headers.get("cache-control"),"no-store")}assert.equal(api.calls.length,4);
 });

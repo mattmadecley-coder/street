@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import {DEFAULT_REVIEW_SORT,isReviewSort} from "@/lib/review-sort";
 import { getPublicReviews } from "@/lib/store-reviews";
 
 export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const raw = request.nextUrl.searchParams.get("offset") ?? "0";
   if (!/^\d{1,6}$/.test(raw) || Number(raw) > 100000) return NextResponse.json({error:"Invalid page"},{status:400,headers:{"Cache-Control":"no-store"}});
+  const sort=request.nextUrl.searchParams.get("sort")??DEFAULT_REVIEW_SORT;
+  if(!isReviewSort(sort))return NextResponse.json({error:"Invalid review sort"},{status:400,headers:{"Cache-Control":"no-store"}});
   try {
-    const result = await getPublicReviews(20, Number(raw));
+    const result = await getPublicReviews(20, Number(raw),sort);
     // Public data is constrained by the database RPC. Explicit field projection adds
     // defense in depth against future admin/private columns being returned.
     return NextResponse.json({
