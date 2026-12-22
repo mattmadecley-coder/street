@@ -17,11 +17,12 @@ test("row toggle, select all visible, deselect visible preserves cross-page sele
  chosen=toggleReviewTarget(chosen,first[0]);assert.deepEqual(chosen,[first[1]]);
  assert.deepEqual(deselectVisibleReviews(chosen,first),[]);
 });
-test("bulk input rejects duplicates, empty or oversized batch, invalid reason, missing publication attestation",()=>{
+test("bulk input rejects duplicates, empty or oversized batch, invalid reason, unverified bulk publication",()=>{
  assert.throws(()=>validateBulkRequest([target(1),target(1)],"published","Source checked",true),/Duplicate/);
  assert.throws(()=>validateBulkRequest([],"published","Source checked",true),/Select/);
  assert.throws(()=>validateBulkRequest(Array.from({length:101},(_,i)=>target(i+1)),"published","Source checked",true,100),/100/);
- assert.throws(()=>validateBulkRequest([target(1)],"published","Source checked",false),/Confirm/);
+ assert.throws(()=>validateBulkRequest([target(1)],"published","Source checked",false),/Bulk publishing is unavailable/);
+ assert.throws(()=>validateBulkRequest([target(1)],"published","Source checked",true),/Bulk publishing is unavailable/);
  assert.throws(()=>validateBulkRequest([target(1)],"archived","Negative reviews",false),/permitted/);
  assert.throws(()=>validateBulkRequest([target(1)],"draft","privacy:",false),/permitted/);
  assert.deepEqual(validateBulkRequest([target(1)],"draft","privacy: withdrawal",false).targets,[target(1)]);
@@ -59,28 +60,28 @@ test("server selection snapshots matching IDs/status only and rejects unauthoriz
  assert.equal((await f.actions.selectReviewResults("published","")).rows.length,1);
  const denied=fixture(false);await assert.rejects(denied.actions.selectReviewResults("all",""),/Unauthorized/);await assert.rejects(denied.actions.bulkModerateReviews([target(1)],"published","Source checked",true),/Unauthorized/);assert.equal(denied.invocations.length,0);
 });
-test("real bulk actions send 247 explicit snapshots in bounded batches, preserve consent and critical ratings, audit, partial failures",async()=>{
+test("real bulk actions deny unverified publication, archive 247 explicit snapshots safely, preserve ratings and audit",async()=>{
  const f=fixture();const selected=(await f.actions.selectReviewResults("all","")).rows;
  const before=f.records.get(id(1)).original;const beforeRating=f.records.get(id(1)).rating;
+ const beforeCalls=f.invocations.length;
+ const denied=await f.actions.bulkModerateReviews([target(1)],"published","Source checked",true);
+ assert.equal(denied.ok,false);assert.match(denied.message,/Bulk publishing is unavailable/);assert.equal(f.invocations.length,beforeCalls);
  // A concurrent change after selection is skipped, not overwritten.
- f.records.get(id(6)).status="archived";
+ f.records.get(id(6)).status="published";
  const progress=[];
- const published=await runBulkReviewActions(selected,"published","Reviewed authentic source and consent",true,f.actions.bulkModerateReviews,(done,total)=>progress.push([done,total]));
+ const archived=await runBulkReviewActions(selected,"archived","privacy: test evidence",false,f.actions.bulkModerateReviews,(done,total)=>progress.push([done,total]));
  assert.deepEqual(progress,[[100,247],[200,247],[247,247]]);
- assert.equal(published.rows.filter(r=>r.outcome==="changed").length,243);
- assert.equal(published.rows.filter(r=>r.outcome==="skipped").length,2);
- assert.equal(published.rows.filter(r=>r.outcome==="failed").length,2);
- assert.equal(f.records.get(id(5)).status,"draft");assert.equal(f.records.get(id(3)).status,"archived");assert.equal(f.records.get(id(6)).status,"archived");
+ assert.equal(archived.rows.filter(r=>r.outcome==="changed").length,245);
+ assert.equal(archived.rows.filter(r=>r.outcome==="skipped").length,2);
+ assert.equal(f.records.get(id(6)).status,"published");
  assert.equal(f.records.get(id(1)).original,before);assert.equal(f.records.get(id(1)).rating,beforeRating);assert.equal(beforeRating,1);
- const latest=(await f.actions.selectReviewResults("published","")).rows;
- const drafts=await runBulkReviewActions(latest.slice(0,2),"draft","consent withdrawn: test evidence",false,f.actions.bulkModerateReviews);assert.equal(drafts.rows.filter(r=>r.outcome==="changed").length,2);
- const archived=await runBulkReviewActions([target(1)],"archived","privacy: test evidence",false,f.actions.bulkModerateReviews);assert.equal(archived.rows[0].outcome,"changed");
+ const latest=(await f.actions.selectReviewResults("archived","")).rows;
+ const drafts=await runBulkReviewActions(latest.slice(0,2),"draft","privacy: test evidence",false,f.actions.bulkModerateReviews);assert.equal(drafts.rows.filter(r=>r.outcome==="changed").length,2);
  assert.ok(f.audit.every(a=>a.reason.length>0));assert.ok(f.checks.every(p=>p==="reviews.manage"));
- const beforeCalls=f.invocations.length;const rejected=await f.actions.bulkModerateReviews([target(10)],"published","Source checked",false);assert.equal(rejected.ok,false);assert.equal(f.invocations.length,beforeCalls);
 });
 test("10,000 explicit targets batch in groups of 100; cancel/interruption does not claim unconfirmed writes",async()=>{
  const targets=Array.from({length:10000},(_,i)=>target(i+1));let calls=0;
- const result=await runBulkReviewActions(targets,"published","Reviewed source",true,async batch=>{calls++;return {ok:true,message:"ok",rows:batch.map(r=>({id:r.id,outcome:"changed",message:"ok"}))}});assert.equal(calls,100);assert.equal(result.rows.length,10000);
+ const result=await runBulkReviewActions(targets,"archived","privacy: test evidence",false,async batch=>{calls++;return {ok:true,message:"ok",rows:batch.map(r=>({id:r.id,outcome:"changed",message:"ok"}))}});assert.equal(calls,100);assert.equal(result.rows.length,10000);
  let stop=false;
  const stopped=await runBulkReviewActions(targets,"draft","privacy: test",false,async batch=>{stop=true;return {ok:true,message:"ok",rows:batch.map(r=>({id:r.id,outcome:"changed",message:"ok"}))}},()=>{},()=>stop);
  assert.equal(stopped.rows.filter(r=>r.outcome==="unprocessed").length,9900);
