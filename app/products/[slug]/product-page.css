@@ -181,3 +181,4 @@ button.store-rating-button:focus-visible { outline: 1px solid #101010; outline-o
 .store-review-lightbox-nav button { border: 1px solid #c3c1b9; background: transparent; min-height: 40px; min-width: 44px; cursor: pointer; font-size: 18px; }
 @media (max-width: 420px) { .store-reviews-summary { gap: 12px; } .store-review-photo-grid button { width: 72px; height: 72px; } }
 .store-review-more{border:1px solid rgba(16,16,16,.25);padding:10px;background:transparent;color:inherit;cursor:pointer}.store-review-top time{font-size:11px;color:#6a675f}.store-review-text{overflow-wrap:anywhere}
+.store-review-photo-placeholder{display:grid;place-items:center;min-height:42px;font-size:11px;color:rgba(16,16,16,.6)}

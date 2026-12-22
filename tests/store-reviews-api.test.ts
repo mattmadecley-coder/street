@@ -40,11 +40,12 @@ function routes(rpcs){
  return {
   calls,
   list:load("../app/api/store-reviews/route.ts",{"@/lib/store-reviews":lib}).GET,
-  photo:load("../app/api/store-reviews/photo/[id]/route.ts",{"@/lib/store-reviews":lib}).GET
+  photo:load("../app/api/store-reviews/photo/[id]/route.ts",{"@/lib/store-reviews":lib}).POST,
+  photoGet:load("../app/api/store-reviews/photo/[id]/route.ts",{"@/lib/store-reviews":lib}).GET
  };
 }
 function request(offset){return new NextRequest("https://example.invalid/api/store-reviews"+(offset===undefined?"":"?offset="+encodeURIComponent(offset)))}
-function photoRequest(id){return [new Request("https://example.invalid/api/store-reviews/photo/"+id),{params:Promise.resolve({id})}]}
+function photoRequest(id){return [new Request("https://example.invalid/api/store-reviews/photo/"+id,{method:"POST",headers:{"x-street-review-photo":"1"}}),{params:Promise.resolve({id})}]}
 test("public list projects the public fields, preserves critical ratings, strips private and nested fields and uses no-store",async()=>{
  const privateFields={source:"PRIVATE-SOURCE",original_text:"PRIVATE-ORIGINAL",consent_evidence:"PRIVATE-CONSENT",order_evidence:"PRIVATE-ORDER",audit:[{actor:"PRIVATE-ACTOR"}],photo_links:["https://example.invalid/private"]};
  const review={id:publishedId,display_name:"Synthetic test record",rating:1,review_text:"Critical test [redacted]",review_date:"2026-01-01",items:[{name:"Synthetic product",quantity:2,product_id:"PRIVATE-PRODUCT-ID",source:"PRIVATE-ITEM-SOURCE"}],photo_ids:[photoId],...privateFields};
@@ -86,4 +87,10 @@ test("photo lookup failure, unsupported types or empty data fail closed with no-
   const api=routes({"rpc/public_store_review_photo":()=>{if(result instanceof Error)throw result;return result}});
   const response=await api.photo(...photoRequest(photoId));assert.equal(response.status,404);assert.equal(response.headers.get("cache-control"),"no-store");assert.equal((await response.arrayBuffer()).byteLength,0);
  }
+});
+
+test("optimizer-style GET or headerless POST cannot access review photo bytes, including encoded URL",async()=>{
+ const api=routes({"rpc/public_store_review_photo":()=>{throw Error("must not call")}});
+ const get=api.photoGet();assert.equal(get.status,405);assert.equal(get.headers.get("cache-control"),"no-store");
+ const noHeader=await api.photo(new Request("https://example.invalid/api/store-reviews/photo/"+encodeURIComponent(photoId),{method:"POST"}),{params:Promise.resolve({id:photoId})});assert.equal(noHeader.status,403);assert.equal(noHeader.headers.get("cache-control"),"no-store");assert.equal(api.calls.length,0);
 });

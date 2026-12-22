@@ -33,7 +33,8 @@ test("real published input renders store attribution, all star values including 
  assert.match(markup,/&lt;script&gt;fiction|&lt;script&gt;fixture only/);
  assert.match(markup,/\[redacted\]/);
  assert.doesNotMatch(markup,/<script>/);
- assert.match(markup,/\/api\/store-reviews\/photo\/isolated-photo/);
+ assert.match(markup,/Enlarge review photo 1/);
+ assert.doesNotMatch(markup,/\/api\/store-reviews\/photo\//);
  assert.doesNotMatch(markup,/verified buyer|preview sample|demo fixture/i);
 });
 test("Reviews manager permission is limited to owner and admin",()=>{

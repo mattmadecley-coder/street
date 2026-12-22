@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import type {AdminReview,ReviewItem} from "@/lib/store-reviews";
 import type {ReviewFields} from "@/lib/review-import-validation";
-import {searchReviewProducts,saveReviewDraft,previewReviewCsv,importReviewCsv,moderateReview,redactReviewText,uploadReviewPhoto,deleteReviewPhoto,type ProductOption,type CsvPreviewRow} from "./actions";
+import {searchReviewProducts,saveReviewDraft,previewReviewCsv,importReviewCsv,moderateReview,redactReviewText,uploadReviewPhoto,deleteReviewPhoto,loadAdminReviewPhoto,type ProductOption,type CsvPreviewRow} from "./actions";
 import {previewableReviewSources} from "@/lib/review-source-preview";
 import styles from "./reviews.module.css";
 
@@ -15,6 +15,11 @@ const CSV_HEADER="display_name,rating,review_text,review_date,source,consent,con
 const REASONS=["consent withdrawn","privacy","duplicate","fraud/spam","irrelevant","policy violation"];
 function fieldsFor(row:AdminReview):ReviewFields{return {display_name:row.display_name,rating:String(row.rating),review_text:row.review_text,review_date:row.review_date,source:row.source,consent:String(row.consent),consent_evidence:row.consent_evidence,items:row.items.map(i=>i.product_id+"|"+i.quantity).join(";"),photo_links:(row.photo_links??[]).join(";"),order_evidence:row.order_evidence??""}}
 function Stars({n}:{n:number}){return <span aria-label={`${n} out of 5 stars`} className={styles.stars}>{"★".repeat(Math.max(0,Math.min(5,n)))}{"☆".repeat(5-Math.max(0,Math.min(5,n)))}</span>}
+function AdminPhoto({id}:{id:string}){
+ const [url,setUrl]=useState<string|null>(null);
+ useEffect(()=>{let alive=true;loadAdminReviewPhoto(id).then(value=>{if(alive)setUrl(value)}).catch(()=>{});return()=>{alive=false}},[id]);
+ return url?<Image unoptimized width={112} height={112} src={url} alt="Review attachment"/>:<span>Photo unavailable</span>;
+}
 function ProductPicker({items,onChange}:{items:ReviewItem[];onChange:(items:ReviewItem[])=>void}){
  const [q,setQ]=useState(""),[results,setResults]=useState<ProductOption[]>([]),[error,setError]=useState("");
  useEffect(()=>{let alive=true;const timer=setTimeout(()=>{if(q.trim().length<2){if(alive)setResults([]);return;}searchReviewProducts(q).then(r=>{if(alive){setResults(r);setError("");}}).catch(()=>{if(alive)setError("Search unavailable. Try again.");});},250);return()=>{alive=false;clearTimeout(timer)}},[q]);
@@ -78,7 +83,7 @@ export function ReviewsManager({rows,page,hasMore}:{rows:AdminReview[];page:numb
   </div>}
   {redaction&&<div className={styles.card}><h2>Redact private information or profanity</h2><p>Exact matching text will become [redacted]. The rating, original text, and audit are retained. Do not redact criticism or change sentiment.</p><blockquote>{redaction.review_text}</blockquote><label>Exact text to redact<input value={redactExact} onChange={e=>setRedactExact(e.target.value)}/></label><label>Reason<select value={redactCategory} onChange={e=>setRedactCategory(e.target.value)}><option value="privacy">Private information</option><option value="profanity">Profanity</option></select></label><label>Explanation<input value={redactReason} onChange={e=>setRedactReason(e.target.value)}/></label><div className={styles.buttons}><button className={styles.primary} disabled={pending||!redactExact.trim()||!redactReason.trim()} onClick={()=>run(()=>redactReviewText(redaction.id,redactExact,redactCategory+": "+redactReason),()=>setRedaction(null))}>Save redaction</button><button onClick={()=>setRedaction(null)}>Cancel</button></div></div>}
   {chosenPhoto&&<div className={styles.card}><h2>Photos: {chosenPhoto.display_name}</h2><p>Private, safely processed images. Upload only with separate permission to display each image. Max 4 images, each at most 600 KB.</p>
-    <div className={styles.photos}>{chosenPhoto.photos.map(p=><div key={p.id}><Image unoptimized width={112} height={112} src={"/admin/reviews/photos/"+p.id} alt="Review attachment"/><button disabled={pending} onClick={()=>{const why=window.prompt("Reason to remove this photo (privacy, withdrawn consent, or other policy reason)");if(why?.trim())run(()=>deleteReviewPhoto(chosenPhoto.id,p.id,why));}}>Remove photo</button></div>)}</div>
+    <div className={styles.photos}>{chosenPhoto.photos.map(p=><div key={p.id}><AdminPhoto key={p.id} id={p.id}/><button disabled={pending} onClick={()=>{const why=window.prompt("Reason to remove this photo (privacy, withdrawn consent, or other policy reason)");if(why?.trim())run(()=>deleteReviewPhoto(chosenPhoto.id,p.id,why));}}>Remove photo</button></div>)}</div>
     <label className={styles.check}><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> I confirm the photo is safe and cleared for public display.</label>
     <label>Photo publication consent evidence<input required value={photoConsent} onChange={e=>setPhotoConsent(e.target.value)} maxLength={1000}/></label>
     <label>Choose image<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const next=e.target.files?.[0]??null;if(next&&(next.size>600000||!["image/jpeg","image/png","image/webp"].includes(next.type))){setNotice({ok:false,message:"Choose JPG, PNG or WebP under 600 KB."});chooseFile(null);return;}chooseFile(next);}}/></label>

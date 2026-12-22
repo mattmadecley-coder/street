@@ -4,7 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { requirePermission, actorOf } from "@/lib/admin-guard";
 import { supabaseRest } from "@/lib/supabase-rest";
 import {
-  createReview, editReview, redactReview, setReviewStatus, addReviewPhoto, removeReviewPhoto, findReviewDuplicates,
+  createReview, editReview, redactReview, setReviewStatus, addReviewPhoto, removeReviewPhoto, findReviewDuplicates, getReviewPhoto,
   type ReviewInput, type ReviewItem,
 } from "@/lib/store-reviews";
 import { cleanReviewId, parseReviewCsv, reviewDuplicateKey, textField, validateReviewFields, type ReviewFields } from "@/lib/review-import-validation";
@@ -136,4 +136,9 @@ export async function uploadReviewPhoto(form:FormData):Promise<Result>{
 export async function deleteReviewPhoto(id:string,photoId:string,reason:string):Promise<Result>{
  const who=await actor();
  try{await removeReviewPhoto(cleanReviewId(id),cleanReviewId(photoId),textField(reason,"Photo removal reason",500),who);changed();return {ok:true,message:"Photo removed from public display."};}catch(e){return failure(e)}
+}
+
+export async function loadAdminReviewPhoto(id:string):Promise<string|null>{
+ await requirePermission("reviews.manage");
+ try{const photo=await getReviewPhoto(cleanReviewId(id),false);if(!photo||!["image/jpeg","image/webp"].includes(photo.mime)||photo.base64.length>800000)return null;return "data:"+photo.mime+";base64,"+photo.base64;}catch{return null;}
 }
