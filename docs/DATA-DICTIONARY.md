@@ -57,6 +57,11 @@ A test (`tests/docs-facts.test.ts`) keeps this list equal to the tables the migr
 - `admin_state` small key-value store for admin features (for example smart collection rules and their sync stamps).
 - `audit_log` append-only record of admin actions.
 
+## Store reviews
+- `store_reviews` private genuine store-wide review records, original rating/text, publication consent, source evidence, and status. Only consenting published rows have a field-limited public representation.
+- `store_review_photos` private normalized images with specific publication consent, associated review and revocable archive state.
+- `store_review_audit` append-only private record of review creation, corrections, redaction, publishing, and removal.
+
 ## Email
 - `email_contacts` people who gave an email or phone.
 - `email_contact_events` events per contact.

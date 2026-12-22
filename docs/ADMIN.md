@@ -98,6 +98,10 @@ Some crawlers run real browsers, rotate their identities and arrive as thousands
 
 Every Server Action checks the role itself (`requirePermission`); hiding a button is never the only protection.
 
+## Store reviews
+
+Owners and admins can manage genuine, store-wide reviews at `/admin/reviews`. New and CSV-imported rows are drafts; publish only after checking authentic provenance and display consent. Preserve one-star reviews and original sentiment. Redaction is limited to profanity and privacy, marked visibly in the text; original and reasons remain in the private audit. Removal requires a reason unrelated to rating or sentiment. Photo uploads are re-encoded, stored privately and served only while the review and photo remain consented and published. External image references are provenance only; the server never fetches them. No reviews are seeded. The public product rating and Reviews accordions are hidden until there is at least one published, consented review.
+
 ## Environment variables
 
 See `.env.example`. New ones: `ADMIN_SESSION_SECRET` (optional), `ADMIN_ALLOW_LEGACY_LOGIN` (break-glass), `ALERT_SLACK_WEBHOOK_URL`, `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`. The cron endpoints now **refuse** requests when `CRON_SECRET` is missing in production.
