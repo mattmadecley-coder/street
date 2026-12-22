@@ -7,10 +7,6 @@ import { requireUser } from "@/lib/admin-guard";
 
 export const dynamic = "force-dynamic";
 
-type ContactLite = {
-  status: string; phone: string | null; source: string | null; device_type: string | null;
-  emails_sent: number; open_count: number; click_count: number; created_at: string;
-};
 type PopupEvent = { type: string; created_at: string };
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10}%` : "-");
