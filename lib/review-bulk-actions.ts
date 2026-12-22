@@ -5,7 +5,6 @@ export type BulkOutcome={id:string;outcome:"changed"|"skipped"|"failed"|"unknown
 export type BulkResult={ok:boolean;message:string;rows:BulkOutcome[]};
 export const MAX_BULK_SELECTION=20_000;
 export const BULK_BATCH_SIZE=100;
-export const BULK_PUBLISH_UNAVAILABLE="Bulk publishing is unavailable until reviews have trusted, verified Street-specific customer feedback linkage. Imported source or consent text alone does not establish that linkage.";
 export const BULK_REASONS=["consent withdrawn","privacy","duplicate","fraud/spam","irrelevant","policy violation"] as const;
 const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export function isBulkStatus(value:unknown):value is BulkReviewStatus{return value==="draft"||value==="published"||value==="archived"}
@@ -23,8 +22,8 @@ export function validateBulkRequest(targets:unknown,status:unknown,reason:unknow
  if(!isBulkStatus(status))throw Error("Invalid review status.");
  if(typeof reason!=="string"||!reason.trim()||reason.trim().length>500||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(reason))throw Error("Provide a reason of up to 500 characters.");
  const explanation=reason.trim();
- if(status==="published")throw Error(BULK_PUBLISH_UNAVAILABLE);
- if(!BULK_REASONS.some(prefix=>explanation.toLowerCase().startsWith(prefix+":")&&explanation.slice(prefix.length+1).trim().length>0))throw Error("Choose a permitted moderation reason and provide details. Never suppress a review because it is negative.");
+ if(status==="published"&&attested!==true)throw Error("Confirm each selected review is authentic, source-verified and cleared for display before publishing.");
+ if(status!=="published"&&!BULK_REASONS.some(prefix=>explanation.toLowerCase().startsWith(prefix+":")&&explanation.slice(prefix.length+1).trim().length>0))throw Error("Choose a permitted moderation reason and provide details. Never suppress a review because it is negative.");
  return {targets:rows,status,reason:explanation,attested:attested===true};
 }
 export function selectVisibleReviews(selected:ReviewTarget[],visible:ReviewTarget[]):ReviewTarget[]{
