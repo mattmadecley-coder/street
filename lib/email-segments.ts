@@ -1,6 +1,6 @@
 import { hasSupabaseCatalog, supabaseRest, supabaseRestAll } from "@/lib/supabase-rest";
 import { isMissingTableError } from "@/lib/admin-state";
-import { cleanDefinition, type SegmentContactRow, type SegmentDefinition, type SegmentField } from "@/lib/email-segments-core";
+import { cleanDefinition, type SegmentContactRow, type SegmentDefinition } from "@/lib/email-segments-core";
 
 export * from "@/lib/email-segments-core";
 

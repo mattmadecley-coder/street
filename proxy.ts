@@ -17,6 +17,10 @@ export const config = { matcher: ["/admin/:path*", "/brands/:slug"] };
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
+  // The public application is matched by /brands/:slug but is not a brand slug.
+  // Keep it out of the admin session gate without changing that gate for admin URLs.
+  if (pathname === "/brands/apply" || pathname === "/brands/apply/") return NextResponse.next();
+
   // An address for a brand we do not have gets a real 404, not an empty page that says 200.
   const brandSlug = brandSlugFromPath(pathname);
   if (brandSlug !== null) {

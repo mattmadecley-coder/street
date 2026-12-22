@@ -30,7 +30,6 @@ export type AutomationJob = {
   last_message: string | null; expected_every_minutes: number | null; details: Record<string, unknown>; updated_at: string;
 };
 export type FollowLog = { username: string; followed_at: string; followed_back: boolean | null; checked_at: string | null; unfollowed_at: string | null };
-type CampaignRow = { day: string; utm_source: string; utm_medium: string; utm_campaign: string; utm_content: string; visitors: number; sessions: number; page_views: number; product_views: number; outbound_clicks: number; outbound_sessions: number };
 
 const TZ = "America/New_York";
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });

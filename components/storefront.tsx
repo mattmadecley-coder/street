@@ -63,7 +63,8 @@ export function Footer() {
           <Link href="/size-guide">Size guide</Link>
           <Link href="/contact">Contact</Link>
           <Link href="/about">About</Link>
-          <div className="footer-inline-links"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/brands/apply">For brands</Link></div>
+          <Link href="/brands/apply">Apply to be on Street</Link>
+          <div className="footer-inline-links"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div>
         </div>
       </div>
       <div className="footer-bottom">© {new Date().getFullYear()} Street. Street is an independent store. Brand names belong to their owners and are used only to describe the products we sell.</div>
