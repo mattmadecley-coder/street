@@ -8,6 +8,7 @@ import {
   type ReviewInput, type ReviewItem,
 } from "@/lib/store-reviews";
 import { cleanReviewId, parseReviewCsv, reviewDuplicateKey, textField, validateReviewFields, type ReviewFields } from "@/lib/review-import-validation";
+import type { CsvPreviewRow, CsvImportRow, CsvPreviewResult, CsvImportResult } from "@/lib/review-csv-batches";
 import { normalizeReviewImage } from "@/lib/review-image-normalization";
 
 type ProductRow={id:string;title:string;brands:{name:string}|null};
@@ -59,18 +60,17 @@ export async function saveReviewDraft(fields:ReviewFields, id?:string, reason?:s
  }catch(e){return failure(e)}
 }
 
-export type CsvPreviewRow={line:number;name:string;valid:boolean;message:string};
-async function inspectCsv(csv:string):Promise<{report:CsvPreviewRow[];valid:ReviewInput[]}>{
+async function inspectCsv(csv:string):Promise<{report:CsvPreviewRow[];valid:{line:number;input:ReviewInput}[]}>{
  const parsed=parseReviewCsv(csv);const prelim: {line:number;input:ReviewInput}[]=[];const report:CsvPreviewRow[]=[];
  const seen=new Set<string>();
  for(const row of parsed){
-  if(!row.fields){report.push({line:row.line,name:"",valid:false,message:row.error??"Invalid row"});continue;}
+  if(!row.fields){report.push({line:row.line,name:"",valid:false,outcome:"invalid",message:row.error??"Invalid row"});continue;}
   try{
    const input=validateReviewFields(row.fields);
    const key=reviewDuplicateKey(input);
-   if(seen.has(key))throw new Error("Duplicate in this CSV.");
+   if(seen.has(key)){report.push({line:row.line,name:input.display_name,valid:false,outcome:"duplicate",message:"Duplicate in this CSV."});continue;}
    seen.add(key);prelim.push({line:row.line,input});
-  }catch(e){report.push({line:row.line,name:String(row.fields.display_name??"").slice(0,100),valid:false,message:e instanceof Error?e.message:"Invalid row."});}
+  }catch(e){report.push({line:row.line,name:String(row.fields.display_name??"").slice(0,100),valid:false,outcome:"invalid",message:e instanceof Error?e.message:"Invalid row."});}
  }
  // Resolve all product IDs in bounded batches; don't fan out to 200 requests.
  const unique=Array.from(new Set(prelim.flatMap(r=>r.input.items.map(i=>i.product_id))));
@@ -83,33 +83,35 @@ async function inspectCsv(csv:string):Promise<{report:CsvPreviewRow[];valid:Revi
  }
  const checked:typeof prelim=[];
  for(const r of prelim){
-  if(r.input.items.some(i=>!names.has(i.product_id))){report.push({line:r.line,name:r.input.display_name,valid:false,message:"Purchased item ID not found in catalog."});continue;}
+  if(r.input.items.some(i=>!names.has(i.product_id))){report.push({line:r.line,name:r.input.display_name,valid:false,outcome:"invalid",message:"Purchased item ID not found in catalog."});continue;}
   checked.push({line:r.line,input:{...r.input,items:r.input.items.map(i=>({...i,name:names.get(i.product_id)!}))}});
  }
  const duplicates=checked.length?await findReviewDuplicates(checked.map(r=>r.input)):[];
- const valid:ReviewInput[]=[];
+ const valid:{line:number;input:ReviewInput}[]=[];
  checked.forEach((r,i)=>{
-  if(duplicates[i])report.push({line:r.line,name:r.input.display_name,valid:false,message:"Duplicate already in reviews."});
-  else{valid.push(r.input);report.push({line:r.line,name:r.input.display_name,valid:true,message:"Ready to import as draft."});}
+  if(duplicates[i])report.push({line:r.line,name:r.input.display_name,valid:false,outcome:"duplicate",message:"Duplicate already in reviews."});
+  else{valid.push(r);report.push({line:r.line,name:r.input.display_name,valid:true,outcome:"ready",duplicateKey:reviewDuplicateKey(r.input),message:"Ready to import as draft."});}
  });
  return {report:report.sort((a,b)=>a.line-b.line),valid};
 }
-export async function previewReviewCsv(csv:string):Promise<{ok:boolean;message:string;rows:CsvPreviewRow[]}>{
+export async function previewReviewCsv(csv:string):Promise<CsvPreviewResult>{
  await requirePermission("reviews.manage");
  try{const {report}=await inspectCsv(csv);return {ok:true,message:report.filter(r=>r.valid).length+" valid rows",rows:report};}
  catch(e){return {...failure(e),rows:[]};}
 }
-export async function importReviewCsv(csv:string):Promise<Result>{
+export async function importReviewCsv(csv:string):Promise<CsvImportResult>{
  const who=await actor();
  try{
-  // Re-parse/revalidate the exact submitted CSV, not the preview state.
+  // Each batch is independently re-parsed, validated, DB-checked and inserted as drafts.
   const {report,valid}=await inspectCsv(csv);
-  if(!valid.length)return {ok:false,message:"No valid, new drafts to import."};
-  let inserted=0,failed=0;
-  for(const input of valid){try{await createReview(input,who);inserted++;}catch{failed++;}}
-  changed();
-  return {ok:inserted>0,message:`Imported ${inserted} draft(s); ${report.length-valid.length} invalid/duplicate skipped; ${failed} could not be saved. No reviews were published.`};
- }catch(e){return failure(e)}
+  const rows:CsvImportRow[]=report.filter(r=>!r.valid).map(r=>({line:r.line,name:r.name,outcome:r.outcome==="duplicate"?"duplicate":"invalid",message:r.message}));
+  for(const {line,input} of valid){
+   try{await createReview(input,who);rows.push({line,name:input.display_name,outcome:"imported",message:"Draft imported."});}
+   catch(e){const duplicate=e instanceof Error&&/duplicate review|duplicate key/i.test(e.message);rows.push({line,name:input.display_name,outcome:duplicate?"duplicate":"unknown",message:duplicate?"Duplicate already in reviews.":"Save could not be confirmed; retry this CSV to verify."});}
+  }
+  // Draft writes have no public cache effect. The client refreshes the no-store admin list once all batches finish.
+  return {ok:true,message:"Batch checked; no reviews published.",rows:rows.sort((a,b)=>a.line-b.line)};
+ }catch(e){return {...failure(e),rows:[]};}
 }
 export async function moderateReview(id:string, status:"draft"|"published"|"archived", reason:string):Promise<Result>{
  const who=await actor();

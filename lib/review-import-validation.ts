@@ -2,13 +2,13 @@
 import { createHash } from "node:crypto";
 import type { ReviewInput, ReviewItem } from "./store-reviews";
 
-export const REVIEW_CSV_COLUMNS = ["display_name","rating","review_text","review_date","source","consent","consent_evidence","items","photo_links","order_evidence"] as const;
+import { parseReviewCsvRows, REVIEW_CSV_COLUMNS, type ReviewFields } from "./review-csv-batches";
+export { REVIEW_CSV_COLUMNS, type ReviewFields } from "./review-csv-batches";
 export const REVIEW_CSV_TEMPLATE = REVIEW_CSV_COLUMNS.join(",") + "\r\n";
 export const MAX_CSV_ROWS = 200;
 export const MAX_CSV_BYTES = 512_000;
 const MAX_ITEMS = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export type ReviewFields = Record<(typeof REVIEW_CSV_COLUMNS)[number], string>;
 export const blankReviewFields = (): ReviewFields => Object.fromEntries(REVIEW_CSV_COLUMNS.map(k => [k,""])) as ReviewFields;
 export function textField(value: unknown, label: string, max: number, required = true): string {
   if (typeof value !== "string") throw new Error(label + " is invalid.");
@@ -74,23 +74,6 @@ export function reviewDuplicateKey(input: ReviewInput): string {
   return createHash("sha256").update([input.source,input.display_name,input.review_date,input.rating,input.review_text].map(x=>String(x).trim().replace(/\s+/g," ").toLowerCase()).join("\u001f")).digest("hex");
 }
 export function parseReviewCsv(input: string): { line: number; fields: ReviewFields | null; error?: string }[] {
-  if (Buffer.byteLength(input,"utf8") > MAX_CSV_BYTES) throw new Error("CSV must be at most 512 KB.");
-  const text = input.replace(/^\uFEFF/,"");
-  const rows: {line:number;values:string[]}[] = [];
-  let row:string[]=[],field="",quoted=false,closed=false,line=1,rowLine=1;
-  function pushField(){row.push(field);field="";closed=false;}
-  function pushRow(){pushField();if(row.some(x=>x.trim()))rows.push({line:rowLine,values:row});row=[];if(rows.length>MAX_CSV_ROWS+1)throw new Error("At most 200 reviews per import.");}
-  for(let i=0;i<text.length;i++){
-    const c=text[i];
-    if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}else{field+=c;if(c==="\n")line++;}continue;}
-    if(c==='"'){if(field||closed)throw new Error("Unexpected CSV quote at line "+line);quoted=true;}
-    else if(c===","){pushField();}
-    else if(c==="\r"||c==="\n"){if(c==="\r"&&text[i+1]==="\n")i++;pushRow();line++;rowLine=line;}
-    else{if(closed)throw new Error("Unexpected characters after quoted CSV value at line "+line);field+=c;}
-  }
-  if(quoted)throw new Error("Unclosed quoted CSV field.");
-  if(field||row.length||closed)pushRow();
-  const header=rows.shift()?.values.map(s=>s.trim());
-  if(!header||header.length!==REVIEW_CSV_COLUMNS.length||new Set(header).size!==header.length||REVIEW_CSV_COLUMNS.some(c=>!header.includes(c)))throw new Error("CSV header must contain the exact template columns.");
-  return rows.map(r=>r.values.length!==header.length?{line:r.line,fields:null,error:"Wrong number of columns."}:{line:r.line,fields:Object.fromEntries(header.map((c,i)=>[c,r.values[i]])) as ReviewFields});
+ const {header,rows}=parseReviewCsvRows(input,MAX_CSV_ROWS,MAX_CSV_BYTES);
+ return rows.map(r=>r.values.length!==header.length?{line:r.line,fields:null,error:"Wrong number of columns."}:{line:r.line,fields:Object.fromEntries(header.map((c,i)=>[c,r.values[i]])) as ReviewFields});
 }
