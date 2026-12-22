@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseRest } from "@/lib/supabase-rest";
+import {DEFAULT_REVIEW_SORT,type ReviewSort} from "@/lib/review-sort";
 import { cleanUuid } from "@/lib/admin-input";
 
 export type ReviewItem={product_id:string;name:string;quantity:number};
@@ -25,8 +26,8 @@ function clamp(value:number,min:number,max:number){
   return Number.isFinite(value)?Math.max(min,Math.min(max,Math.trunc(value))):min;
 }
 function id(value:string){return cleanUuid(value,"review id")}
-export function getPublicReviews(limit=20,offset=0){
-  return rpc<PublicReviewPage>("public_store_reviews",{p_limit:clamp(limit,1,50),p_offset:clamp(offset,0,100000)});
+export function getPublicReviews(limit=20,offset=0,sort:ReviewSort=DEFAULT_REVIEW_SORT){
+  return rpc<PublicReviewPage>("public_store_reviews_sorted",{p_limit:clamp(limit,1,50),p_offset:clamp(offset,0,100000),p_sort:sort});
 }
 export function listAdminReviews(limit=50,offset=0){
   return rpc<AdminReview[]>("admin_store_review_list",{p_limit:clamp(limit,1,100),p_offset:clamp(offset,0,100000),p_id:null});
