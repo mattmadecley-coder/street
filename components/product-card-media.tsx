@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { CatalogImage } from "@/components/catalog-image";
 import { MEDIA_BLUR_DATA_URL } from "@/lib/media-placeholders";
 
@@ -96,48 +96,13 @@ export function ProductCardMedia({
   priority?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [primaryLoaded, setPrimaryLoaded] = useState(false);
-  const [nearViewport, setNearViewport] = useState(priority);
-  const [loadAlternate, setLoadAlternate] = useState(false);
-  const [suppressAsDuplicate, setSuppressAsDuplicate] = useState(false);
-
-  useEffect(() => {
-    if (!secondImage || priority || loadAlternate) return;
-    const element = containerRef.current;
-    if (!element || typeof IntersectionObserver === "undefined") return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setNearViewport(true);
-        observer.disconnect();
-      },
-      { rootMargin: "350px 0px" },
-    );
-
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [loadAlternate, priority, secondImage]);
-
-  useEffect(() => {
-    // Preload the hover-swap image as soon as the primary photo has loaded
-    // and the card is near the viewport, on every device — not only ones
-    // with a fine hover pointer. On touch devices there's no hover event to
-    // wait for, so gating this behind "(hover: hover)" meant the second
-    // image never started fetching until the shopper's first tap (which is
-    // also what triggers the swap), and they'd sit looking at a blank/slow
-    // second image. A short delay still lets the primary image's own
-    // request win the priority race.
-    if (!secondImage || loadAlternate || !primaryLoaded || !nearViewport) return;
-
-    const timer = window.setTimeout(() => setLoadAlternate(true), priority ? 0 : 180);
-    return () => window.clearTimeout(timer);
-  }, [loadAlternate, nearViewport, primaryLoaded, priority, secondImage]);
-
-  useEffect(() => {
-    setSuppressAsDuplicate(false);
-  }, [primaryImage, secondImage]);
-
+  const [requestedAlternate, setRequestedAlternate] = useState("");
+  const [readyAlternate, setReadyAlternate] = useState("");
+  const pair = JSON.stringify([primaryImage, secondImage]);
+  function requestAlternate() {
+    if (secondImage && window.matchMedia("(hover: hover) and (pointer: fine)").matches)
+      setRequestedAlternate(pair);
+  }
   function handleSecondaryLoad() {
     const element = containerRef.current;
     if (!element) return;
@@ -147,7 +112,7 @@ export function ProductCardMedia({
     const secondarySrc = secondaryEl?.currentSrc || secondaryEl?.src;
     if (!primarySrc || !secondarySrc) return;
     void imagesLookIdentical(primarySrc, secondarySrc).then((identical) => {
-      if (identical) setSuppressAsDuplicate(true);
+      if (!identical) setReadyAlternate(pair);
     });
   }
 
@@ -155,20 +120,20 @@ export function ProductCardMedia({
     return <div aria-hidden="true" style={{ position: "absolute", inset: 8, background: "#ebe9e3" }} />;
   }
 
-  const showAlternate = Boolean(secondImage) && loadAlternate && !suppressAsDuplicate;
+  const showAlternate = Boolean(secondImage) && requestedAlternate === pair;
 
   return (
     <div
       ref={containerRef}
-      className={`card-media-layer${showAlternate ? " card-media-has-alt" : ""}`}
+      className={`card-media-layer${showAlternate && readyAlternate === pair ? " card-media-has-alt" : ""}`}
       style={{ position: "absolute", inset: 8 }}
-      onPointerEnter={() => setLoadAlternate(true)}
-      onFocusCapture={() => setLoadAlternate(true)}
+      onPointerEnter={(e) => { if (e.pointerType !== "touch") requestAlternate(); }}
     >
       <CatalogImage
         src={primaryImage}
         fallbackSrcs={secondImage ? [secondImage] : undefined}
         widthHint={400}
+        mobileWidths={[256, 400, 640, 800]}
         fallback={<UnavailableProductImage />}
         alt={title}
         fill
@@ -180,12 +145,12 @@ export function ProductCardMedia({
         blurDataURL={MEDIA_BLUR_DATA_URL}
         className="card-image-primary"
         style={{ objectFit: "contain" }}
-        onLoad={() => setPrimaryLoaded(true)}
       />
       {showAlternate ? (
         <CatalogImage
           src={secondImage!}
           widthHint={400}
+          mobileWidths={[256, 400, 640, 800]}
           fallback={null}
           alt=""
           aria-hidden

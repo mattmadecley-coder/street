@@ -65,7 +65,7 @@ export default async function HomePage() {
               <Link href={`/brands/${featuredBrand.slug}`} className="link-small">Shop this brand →</Link>
             </div>
             <div className={styles.featuredRail}>
-              {featured.map((product, index) => <div className={styles.featuredRailItem} key={product.id}><ProductCard product={product} priority={index < 4} /></div>)}
+              {featured.map((product, index) => <div className={styles.featuredRailItem} key={product.id}><ProductCard product={product} priority={index < 2} /></div>)}
               <Link href={`/brands/${featuredBrand.slug}`} className={styles.viewBrandCard} aria-label={`View all products from ${featuredBrand.name}`}>
                 <span>Explore the full collection</span>
                 <strong>{featuredBrand.name}</strong>
@@ -75,7 +75,7 @@ export default async function HomePage() {
           </section>
         ) : null}
 
-        {categoryShowcase.length ? <section className="section"><div className="section-head"><div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Browse</p><h2 className="section-title">Shop by category</h2></div></div><div className={styles.categoryGrid}>{categoryShowcase.map((item) => <Link key={`${item.group}-${item.category}`} href={`/catalog?group=${encodeURIComponent(item.group)}&category=${encodeURIComponent(item.category)}`} className={styles.categoryTile}>{item.imageUrl ? <CatalogImage src={item.imageUrl} widthHint={900} fallback={<div className={styles.categoryTileFallback} />} alt={item.category} fill loading="lazy" fetchPriority="low" sizes="(max-width: 840px) 50vw, 25vw" placeholder="blur" blurDataURL={MEDIA_BLUR_DATA_URL} /> : <div className={styles.categoryTileFallback} />}<span className={styles.categoryTileLabel}><strong>{item.category}</strong><em>{item.count.toLocaleString()} {item.count === 1 ? "item" : "items"}</em></span></Link>)}</div></section> : null}
+        {categoryShowcase.length ? <section className="section"><div className="section-head"><div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Browse</p><h2 className="section-title">Shop by category</h2></div></div><div className={styles.categoryGrid}>{categoryShowcase.map((item) => <Link key={`${item.group}-${item.category}`} href={`/catalog?group=${encodeURIComponent(item.group)}&category=${encodeURIComponent(item.category)}`} className={styles.categoryTile}>{item.imageUrl ? <CatalogImage src={item.imageUrl} widthHint={900} mobileWidths={[256,400,640,960,1280]} fallback={<div className={styles.categoryTileFallback} />} alt={item.category} fill loading="lazy" fetchPriority="low" sizes="(max-width: 840px) 50vw, 25vw" placeholder="blur" blurDataURL={MEDIA_BLUR_DATA_URL} /> : <div className={styles.categoryTileFallback} />}<span className={styles.categoryTileLabel}><strong>{item.category}</strong><em>{item.count.toLocaleString()} {item.count === 1 ? "item" : "items"}</em></span></Link>)}</div></section> : null}
 
         {collections.map((collection) => <section className="section" key={collection.slug}><div className="section-head"><div><p className="eyebrow" style={{ color: "rgba(16,16,16,.55)" }}>Collection</p><h2 className="section-title">{collection.title}</h2></div><Link href={`/collections/${collection.slug}`} className="link-small">View collection</Link></div><div className="grid">{collection.products.slice(0, 8).map((product) => <ProductCard key={product.id} product={product} />)}</div></section>)}
 

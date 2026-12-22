@@ -305,7 +305,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
 
             {products.length ? (
               <CatalogGrid params={params} currentPage={currentPage} total={total} pageSize={CATALOG_PAGE_SIZE} initialCount={products.length}>
-                {products.map((product, index) => <ProductCard key={product.id} product={product} searchQuery={params.q} position={(currentPage - 1) * CATALOG_PAGE_SIZE + index + 1} priority={index < 6} />)}
+                {products.map((product, index) => <ProductCard key={product.id} product={product} searchQuery={params.q} position={(currentPage - 1) * CATALOG_PAGE_SIZE + index + 1} priority={index < 2} />)}
               </CatalogGrid>
             ) : (
               <CatalogNoResults params={params} filtered={hasActiveFilters(params)} />
