@@ -1,4 +1,5 @@
-import { supabaseRest } from "@/lib/supabase-rest";
+import { supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
+import { countShippingQuoteDiagnostics, SHIPPING_QUOTE_EVENT_TYPES, type ShippingQuoteDiagnostics } from "@/lib/analytics-shipping-quote";
 
 /**
  * Checkout starts for the shop's own funnel: how many visits and how many people opened Street's checkout.
@@ -111,4 +112,28 @@ export async function loadCheckoutProgress(startMs: number, endMs: number): Prom
     return null;
   }
   return countCheckoutProgress(rows);
+}
+
+// Read just the two diagnostic events and only their fixed metadata. Unlike
+// the wider analytics dashboard, this query does not fetch any visitor IDs.
+export async function loadShippingQuoteDiagnostics(startMs: number, endMs: number): Promise<ShippingQuoteDiagnostics | null> {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return countShippingQuoteDiagnostics([]);
+  const from = new Date(startMs).toISOString();
+  const to = new Date(endMs).toISOString();
+  const rows: { event_type: string; metadata: unknown }[] = [];
+  try {
+    for (let offset = 0; offset <= MAX_ROWS; offset += PAGE) {
+      const { data: page } = await supabaseRestPage<(typeof rows)[number]>(
+        `site_events?select=event_type,metadata&event_type=in.(${SHIPPING_QUOTE_EVENT_TYPES.join(",")})&excluded=not.is.true&created_at=gte.${encodeURIComponent(from)}&created_at=lt.${encodeURIComponent(to)}&order=created_at.asc,id.asc`,
+        { from: offset, to: offset + PAGE - 1 },
+        { noStore: true, count: false },
+      );
+      rows.push(...page);
+      if (rows.length > MAX_ROWS) return null;
+      if (page.length < PAGE) return countShippingQuoteDiagnostics(rows);
+    }
+  } catch {
+    console.warn("Street shipping quote diagnostics unavailable");
+  }
+  return null;
 }

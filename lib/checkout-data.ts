@@ -1,13 +1,14 @@
 import { applyVerifiedCosts } from "@/lib/market-cost";
 import { calculateTax } from "@/lib/stripe-tax";
 import { cleanShipTo } from "@/lib/orders";
+import { checkoutCountryCodes, isCheckoutCountry, normalizePostalCode } from "@/lib/checkout-destination";
 import { supabaseRest } from "@/lib/supabase-rest";
 import { getCommerceSettings, type CommerceSettings } from "@/lib/commerce-settings";
 import { getShippingQuote } from "@/lib/shipping-quote";
 import { isKeptOutOfStore } from "@/lib/store-rules";
 import { cleanTitle } from "@/lib/product-text";
 import {
-  fallbackShipping, finishQuote, normalizeCountry, planCart, MAX_LINE_QUANTITY,
+  brandShipsTo, fallbackShipping, finishQuote, planCart, MAX_LINE_QUANTITY,
   type CartLineInput, type Destination, type ProductRecord, type Quote, type QuoteGroup, type ShippingChoice,
 } from "@/lib/checkout-quote";
 
@@ -118,114 +119,105 @@ export function cleanCart(raw: unknown): CartLineInput[] {
   return lines;
 }
 
+/** A missing destination is the provisional US view. Never coerce an explicitly invalid country to US. */
 export function cleanDestination(raw: unknown): Destination {
   const d = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const rawCountry = typeof d.country === "string" ? d.country.trim().toUpperCase() : d.country == null ? "US" : "";
+  const country = isCheckoutCountry(rawCountry) ? rawCountry : "";
+  const postalCode = typeof d.postalCode === "string" ? d.postalCode.trim() : undefined;
   return {
-    country: normalizeCountry(typeof d.country === "string" ? d.country : undefined),
-    state: typeof d.state === "string" ? d.state.trim().slice(0, 40) : undefined,
-    postalCode: typeof d.postalCode === "string" ? d.postalCode.trim().slice(0, 20) : undefined,
+    country,
+    state: typeof d.state === "string" ? d.state.trim().slice(0, 60) : undefined,
+    // Keep invalid nonempty input distinct from a provisional country-only quote. Never
+    // truncate it into a different valid postal code.
+    postalCode: postalCode ? normalizePostalCode(country, postalCode) ?? "!" : undefined,
   };
 }
 
+/** Countries for which every current cart brand permits checkout. An empty brand list
+ * is the existing admin convention for worldwide; the live carrier must still quote. */
+export function supportedCountriesForCart(cart: CartLineInput[], products: ProductRecord[]): string[] {
+  const ids = new Set(cart.map((line) => line.productId));
+  const relevant = products.filter((product) => ids.has(product.id) && product.active && !product.deleted && !product.hidden && product.brand.active && product.brand.resaleEnabled);
+  if (!relevant.length) return [...checkoutCountryCodes];
+  return checkoutCountryCodes.filter((country) => relevant.every((product) => brandShipsTo(product.brand, country)));
+}
+
+/**
+ * Protect explicit country restrictions from the generic provider-outage fallback.
+ * Keep the existing domestic fallback. Abroad, a fallback is allowed only for an
+ * expressly enabled destination (including brand-specific configured rates).
+ * A live "no delivery options" result must remain unavailable in every market.
+ */
 export async function priceShipping(groups: QuoteGroup[], products: ProductRecord[], destination: Destination, settings: CommerceSettings, fresh = false): Promise<Record<string, ShippingChoice | null>> {
   const byBrand = new Map(products.map((product) => [product.brand.slug, product.brand]));
+  const country = destination.country;
+  const postalCode = normalizePostalCode(country, destination.postalCode ?? "");
+  const addressed = postalCode !== null;
   const entries = await Promise.all(groups.map(async (group): Promise<[string, ShippingChoice | null]> => {
-    const brand = byBrand.get(group.brandSlug)!;
-    // A brand-specific flat rate wins, otherwise use the store's configured
-    // default. A broken brand cart should not strand a paid checkout.
+    const brand = byBrand.get(group.brandSlug);
+    if (!brand || !isCheckoutCountry(country) || !brandShipsTo(brand, country)) return [group.brandSlug, null];
     const fallback = fallbackShipping(brand, settings);
+    const configuredDestination = brand.shipCountries?.some((code) => code.toUpperCase() === country) === true;
+    const canFallback = addressed && (country === "US" || configuredDestination);
+    const fallbackChoice = canFallback ? fallback : null;
     const numericItems = group.lines.every((line) => line.variantId && /^\d+$/.test(line.variantId));
-    const hasPostalCode = Boolean(destination.postalCode);
-    const hasValidPostalCode = Boolean(destination.postalCode) && (destination.country !== "US" || /^\d{5}(-\d{4})?$/.test(destination.postalCode!));
-    if (hasPostalCode && !hasValidPostalCode) return [group.brandSlug, null];
-    if (!numericItems) return [group.brandSlug, hasValidPostalCode ? fallback : null];
+    // Incomplete/malformed postal input never calls a rate provider or gets a fallback.
+    if (destination.postalCode && !addressed) return [group.brandSlug, null];
+    if (!numericItems) return [group.brandSlug, fallbackChoice];
     try {
       const result = await getShippingQuote({
         fresh,
-        fallback: hasValidPostalCode ? { name: fallback.name, priceCents: fallback.cents } : null,
-        verifyCostsOnly: !hasPostalCode,
+        fallback: fallbackChoice ? { name: fallbackChoice.name, priceCents: fallbackChoice.cents } : null,
+        verifyCostsOnly: !addressed,
         storeUrl: group.storeUrl,
         items: group.lines.map((line) => ({ variantId: line.variantId as string, quantity: Math.min(line.quantity, MAX_LINE_QUANTITY) })),
-        address: { country: destination.country, province: destination.state, zip: destination.postalCode ?? "" },
+        address: { country, province: destination.state, zip: postalCode ?? "" },
       });
-      if (result.status !== "ok") return [group.brandSlug, hasValidPostalCode ? fallback : null];
-      // Brand rates carry a fresh merchandise price snapshot. Apply it before
-      // the second plan so the shopper sees the same price they will pay.
-      if (result.costs && !applyVerifiedCosts(group, products, result.costs, settings.markupPct)) return [group.brandSlug, hasValidPostalCode ? fallback : null];
-      if (!hasPostalCode) return [group.brandSlug, null];
-      if (result.source === "fallback") return [group.brandSlug, fallback];
+      if (result.status !== "ok") {
+        // "No delivery options" is not an outage/unknown rate. Never override a provider's
+        // explicit response that it will not ship the cart to this destination.
+        return [group.brandSlug, result.reason === "no delivery options" ? null : fallbackChoice];
+      }
+      if (result.costs && !applyVerifiedCosts(group, products, result.costs, settings.markupPct)) return [group.brandSlug, fallbackChoice];
+      if (!addressed) return [group.brandSlug, null];
+      if (result.source === "fallback") return [group.brandSlug, fallbackChoice];
       if (result.options[0]) {
         const best = result.options[0];
         return [group.brandSlug, { name: best.name, cents: best.priceCents, source: "brand_rates", daysMin: best.transitDaysMin, daysMax: best.transitDaysMax }];
       }
-      // A provider can answer successfully without returning a usable rate.
-      // Keep the order purchasable by applying the configured store fallback.
-      return [group.brandSlug, fallback];
+      return [group.brandSlug, fallbackChoice];
     } catch {
-      // Provider failures must not strand an otherwise valid paid checkout.
-      return [group.brandSlug, hasValidPostalCode ? fallback : null];
+      return [group.brandSlug, fallbackChoice];
     }
-    return [group.brandSlug, null];
   }));
-  // Never leave a valid, addressed group without a shipping choice. Some
-  // providers return an apparently successful response with no usable rate,
-  // and a few integrations can fail outside the try/catch boundary above.
-  // The configured store fallback keeps the order purchasable in either case.
-  const priced = Object.fromEntries(entries);
-  if (hasValidDestination(destination)) {
-    for (const group of groups) {
-      if (!priced[group.brandSlug]) {
-        const brand = byBrand.get(group.brandSlug);
-        if (brand) priced[group.brandSlug] = fallbackShipping(brand, settings);
-      }
-    }
-  }
-  return priced;
+  return Object.fromEntries(entries);
 }
 
-/**
- * Final safety net for addressed carts. Keep this at the quote boundary as
- * well as inside the provider loop: a provider can return an empty/partial
- * result and an addressed shopper must still receive a deterministic $8
- * shipping choice instead of a checkout-blocking error.
- */
-function ensureAddressedShipping(
-  groups: QuoteGroup[],
-  products: ProductRecord[],
-  destination: Destination,
-  settings: CommerceSettings,
-  shipping: Record<string, ShippingChoice | null>,
-): Record<string, ShippingChoice | null> {
-  if (!hasValidDestination(destination)) return shipping;
-  const byBrand = new Map(products.map((product) => [product.brand.slug, product.brand]));
-  const completed = { ...shipping };
-  for (const group of groups) {
-    if (completed[group.brandSlug]) continue;
-    const brand = byBrand.get(group.brandSlug);
-    if (brand) completed[group.brandSlug] = fallbackShipping(brand, settings);
-  }
-  return completed;
+export type ShippingOutcome = "quoted" | "fallback" | "unavailable" | "cart_issue" | "not_requested";
+export function shippingOutcomeFor(quote: Quote, destination: Destination): ShippingOutcome {
+  if (!normalizePostalCode(destination.country, destination.postalCode ?? "")) return "not_requested";
+  if (!quote.groups.length || quote.issues.some((issue) => issue.code !== "shipping")) return "cart_issue";
+  if (quote.groups.some((group) => !group.shipping)) return "unavailable";
+  return quote.groups.some((group) => group.shipping?.source !== "brand_rates") ? "fallback" : "quoted";
 }
-
-function hasValidDestination(destination: Destination): boolean {
-  return Boolean(destination.postalCode) && (destination.country !== "US" || /^\d{5}(-\d{4})?$/.test(destination.postalCode!));
-}
-
 /** The whole server-side price: load, validate, price shipping, total. */
-export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings; freshShipping?: boolean } = {}): Promise<{ taxCalculationId?: string; quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination }> {
+export async function computeQuote(cartRaw: unknown, destinationRaw: unknown, options: { settings?: CommerceSettings; freshShipping?: boolean } = {}): Promise<{ taxCalculationId?: string; quote: Quote; products: ProductRecord[]; settings: CommerceSettings; cart: CartLineInput[]; destination: Destination; supportedCountries: string[] }> {
   const settings = options.settings ?? await getCommerceSettings({ fresh: options.freshShipping });
   const cart = cleanCart(cartRaw).filter((line) => line.quantity > 0);
   const destination = cleanDestination(destinationRaw);
   const products = await loadProducts(cart.map((line) => line.productId));
+  const supportedCountries = supportedCountriesForCart(cart, products);
   const initial = planCart(cart, products, destination.country);
   const pricedShipping = initial.groups.length ? await priceShipping(initial.groups, products, destination, settings, options.freshShipping) : {};
-  const shipping = ensureAddressedShipping(initial.groups, products, destination, settings, pricedShipping);
+  const shipping = pricedShipping;
   const planned = planCart(cart, products, destination.country);
+  if (!isCheckoutCountry(destination.country)) planned.issues.unshift({ code: "country", message: "Select a supported delivery country." });
   const quote = finishQuote(planned, shipping, destination.country, 0, settings);
   const address = settings.taxMode === "stripe" ? cleanShipTo(destinationRaw) : null;
   if (address && !quote.issues.length && quote.lines.length) {
     const tax = await calculateTax(quote, address);
-    return { taxCalculationId: tax.id, quote: finishQuote(planned, shipping, destination.country, tax.cents, settings), products, settings, cart, destination };
+    return { taxCalculationId: tax.id, quote: finishQuote(planned, shipping, destination.country, tax.cents, settings), products, settings, cart, destination, supportedCountries };
   }
-  return { quote, products, settings, cart, destination };
+  return { quote, products, settings, cart, destination, supportedCountries };
 }

@@ -6,6 +6,7 @@ import { sendGAEvent } from "@next/third-parties/google";
 import { createErrorEventGate } from "@/lib/error-event-gate";
 import { CONSENT_EVENT, trackingAllowedNow } from "@/lib/consent";
 import { trackAdPixelEvent } from "@/lib/ad-pixels";
+import { isShippingQuoteEvent, shippingQuoteMetadata } from "@/lib/analytics-shipping-quote";
 
 const VISITOR_KEY = "street-visitor-v1";
 const SESSION_KEY = "street-session-v1";
@@ -205,6 +206,8 @@ function trackGoogleEvent(eventType: string, details: Record<string, unknown>) {
 
 export async function trackStreetEvent(eventType: string, details: Record<string, unknown> = {}): Promise<boolean> {
   if (typeof window === "undefined" || trackingDisabled()) return false;
+  const shippingMetadata = isShippingQuoteEvent(eventType) ? shippingQuoteMetadata(eventType, details.metadata) : undefined;
+  if (shippingMetadata === null) return false;
   const now = Date.now();
   let visitorId = localStorage.getItem(VISITOR_KEY);
   if (!visitorId) {
@@ -219,6 +222,24 @@ export async function trackStreetEvent(eventType: string, details: Record<string
   session.lastActivityAt = now;
   session.sequence += 1;
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+
+  // Do not include attribution, referrers, arbitrary details, or vendor tracking
+  // for the operational shipping diagnostics. The existing consent gate above applies.
+  if (shippingMetadata !== undefined) {
+    cookie("street_visitor_id", visitorId);
+    cookie("street_session_id", session.id);
+    try {
+      await fetch("/api/analytics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventType, eventId: randomId(), anonymousUserId: visitorId, sessionId: session.id, metadata: shippingMetadata }),
+        keepalive: true,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   const params = new URLSearchParams(location.search);
   let attribution = readJson<Attribution>(ATTRIBUTION_KEY);

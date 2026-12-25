@@ -75,10 +75,13 @@ export function CartView() {
     );
   }
 
-  const blocking = (quote?.issues ?? []).filter((issue) => BLOCKING.has(issue.code));
+  // The cart uses a provisional US quote; a different permitted country can be chosen at checkout.
+  const provisionalCountryIssue = quote?.issues.some((issue) => issue.code === "country") ?? false;
+  const canChooseDestination = (quote?.supportedCountries?.length ?? 0) > 0;
+  const blocking = (quote?.issues ?? []).filter((issue) => BLOCKING.has(issue.code) && (issue.code !== "country" || !canChooseDestination));
   const increases = quote?.priceIncreases ?? [];
   const localSubtotalCents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0);
-  const subtotalCents = quote && !blocking.length ? quote.subtotalCents : localSubtotalCents;
+  const subtotalCents = quote && !blocking.length && !provisionalCountryIssue ? quote.subtotalCents : localSubtotalCents;
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
 
   function acceptIncreases() {

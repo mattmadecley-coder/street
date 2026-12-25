@@ -3,6 +3,7 @@ import { payloadMatchesTrackingIdentity, trackingIdentityForRequest } from "@/li
 import { logSiteEvent } from "@/lib/analytics";
 import { flagBurstVisitor, trackEventForBurstGuard } from "@/lib/bot-guard";
 import { MAX_ANALYTICS_BODY_CHARS, limitMetadata } from "@/lib/analytics-limits";
+import { isShippingQuoteEvent, shippingQuoteMetadata } from "@/lib/analytics-shipping-quote";
 
 const text = (value: unknown, max = 500) => typeof value === "string" ? value.trim().slice(0, max) || undefined : undefined;
 const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -50,6 +51,25 @@ export async function POST(request: NextRequest) {
     }
     if (burst.drop) {
       return NextResponse.json({ ok: true, ignored: true }, { status: 202 });
+    }
+
+    // Shipping diagnostics are intentionally narrower than general analytics.
+    // The public endpoint also discards any unexpected top-level fields, rather than
+    // relying on the browser to omit URLs, free-form fields, or shopper information.
+    if (isShippingQuoteEvent(eventType)) {
+      const metadata = shippingQuoteMetadata(eventType, body.metadata);
+      if (!metadata) return NextResponse.json({ ok: true, ignored: true }, { status: 202 });
+      const eventId = typeof body.eventId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.eventId) ? body.eventId : undefined;
+      await logSiteEvent({
+        eventType,
+        eventId,
+        anonymousUserId: identity.visitorId,
+        sessionId: identity.sessionId,
+        path: "/checkout",
+        sourceComponent: "checkout",
+        metadata,
+      });
+      return NextResponse.json({ ok: true }, { status: 202 });
     }
 
     await logSiteEvent({

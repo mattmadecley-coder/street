@@ -13,9 +13,14 @@ import { useCart } from "@/components/cart-context";
 import { trackStreetEvent } from "@/components/analytics-tracker";
 import { formatCents, transitText } from "@/lib/money";
 import type { PublicQuote } from "@/lib/checkout-public";
+import { isAddressComplete, isPostalValid, isStateRequired, normalizePostalCode, postalLabel } from "@/lib/checkout-destination";
 
 type QuoteMeta = { checkoutOpen: boolean; returnDays: number; testMode: boolean; paymentsReady: boolean };
-type QuoteResponse = QuoteMeta & { quote: PublicQuote };
+type QuoteOutcome = "quoted" | "fallback" | "unavailable" | "cart_issue" | "network_error" | "http_error" | "timeout";
+type QuoteResponse = QuoteMeta & { quote: PublicQuote; shippingOutcome: QuoteOutcome | "not_requested" };
+const QUOTE_TIMEOUT_MS = 25_000;
+const COUNTRY_NAMES = new Intl.DisplayNames(["en"], { type: "region" });
+const ADDRESS_OUTCOMES = new Set<QuoteOutcome>(["quoted", "fallback", "unavailable", "cart_issue"]);
 type Address = { name: string; phone: string; line1: string; line2: string; city: string; state: string; postalCode: string; country: string };
 type Attempt = { signature: string; clientSecret: string; orderId: string; token: string; returnUrl: string };
 
@@ -57,6 +62,7 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
   const [meta, setMeta] = useState<QuoteMeta | null>(null);
   const [quote, setQuote] = useState<PublicQuote | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const [acceptedQuoteKey, setAcceptedQuoteKey] = useState("");
   const [quoteError, setQuoteError] = useState("");
   const [firstAmount, setFirstAmount] = useState<number | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -65,10 +71,16 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
     () => items.map((item) => ({ productId: item.productId, variantId: item.variantId ?? null, quantity: item.quantity, note: item.note ?? "", seenPriceCents: Math.round(item.price * 100) })),
     [items],
   );
-  const destination = address.name && address.line1 && address.city
-    ? { ...address, phone: "" }
-    : { country: address.country, state: address.state, postalCode: address.postalCode };
+  // A country-only provisional quote keeps eligible destinations visible. Do
+  // not send partial addresses or start shipping requests while fields are typed.
+  const addressComplete = Boolean(quote?.supportedCountries?.includes(address.country) && isAddressComplete(address));
+  const destination = addressComplete
+    ? { name: address.name.trim(), line1: address.line1.trim(), line2: address.line2.trim(),
+        city: address.city.trim(), state: address.state.trim(), postalCode: normalizePostalCode(address.country, address.postalCode) ?? "",
+        country: address.country }
+    : { country: address.country };
   const quoteKey = JSON.stringify([cartLines, destination, refresh]);
+  const quoteCurrent = Boolean(quote && acceptedQuoteKey === quoteKey && quote.country === address.country);
 
   useEffect(() => {
     if (!stripePromise) {
@@ -95,32 +107,79 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
   useEffect(() => {
     if (!ready || !cartLines.length) return;
     const controller = new AbortController();
+    let superseded = false;
+    let timeout: number | undefined;
     setQuoting(true);
-    const timer = window.setTimeout(() => {
-      fetch("/api/checkout/quote", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({ items: cartLines, destination }),
-      })
-        .then(async (response) => {
-          const data = (await response.json().catch(() => null)) as (QuoteResponse & { error?: string }) | null;
-          if (!response.ok || !data?.quote) throw new Error(data?.error ?? "We could not price your cart.");
-          setQuote(data.quote);
-          setMeta({ checkoutOpen: data.checkoutOpen, returnDays: data.returnDays, testMode: data.testMode, paymentsReady: data.paymentsReady });
-          setFirstAmount((current) => current ?? data.quote.totalCents);
-          setQuoteError("");
-        })
-        .catch((error: unknown) => {
-          if ((error as { name?: string })?.name !== "AbortError") setQuoteError(error instanceof Error ? error.message : "We could not price your cart.");
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setQuoting(false);
+    setQuoteError("");
+    const timer = window.setTimeout(async () => {
+      const started = performance.now();
+      let timedOut = false;
+      // Use existing analytics consent; no address, ZIP, cart, or error text.
+      const recordResult = (outcome: QuoteOutcome) => {
+        if (superseded || !addressComplete) return;
+        void trackStreetEvent("checkout_shipping_quote_result", {
+          sourceComponent: "checkout",
+          metadata: { outcome, durationMs: Math.min(120_000, Math.max(0, Math.round(performance.now() - started))) },
         });
+      };
+      if (addressComplete) {
+        void trackStreetEvent("checkout_shipping_quote_requested", { sourceComponent: "checkout" });
+      }
+      timeout = window.setTimeout(() => {
+        if (superseded) return;
+        timedOut = true;
+        recordResult("timeout");
+        controller.abort();
+        setQuoteError("Shipping is taking longer than expected. Please retry.");
+        setQuoting(false);
+      }, QUOTE_TIMEOUT_MS);
+      try {
+        const response = await fetch("/api/checkout/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ items: cartLines, destination }),
+        });
+        const data = (await response.json().catch(() => null)) as (QuoteResponse & { error?: string }) | null;
+        if (superseded) return;
+        if (timedOut) return;
+        if (!response.ok || !data?.quote) {
+          recordResult("http_error");
+          setQuoteError(data?.error ?? "We could not price your cart. Please retry.");
+          return;
+        }
+        if (data.quote.country !== destination.country) {
+          recordResult("http_error");
+          setQuoteError("We could not confirm shipping. Please retry.");
+          return;
+        }
+        const quoted = data.quote.groups.length > 0 && data.quote.issues.length === 0 && data.quote.groups.every((group) => group.shipping);
+        const outcome = ADDRESS_OUTCOMES.has(data.shippingOutcome as QuoteOutcome)
+          ? data.shippingOutcome as QuoteOutcome
+          : quoted ? "quoted" : data.quote.issues.some((issue) => issue.code !== "shipping") ? "cart_issue" : "unavailable";
+        recordResult(outcome);
+        setQuote(data.quote);
+        setAcceptedQuoteKey(quoteKey);
+        setMeta({ checkoutOpen: data.checkoutOpen, returnDays: data.returnDays, testMode: data.testMode, paymentsReady: data.paymentsReady });
+        setFirstAmount((current) => current ?? data.quote.totalCents);
+        setQuoteError("");
+      } catch (error: unknown) {
+        if (superseded) return;
+        if (timedOut) return;
+        if ((error as { name?: string })?.name !== "AbortError") {
+          recordResult("network_error");
+          setQuoteError("We could not price your cart. Please retry.");
+        }
+      } finally {
+        if (timeout !== undefined) window.clearTimeout(timeout);
+        if (!superseded) setQuoting(false);
+      }
     }, 350);
     return () => {
+      superseded = true;
       controller.abort();
       window.clearTimeout(timer);
+      if (timeout !== undefined) window.clearTimeout(timeout);
     };
     // quoteKey holds everything the price depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,20 +222,25 @@ export function CheckoutClient({ publishableKey, initialEmail }: { publishableKe
     return <div className="co-loading" aria-busy="true">Loading secure checkout…</div>;
   }
   if (!quote || firstAmount == null) {
-    return <div className="co-loading" aria-busy="true">{quoteError || "Getting your total…"}</div>;
+    return <div className="co-loading" aria-busy={!quoteError}>
+      {quoteError || "Getting your total."}
+      {quoteError ? <div><button className="co-link-button" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry price and shipping</button></div> : null}
+    </div>;
   }
 
   return (
     <Elements stripe={stripePromise} options={{ appearance: APPEARANCE }}>
-      <CheckoutForm quote={quote} meta={meta} quoting={quoting} quoteError={quoteError} setAddress={setAddress} initialEmail={initialEmail} address={address} />
+      <CheckoutForm quote={quote} meta={meta} quoting={quoting || (!quoteCurrent && !quoteError)} quoteCurrent={quoteCurrent} quoteKey={acceptedQuoteKey} quoteError={quoteError} setAddress={setAddress} initialEmail={initialEmail} address={address} />
     </Elements>
   );
 }
 
-function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, initialEmail }: {
+function CheckoutForm({ quote, meta, quoting, quoteCurrent, quoteKey, quoteError, address, setAddress, initialEmail }: {
   quote: PublicQuote;
   meta: QuoteMeta | null;
   quoting: boolean;
+  quoteCurrent: boolean;
+  quoteKey: string;
   quoteError: string;
   address: Address;
   setAddress: (address: Address) => void;
@@ -198,24 +262,32 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   const shippingQuoteKey = useRef("");
   const paymentReadyTracked = useRef(false);
   const fieldProgressKey = useRef("");
-  const addressComplete = Boolean(
-    address.name.trim() && address.line1.trim() && address.city.trim() &&
-    address.state.trim() && address.postalCode.trim() && address.country,
-  );
+  const [postalTouched, setPostalTouched] = useState(false);
+  const countries = useMemo(() => (quote.supportedCountries ?? []).map((country) => ({
+    code: country, label: COUNTRY_NAMES.of(country) ?? country,
+  })).sort((a, b) => a.label.localeCompare(b.label)), [quote.supportedCountries]);
+  const countrySupported = countries.some((option) => option.code === address.country);
+  const postalValid = isPostalValid(address.country, address.postalCode);
+  const postalInvalid = postalTouched && countrySupported && !postalValid;
+  const normalizedPostal = normalizePostalCode(address.country, address.postalCode);
+  const addressComplete = countrySupported && isAddressComplete(address);
+  const stateRequired = isStateRequired(address.country);
+  const stateLabel = address.country === "US" ? "State" : address.country === "CA" ? "Province / territory" : "State / region";
+  const postalName = postalLabel(address.country);
 
-  const waitingForShipping = quote.groups.some(group => !group.shipping);
+  const waitingForShipping = !quoteCurrent || !quote.groups.length || quote.groups.some(group => !group.shipping);
   const hasIssues = quote.issues.length > 0;
   const closed = meta?.checkoutOpen === false;
   const emailValid = EMAIL.test(email.trim());
-  const canPay = Boolean(stripe && elements) && !paying && !quoting && !quoteError && !hasIssues && !closed && quote.totalCents >= 50;
+  const canPay = Boolean(stripe && elements) && quoteCurrent && addressComplete && !waitingForShipping && !paying && !quoting && !quoteError && !hasIssues && !closed && quote.totalCents >= 50;
   const acknowledgementsReady = (!quote.hasPreorder || preorderOk) && (!quote.dutiesApply || dutiesOk);
   const completedFields = [
     emailValid ? "email" : null,
     address.name.trim() ? "name" : null,
     address.line1.trim() ? "address" : null,
     address.city.trim() ? "city" : null,
-    address.state.trim() ? "state" : null,
-    address.postalCode.trim() ? "postal_code" : null,
+    stateRequired && address.state.trim() ? "state" : null,
+    countrySupported && postalValid ? "postal_code" : null,
     paymentComplete ? "card" : null,
   ].filter((field): field is string => Boolean(field));
 
@@ -227,9 +299,9 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     void trackStreetEvent("checkout_field_progress", {
       price: quote.totalCents / 100,
       sourceComponent: "checkout",
-      metadata: { completedFields: completedFields.length, requiredFields: 7, newlyCompleted: completedFields.filter((field) => !previous.has(field)) },
+      metadata: { completedFields: completedFields.length, requiredFields: stateRequired ? 7 : 6, newlyCompleted: completedFields.filter((field) => !previous.has(field)) },
     });
-  }, [completedFields, quote.totalCents]);
+  }, [completedFields, quote.totalCents, stateRequired]);
 
   useEffect(() => {
     if (!addressComplete || addressTracked.current) return;
@@ -237,31 +309,30 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     void trackStreetEvent("checkout_address_completed", {
       price: quote.totalCents / 100,
       sourceComponent: "checkout",
-      metadata: { requiredFields: 5 },
+      metadata: { requiredFields: stateRequired ? 5 : 4 },
     });
-  }, [addressComplete, quote.totalCents]);
+  }, [addressComplete, quote.totalCents, stateRequired]);
 
   useEffect(() => {
-    if (!addressComplete || quoting || quoteError || quote.groups.some((group) => !group.shipping)) return;
-    const key = `${quote.shippingCents}:${quote.taxCents}:${quote.totalCents}:${quote.groups.length}`;
-    if (shippingQuoteKey.current === key) return;
-    shippingQuoteKey.current = key;
+    if (!addressComplete || !quoteCurrent || quoting || quoteError || hasIssues || waitingForShipping) return;
+    if (shippingQuoteKey.current === quoteKey) return;
+    shippingQuoteKey.current = quoteKey;
     void trackStreetEvent("checkout_shipping_quoted", {
       price: quote.totalCents / 100,
       sourceComponent: "checkout",
       metadata: { shippingCents: quote.shippingCents, taxCents: quote.taxCents, groups: quote.groups.length },
     });
-  }, [addressComplete, quote, quoting, quoteError]);
+  }, [addressComplete, quote, quoteCurrent, quoteKey, quoting, quoteError, hasIssues, waitingForShipping]);
 
   useEffect(() => {
-    if (!paymentComplete || !addressComplete || !emailValid || !acknowledgementsReady || paymentReadyTracked.current) return;
+    if (!paymentComplete || !addressComplete || !emailValid || !acknowledgementsReady || !quoteCurrent || waitingForShipping || hasIssues || quoting || quoteError || paymentReadyTracked.current) return;
     paymentReadyTracked.current = true;
     void trackStreetEvent("checkout_payment_ready", {
       price: quote.totalCents / 100,
       sourceComponent: "checkout",
       metadata: { shippingQuoted: !quote.groups.some((group) => !group.shipping) },
     });
-  }, [paymentComplete, addressComplete, emailValid, acknowledgementsReady, quote.totalCents, quote.groups]);
+  }, [paymentComplete, addressComplete, emailValid, acknowledgementsReady, quoteCurrent, waitingForShipping, hasIssues, quoting, quoteError, quote.totalCents, quote.groups]);
 
   const trackValidationFailure = useCallback((reason: string) => {
     void trackStreetEvent("checkout_validation_failed", {
@@ -311,7 +382,8 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         trackValidationFailure("card_incomplete");
         return;
       }
-      const signature = JSON.stringify([quote.totalCents, quote.lines.map((l) => [l.productId, l.variantId, l.quantity, l.note]), email.trim().toLowerCase(), address, note, preorderOk, dutiesOk]);
+      const shipTo = { ...address, postalCode: normalizedPostal ?? "" };
+      const signature = JSON.stringify([quote.totalCents, quote.lines.map((l) => [l.productId, l.variantId, l.quantity, l.note]), email.trim().toLowerCase(), shipTo, note, preorderOk, dutiesOk]);
       let current = attempt.current;
       const retry = Boolean(current && current.signature === signature);
       void trackStreetEvent("checkout_payment_attempted", {
@@ -323,10 +395,10 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         const response = await fetch("/api/checkout/quote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: quote.lines, destination: address, retry: true }),
+          body: JSON.stringify({ items: quote.lines, destination: shipTo, retry: true }),
         });
         const next: PublicQuote | undefined = response.ok ? (await response.json()).quote : undefined;
-        if (!next || next.issues.length || next.totalCents !== quote.totalCents ||
+        if (!next || next.country !== shipTo.country || !next.groups.length || next.groups.some((group) => !group.shipping) || next.issues.length || next.totalCents !== quote.totalCents ||
             next.lines.some((line, i) => line.unitCents !== quote.lines[i]?.unitCents)) {
           setError(next?.issues[0]?.message ?? "Please review the updated total and try again.");
           window.dispatchEvent(new Event("street:requote"));
@@ -339,7 +411,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
           body: JSON.stringify({
             items: quote.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, note: l.note })),
             email: email.trim(),
-            shipTo: address,
+            shipTo,
             note,
             acks: { preorder: preorderOk, duties: dutiesOk },
             expectedTotalCents: quote.totalCents,
@@ -391,12 +463,12 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
     } finally {
       setPaying(false);
     }
-  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, note, marketingOptIn, paymentComplete, trackValidationFailure, trackPaymentFailure]);
+  }, [stripe, elements, canPay, emailValid, addressComplete, quote, preorderOk, dutiesOk, email, address, normalizedPostal, note, marketingOptIn, paymentComplete, trackValidationFailure, trackPaymentFailure]);
 
   return (
     <div className="co-layout">
       <aside className="co-summary" aria-label="Order summary">
-        <Summary quote={quote} quoting={quoting} />
+        <Summary quote={quote} quoting={quoting} quoteCurrent={quoteCurrent} />
       </aside>
 
       <form className="co-form" onSubmit={(event) => {
@@ -419,11 +491,11 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
         {meta?.testMode ? <p className="co-test" role="note">Test mode: payments are not real. Use card 4242 4242 4242 4242, any future date, any code.</p> : null}
         {closed ? <p className="co-alert" role="alert">Checkout is closed right now. Please try again soon.</p> : null}
         {quoteError ? <p className="co-alert" role="alert">{quoteError}</p> : null}
-        {waitingForShipping && addressComplete && !quoting && <button type="button" className="co-link-button" onClick={() => window.dispatchEvent(new Event("street:requote"))}>Retry price and shipping</button>}
-        {quote.issues.filter(issue => issue.code !== "shipping" || (addressComplete && !quoting)).map((issue, index) => (
+        {(waitingForShipping || quoteError) && !quoting && (addressComplete || quoteError) && <button type="button" className="co-link-button" onClick={() => window.dispatchEvent(new Event("street:requote"))}>Retry price and shipping</button>}
+        {quoteCurrent && quote.issues.filter(issue => issue.code !== "shipping" || (addressComplete && !quoting)).map((issue, index) => (
           <p className="co-alert" role="alert" key={`${issue.code}-${index}`}>{issue.message} <Link href="/cart">Change cart</Link></p>
         ))}
-        {quote.priceIncreases.length ? <p className="co-info" role="status">A price went up since you added it. The total shown is the current price.</p> : null}
+        {quoteCurrent && quote.priceIncreases.length ? <p className="co-info" role="status">A price went up since you added it. The total shown is the current price.</p> : null}
 
         <section className="co-section">
           <h2>Contact</h2>
@@ -439,18 +511,42 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
 
         <section className="co-section">
           <h2>Delivery</h2>
+          <label className="co-field">
+            <span>Country / region</span>
+            <select autoComplete="country" value={countrySupported ? address.country : ""} disabled={paying || !countries.length} onChange={(event) => {
+              setAddress({ ...address, country: event.target.value, state: "", postalCode: "" });
+              setPostalTouched(false);
+              setDutiesOk(false);
+              setError("");
+            }} required>
+              {!countrySupported && <option value="" disabled>{countries.length ? "Select a country" : "No eligible countries"}</option>}
+              {countries.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          <p className="co-muted">Country not listed? <Link href="/help">Contact us for delivery assistance</Link>.</p>
+          {!countrySupported && <p className="co-muted" role="status">{countries.length ? "Select an eligible delivery country for this cart." : "These items cannot be shipped to the same country. Change your cart to continue."}</p>}
           <label className="co-field"><span>Full name</span><input autoComplete="name" value={address.name} onChange={(event) => setAddress({ ...address, name: event.target.value })} required /></label>
           <label className="co-field"><span>Address</span><input autoComplete="address-line1" value={address.line1} onChange={(event) => setAddress({ ...address, line1: event.target.value })} required /></label>
           <label className="co-field"><span>Apartment, suite, unit <span className="co-optional">optional</span></span><input autoComplete="address-line2" value={address.line2} onChange={(event) => setAddress({ ...address, line2: event.target.value })} /></label>
           <div className="co-field-row">
             <label className="co-field"><span>City</span><input autoComplete="address-level2" value={address.city} onChange={(event) => setAddress({ ...address, city: event.target.value })} required /></label>
-            <label className="co-field"><span>State</span><input autoComplete="address-level1" value={address.state} onChange={(event) => setAddress({ ...address, state: event.target.value })} required /></label>
+            <label className="co-field"><span>{stateLabel}{!stateRequired ? <span className="co-optional">optional</span> : null}</span><input autoComplete="address-level1" value={address.state} onChange={(event) => setAddress({ ...address, state: event.target.value })} required={stateRequired} /></label>
           </div>
           <div className="co-field-row">
-            <label className="co-field"><span>ZIP code</span><input autoComplete="postal-code" inputMode="numeric" value={address.postalCode} onChange={(event) => setAddress({ ...address, postalCode: event.target.value })} required /></label>
+            <label className="co-field">
+              <span>{postalName}</span>
+              <input autoComplete="postal-code" inputMode={address.country === "US" ? "numeric" : "text"} value={address.postalCode} maxLength={20}
+                onChange={(event) => setAddress({ ...address, postalCode: event.target.value })}
+                onBlur={() => {
+                  setPostalTouched(true);
+                  if (normalizedPostal !== null) setAddress({ ...address, postalCode: normalizedPostal });
+                }}
+                aria-invalid={postalInvalid} aria-describedby={postalInvalid ? "co-postal-error" : undefined} required />
+              {postalInvalid && <small id="co-postal-error" className="co-field-error" role="alert">{address.country === "US" ? "Enter a ZIP code such as 12345 or 12345-6789." : address.country === "CA" ? "Enter a Canadian postal code such as A1A 1A1." : "Enter a valid postal code."}</small>}
+            </label>
             <label className="co-field"><span>Phone <span className="co-optional">optional</span></span><input autoComplete="tel" type="tel" value={address.phone} onChange={(event) => setAddress({ ...address, phone: event.target.value })} /></label>
           </div>
-          {addressComplete ? <div className="co-delivery-estimate">
+          {addressComplete && quoteCurrent && !waitingForShipping && !hasIssues && !quoting && !quoteError ? <div className="co-delivery-estimate">
             <strong>Estimated delivery</strong>
             <span>{deliveryEstimate(quote)}</span>
             <small>We’ll email your order confirmation and tracking updates when your order ships.</small>
@@ -477,7 +573,7 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
             <span>I understand pre-order and made-to-order items ship later. I can cancel any time before they ship.</span>
           </label>
         ) : null}
-        {quote.dutiesApply ? (
+        {address.country !== "US" ? (
           <label className="co-check">
             <input type="checkbox" checked={dutiesOk} onChange={(event) => setDutiesOk(event.target.checked)} />
             <span>I understand orders outside the US may have import duties and taxes. I pay them when my order is delivered.</span>
@@ -505,8 +601,8 @@ function CheckoutForm({ quote, meta, quoting, quoteError, address, setAddress, i
   );
 }
 
-function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
-  const waitingForShipping = quote.groups.some((group) => !group.shipping);
+function Summary({ quote, quoting, quoteCurrent }: { quote: PublicQuote; quoting: boolean; quoteCurrent: boolean }) {
+  const waitingForShipping = !quoteCurrent || !quote.groups.length || quote.issues.length > 0 || quote.groups.some((group) => !group.shipping);
   return (
     <div className="co-summary-inner" aria-busy={quoting}>
       <div className="co-group">
@@ -529,10 +625,10 @@ function Summary({ quote, quoting }: { quote: PublicQuote; quoting: boolean }) {
       </div>
       <dl className="co-totals">
         <div><dt>Items</dt><dd>{formatCents(quote.subtotalCents)}</dd></div>
-        <div><dt>Shipping</dt><dd>{waitingForShipping ? "Enter address to see cost" : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
-        {quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
-        {quote.processingFeeCents > 0 ? <div><dt>Payment processing fee <small>(estimated)</small></dt><dd>{formatCents(quote.processingFeeCents)}</dd></div> : null}
-        <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.totalCents)}</strong><small className="co-total-note">Enter your address to add shipping and confirm your final total.</small></> : formatCents(quote.totalCents)}</dd></div>
+        <div><dt>Shipping</dt><dd>{waitingForShipping ? (quoting ? "Calculating..." : "Complete your address to see cost") : formatCents(quote.shippingCents, { free: "Free" })}</dd></div>
+        {!waitingForShipping && quote.taxCents > 0 ? <div><dt>Tax</dt><dd>{formatCents(quote.taxCents)}</dd></div> : null}
+        {!waitingForShipping && quote.processingFeeCents > 0 ? <div><dt>Payment processing fee <small>(estimated)</small></dt><dd>{formatCents(quote.processingFeeCents)}</dd></div> : null}
+        <div className="co-total"><dt>{waitingForShipping ? "Current total" : "Total"}</dt><dd>{waitingForShipping ? <><strong>{formatCents(quote.subtotalCents)}</strong><small className="co-total-note">Enter your address to add shipping and confirm your final total.</small></> : formatCents(quote.totalCents)}</dd></div>
       </dl>
     </div>
   );

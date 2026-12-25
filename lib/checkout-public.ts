@@ -15,13 +15,14 @@ export type PublicQuote = {
   processingFeeCents: number;
   totalCents: number;
   country: string;
+  supportedCountries: string[];
   issues: QuoteIssue[];
   priceIncreases: PriceIncrease[];
   hasPreorder: boolean;
   dutiesApply: boolean;
 };
 
-export function publicQuote(quote: Quote): PublicQuote {
+export function publicQuote(quote: Quote, supportedCountries: string[] = []): PublicQuote {
   return {
     lines: quote.lines.map((line) => ({
       productId: line.productId,
@@ -52,6 +53,7 @@ export function publicQuote(quote: Quote): PublicQuote {
     processingFeeCents: quote.processingFeeCents,
     totalCents: quote.totalCents,
     country: quote.country,
+    supportedCountries,
     issues: quote.issues,
     priceIncreases: quote.priceIncreases,
     hasPreorder: quote.hasPreorder,

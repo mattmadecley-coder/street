@@ -9,7 +9,7 @@ import { buildWindowStats, inWindow } from "@/lib/analytics-metrics";
 import { loadRangeRollup } from "@/lib/analytics-range";
 import { cacheFriendlySinceMs, timeZoneLabel } from "@/lib/date-range";
 import { appEnvironment } from "@/lib/environment";
-import { loadCheckoutProgress, loadCheckoutStarts, type CheckoutProgress } from "@/lib/analytics-store-funnel";
+import { loadCheckoutProgress, loadCheckoutStarts, loadShippingQuoteDiagnostics, type CheckoutProgress } from "@/lib/analytics-store-funnel";
 import { loadOrderSources } from "@/lib/order-sources";
 import { checkoutFunnel, currentMs, EMPTY_SALES, hasLiveOrders, loadSales, salesMode } from "@/lib/sales";
 
@@ -30,12 +30,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const range = await getAdminRange(await searchParams);
   const now = currentMs();
   const environment = appEnvironment();
-  const [live, sales, funnelRollup, starts, checkoutProgress, sources] = await Promise.all([
+  const [live, sales, funnelRollup, starts, checkoutProgress, shippingDiagnostics, sources] = await Promise.all([
     hasLiveOrders(now),
     loadSales(range.timeZone, range.startDateInput, range.endDateInput),
     loadRangeRollup(range, now, true),
     loadCheckoutStarts(range.startMs, range.endMs),
     loadCheckoutProgress(range.startMs, range.endMs),
+    loadShippingQuoteDiagnostics(range.startMs, range.endMs),
     loadOrderSources(range.startMs, range.endMs),
   ]);
   const mode = salesMode(live);
@@ -128,6 +129,31 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className={styles.section}>
+        <div className={styles.sectionHead}><h2>Shipping quote diagnostics</h2></div>
+        <p className={styles.rowMeta}>Addressed quote attempts measured in the browser, with its existing analytics consent settings. Requests with no recorded result (including abandoned or superseded requests) are not counted as failures. Counts are events within the selected period, not matched request/result pairs.</p>
+        {shippingDiagnostics === null ? <p className={styles.rowMeta}>Diagnostics unavailable for this range. Try a shorter range; missing data is not zero.</p> : shippingDiagnostics.requests === 0 && shippingDiagnostics.results === 0 ? (
+          <p className={styles.rowMeta}>No shipping quote diagnostics recorded in this range. Older visits may predate this tracking.</p>
+        ) : (
+          <div className="u-scroll-x"><table className={styles.table}>
+            <thead><tr><th>Measure</th><th>Value</th></tr></thead>
+            <tbody>
+              <tr><td>Quote requests</td><td>{shippingDiagnostics.requests.toLocaleString()}</td></tr>
+              <tr><td>Recorded results</td><td>{shippingDiagnostics.results.toLocaleString()}</td></tr>
+              <tr><td>Brand rates returned</td><td>{shippingDiagnostics.outcomes.quoted.toLocaleString()}</td></tr>
+              <tr><td>Fallback rates returned</td><td>{shippingDiagnostics.outcomes.fallback.toLocaleString()}</td></tr>
+              <tr><td>Shipping unavailable</td><td>{shippingDiagnostics.outcomes.unavailable.toLocaleString()}</td></tr>
+              <tr><td>Cart issues</td><td>{shippingDiagnostics.outcomes.cart_issue.toLocaleString()}</td></tr>
+              <tr><td>Network errors</td><td>{shippingDiagnostics.outcomes.network_error.toLocaleString()}</td></tr>
+              <tr><td>HTTP errors</td><td>{shippingDiagnostics.outcomes.http_error.toLocaleString()}</td></tr>
+              <tr><td>Timed out</td><td>{shippingDiagnostics.outcomes.timeout.toLocaleString()}</td></tr>
+              <tr><td>Average result time</td><td>{shippingDiagnostics.avgDurationMs === null ? "-" : `${(shippingDiagnostics.avgDurationMs / 1000).toFixed(2)} s`}</td></tr>
+              <tr><td>95th percentile result time</td><td>{shippingDiagnostics.p95DurationMs === null ? "-" : `${(shippingDiagnostics.p95DurationMs / 1000).toFixed(2)} s`}</td></tr>
+            </tbody>
+          </table></div>
+        )}
       </div>
 
       <div className={styles.section}>

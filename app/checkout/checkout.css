@@ -11,9 +11,11 @@
 .co-section h2 { font-size: 18px; margin: 0 0 10px; }
 .co-optional { font-size: 13px; font-weight: 400; color: rgba(16, 16, 16, 0.5); margin-left: 6px; }
 .co-field { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
-.co-field input, .co-field textarea { width: 100%; min-height: 48px; padding: 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; font: inherit; font-size: 16px; font-weight: 400; background: #fff; color: #101010; box-sizing: border-box; }
+.co-field input, .co-field textarea, .co-field select { width: 100%; min-height: 48px; padding: 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; font: inherit; font-size: 16px; font-weight: 400; background: #fff; color: #101010; box-sizing: border-box; }
 .co-field textarea { min-height: 72px; resize: vertical; }
-.co-field input:focus, .co-field textarea:focus { outline: 2px solid #101010; outline-offset: 1px; }
+.co-field input:focus, .co-field textarea:focus, .co-field select:focus { outline: 2px solid #101010; outline-offset: 1px; }
+.co-field-error { color: #7a1c14; font-size: 13px; font-weight: 400; }
+.co-field input[aria-invalid=true] { border-color: #b3261e; }
 .co-field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .co-card-element { min-height: 48px; padding: 14px 12px; border: 1px solid rgba(16, 16, 16, 0.25); border-radius: 8px; background: #fff; box-sizing: border-box; }
 .co-card-element.StripeElement--focus { outline: 2px solid #101010; outline-offset: 1px; }

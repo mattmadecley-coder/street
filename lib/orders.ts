@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { supabaseRest } from "@/lib/supabase-rest";
 import type { Quote } from "@/lib/checkout-quote";
+import { isAddressComplete, normalizePostalCode } from "@/lib/checkout-destination";
 
 /**
  * Orders. One `orders` row per checkout, one `order_items` row per line, one `brand_orders` row per brand
@@ -68,10 +69,10 @@ export function cleanShipTo(raw: unknown): ShipTo | null {
     line2: text(r.line2, 160),
     city: text(r.city, 100),
     state: text(r.state, 60),
-    postalCode: text(r.postalCode, 20),
+    postalCode: typeof r.postalCode === "string" ? normalizePostalCode(country, r.postalCode) ?? "" : "",
     country,
   };
-  if (!shipTo.name || !shipTo.line1 || !shipTo.city || !/^[A-Z]{2}$/.test(country)) return null;
+  if (!isAddressComplete(shipTo)) return null;
   return shipTo;
 }
 
