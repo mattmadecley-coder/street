@@ -1,3 +1,4 @@
+import { isLiveOrder, canManageOrderFulfillment } from "@/lib/order-mode";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import styles from "@/app/admin/admin.module.css";
@@ -53,8 +54,11 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
   if (!detail) notFound();
   const { order, items, brandOrders, brandNames, refunds, requests, events } = detail;
   const money = orderMoney(detail);
-  const canManage = can(principal.role, "orders.manage");
-  const canRefund = can(principal.role, "orders.refund");
+  const liveOrder = isLiveOrder(order);
+  const operational = canManageOrderFulfillment(order);
+  const canEditNote = can(principal.role, "orders.manage");
+  const canManage = canEditNote && operational;
+  const canRefund = can(principal.role, "orders.refund") && operational;
   const returnTo = `/admin/orders/${order.id}`;
   const paid = order.status === "paid";
   const remaining = (order.total_cents ?? 0) - money.refundedCents;
@@ -67,11 +71,13 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
         title={`Order ${order.order_number}`}
         crumbs={[{ label: "Orders", href: "/admin/orders" }, { label: order.order_number }]}
         subtitle={<>{order.email} · {paid ? `Paid ${when(order.paid_at)}` : `Started ${when(order.placed_at)}, not paid`}</>}
-        actions={<>{order.is_test ? <Badge tone="warn">Test order</Badge> : null}<Badge tone={order.fulfillment_status === "cancelled" ? "danger" : order.fulfillment_status === "needs_attention" || order.fulfillment_status === "return_requested" ? "warn" : "info"}>{paid ? adminLabel(order.fulfillment_status) : "Not paid"}</Badge></>}
+        actions={<>{!liveOrder ? <Badge tone="warn">{order.is_test === true && order.stripe_livemode === false ? "Test order" : "Unverified payment mode"}</Badge> : null}<Badge tone={order.fulfillment_status === "cancelled" ? "danger" : order.fulfillment_status === "needs_attention" || order.fulfillment_status === "return_requested" ? "warn" : "info"}>{paid ? (liveOrder ? adminLabel(order.fulfillment_status) : `Recorded: ${order.fulfillment_status.replace(/_/g, " ")}`) : "Not paid"}</Badge></>}
       />
+      {!liveOrder && <Banner tone="warn">{operational ? "Staging simulation only. Do not place a real brand purchase or ship anything." : "This is not a verified live order. Do not purchase, ship, refund, or contact the buyer. Fulfillment actions are disabled."}</Banner>}
+      {liveOrder && !operational && <Banner tone="warn">Live orders cannot be fulfilled from staging.</Banner>}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
-      {open.length ? <Banner tone="warn">This order has {open.length} open request{open.length > 1 ? "s" : ""}. See Requests below.</Banner> : null}
+      {open.length && operational ? <Banner tone="warn">This order has {open.length} open request{open.length > 1 ? "s" : ""}. See Requests below.</Banner> : null}
 
       <div className={o.cols}>
         <section className={styles.section}>
@@ -107,11 +113,11 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
             <dt>Shipping</dt><dd>{formatCents(order.shipping_cents)}</dd>
             {order.tax_cents ? <><dt>Tax</dt><dd>{formatCents(order.tax_cents)}</dd></> : null}
             {order.processing_fee_cents ? <><dt>Processing fee (estimated)</dt><dd>{formatCents(order.processing_fee_cents)}</dd></> : null}
-            <dt><strong>Buyer paid</strong></dt><dd><strong>{formatCents(order.total_cents)}</strong></dd>
+            <dt><strong>{liveOrder ? "Buyer paid" : "Recorded total (not verified live revenue)"}</strong></dt><dd><strong>{formatCents(order.total_cents)}</strong></dd>
             <dt>Brands cost{money.actualCostKnown ? "" : " (expected)"}</dt><dd>{formatCents(money.costCents)}</dd>
             <dt>Stripe fee</dt><dd>{order.stripe_fee_cents === null || order.stripe_fee_cents === undefined ? "not known yet" : formatCents(order.stripe_fee_cents)}</dd>
             <dt>Refunded</dt><dd>{formatCents(money.refundedCents)}</dd>
-            <dt><strong>Profit</strong></dt><dd><strong>{formatCents(money.profitCents)}</strong></dd>
+            <dt><strong>{liveOrder ? "Profit" : "Recorded estimate (not live profit)"}</strong></dt><dd><strong>{formatCents(money.profitCents)}</strong></dd>
           </dl>
           <p className={o.muted}>Profit = buyer paid, less tax, refunds, what the brands cost and the Stripe fee. {money.actualCostKnown ? "Uses what you entered as paid." : "Brand cost is the expected price until you enter what you paid."}</p>
         </section>
@@ -120,7 +126,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
       <section className={styles.section}>
         <div className={styles.sectionHead}><h2>Ship to</h2></div>
         <address className={o.address}
-          data-street-delivery={canManage && paid && order.is_test && order.ship_to && !["cancelled", "returned", "delivered"].includes(order.fulfillment_status)
+          data-street-delivery={canManage && paid && order.is_test === true && order.stripe_livemode === false && order.ship_to && !["cancelled", "returned", "delivered"].includes(order.fulfillment_status)
             ? JSON.stringify({
                 number: order.order_number, address: order.ship_to,
                 lines: items.filter(item => item.source_url && brandOrders.some(b => b.brand_slug === item.brand_slug && b.status === "queued"))
@@ -133,7 +139,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
 
       {brandOrders.length ? (
         <section className={styles.section}>
-          <div className={styles.sectionHead}><h2>Buying from the brands</h2></div>
+          <div className={styles.sectionHead}><h2>{liveOrder ? "Buying from the brands" : operational ? "Simulate fulfillment" : "Recorded brand orders"}</h2></div>
           <div className={o.cards}>
             {brandOrders.map((brandOrder) => (
               <article className={o.card} key={brandOrder.id}>
@@ -197,10 +203,10 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
         </section>
       ) : null}
 
-      {paid && canRefund ? (
+      {paid && (canRefund || refunds.length > 0) ? (
         <section className={styles.section}>
-          <div className={styles.sectionHead}><h2>Cancel or refund</h2></div>
-          <p className={o.muted}>Left to refund: {formatCents(Math.max(0, remaining))}.</p>
+          <div className={styles.sectionHead}><h2>{canRefund ? "Cancel or refund" : "Recorded refunds"}</h2></div>
+          {canRefund ? <><p className={o.muted}>Left to refund: {formatCents(Math.max(0, remaining))}.</p>
           <div className={o.cols}>
             {order.fulfillment_status !== "cancelled" && !anyShipped && remaining > 0 ? (
               <form action={cancelOrderAction} className={o.forms}>
@@ -224,6 +230,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
               </form>
             ) : null}
           </div>
+          </> : null}
           {refunds.length ? (
             <table className={styles.table}>
               <thead><tr><th>Refund</th><th>When</th><th>Reason</th><th>By</th></tr></thead>
@@ -245,7 +252,7 @@ export default async function AdminOrderPage({ params, searchParams }: { params:
         </section>
       ) : null}
 
-      {canManage ? (
+      {canEditNote ? (
         <section className={styles.section}>
           <div className={styles.sectionHead}><h2>Internal note</h2></div>
           <form action={saveNoteAction} className={o.forms}>

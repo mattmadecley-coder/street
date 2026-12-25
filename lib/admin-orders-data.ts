@@ -1,5 +1,6 @@
 import { supabaseRest, supabaseRestPage } from "@/lib/supabase-rest";
 import { loadOrderSource, sourceDetail } from "@/lib/order-sources";
+import { LIVE_ORDER_FILTER, NONLIVE_ORDER_FILTER, LIVE_FULFILLMENT_JOIN_FILTER, PAID_LIVE_ORDER_JOIN_FILTER, isLiveFulfillmentOrder } from "@/lib/order-mode";
 import { getBrandOrders, getOrderById, getOrderItems, type BrandOrderRow, type OrderItemRow, type OrderRow } from "@/lib/orders";
 
 /** What the admin Orders pages read. Kept apart from the actions in lib/admin-orders.ts. */
@@ -13,8 +14,8 @@ export const ORDER_VIEWS: Array<{ id: OrderView; label: string }> = [
   { id: "unpaid", label: "Unpaid" },
 ];
 
-export type OrderListRow = Pick<OrderRow, "id" | "order_number" | "email" | "status" | "fulfillment_status" | "placed_at" | "paid_at" | "total_cents" | "is_test" | "ship_to">;
-const LIST_COLUMNS = "id,order_number,email,status,fulfillment_status,placed_at,paid_at,total_cents,is_test,ship_to";
+export type OrderListRow = Pick<OrderRow, "id" | "order_number" | "email" | "status" | "fulfillment_status" | "placed_at" | "paid_at" | "total_cents" | "is_test" | "stripe_livemode" | "ship_to">;
+const LIST_COLUMNS = "id,order_number,email,status,fulfillment_status,placed_at,paid_at,total_cents,is_test,stripe_livemode,ship_to";
 
 /** The delivery address as the lines you would write on a parcel. */
 export function formatAddress(shipTo: OrderRow["ship_to"]): string {
@@ -34,18 +35,18 @@ export async function listOrders(view: OrderView, search: string, limit = 100): 
   const base = `orders?select=${LIST_COLUMNS}&order_number=not.is.null&limit=${limit}${searchFilter}`;
   switch (view) {
     case "unpaid":
-      return supabaseRest<OrderListRow[]>(`${base}&status=neq.paid&is_test=eq.false&order=placed_at.desc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&status=neq.paid&${LIVE_ORDER_FILTER}&order=placed_at.desc`, { noStore: true });
     case "test":
-      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&is_test=eq.true&order=paid_at.desc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&${NONLIVE_ORDER_FILTER}&order=placed_at.desc`, { noStore: true });
     case "all":
-      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&is_test=eq.false&order=paid_at.desc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&${LIVE_ORDER_FILTER}&order=paid_at.desc`, { noStore: true });
     case "progress":
-      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&is_test=eq.false&fulfillment_status=in.(queued,partially_placed,placed,shipped,needs_attention,return_requested)&order=paid_at.asc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&status=eq.paid&${LIVE_ORDER_FILTER}&fulfillment_status=in.(queued,partially_placed,placed,shipped,needs_attention,return_requested)&order=paid_at.asc`, { noStore: true });
     case "requests": {
-      const open = await supabaseRest<Array<{ order_id: string }>>("order_requests?status=eq.requested&select=order_id&limit=200", { noStore: true });
+      const open = await supabaseRest<Array<{ order_id: string }>>("order_requests?status=eq.requested&select=order_id,orders!inner(id)&" + PAID_LIVE_ORDER_JOIN_FILTER + "&limit=200", { noStore: true });
       const ids = [...new Set(open.map((row) => row.order_id))];
       if (!ids.length) return [];
-      return supabaseRest<OrderListRow[]>(`${base}&id=in.(${ids.join(",")})&order=paid_at.asc`, { noStore: true });
+      return supabaseRest<OrderListRow[]>(`${base}&id=in.(${ids.join(",")})&status=eq.paid&${LIVE_ORDER_FILTER}&order=paid_at.asc`, { noStore: true });
     }
     default:
       return [];
@@ -60,11 +61,11 @@ const dollarsToCents = (value: unknown) => (value === null || value === undefine
 
 /** Everything that still has to be bought from a brand or is waiting on tracking, grouped by brand. */
 export async function loadQueue(): Promise<QueueGroup[]> {
-  const brandOrders = await supabaseRest<BrandOrderRow[]>("brand_orders?status=in.(queued,needs_attention,placed)&select=*&limit=500", { noStore: true });
+  const brandOrders = await supabaseRest<BrandOrderRow[]>("brand_orders?status=in.(queued,needs_attention,placed)&select=*,orders!inner(id)&" + LIVE_FULFILLMENT_JOIN_FILTER + "&limit=500", { noStore: true });
   if (!brandOrders.length) return [];
   const orderIds = [...new Set(brandOrders.map((b) => b.order_id))];
   const [orders, items] = await Promise.all([
-    supabaseRest<OrderRow[]>(`orders?id=in.(${orderIds.join(",")})&status=eq.paid&is_test=eq.false&select=*`, { noStore: true }),
+    supabaseRest<OrderRow[]>(`orders?id=in.(${orderIds.join(",")})&status=eq.paid&${LIVE_ORDER_FILTER}&select=*`, { noStore: true }),
     supabaseRest<OrderItemRow[]>(`order_items?order_id=in.(${orderIds.join(",")})&select=*&limit=2000`, { noStore: true }),
   ]);
   const orderById = new Map(orders.map((o) => [o.id, o]));
@@ -83,7 +84,7 @@ export async function loadQueue(): Promise<QueueGroup[]> {
   const groups = new Map<string, QueueGroup>();
   for (const brandOrder of brandOrders) {
     const order = orderById.get(brandOrder.order_id);
-    if (!order || order.fulfillment_status === "cancelled" || order.fulfillment_status === "returned") continue;
+    if (!order || !isLiveFulfillmentOrder(order)) continue;
     const entryItems: QueueItem[] = items
       .filter((item) => item.order_id === brandOrder.order_id && item.brand_slug === brandOrder.brand_slug)
       .map((item) => {
@@ -149,8 +150,8 @@ export function orderMoney(detail: Pick<OrderDetail, "order" | "items" | "brandO
 
 export async function countWork(): Promise<{ toBuy: number; requests: number }> {
   const [queued, requests] = await Promise.all([
-    supabaseRestPage("brand_orders?status=in.(queued,needs_attention)&select=id", { from: 0, to: 0 }, { noStore: true, requireTotal: true }),
-    supabaseRestPage("order_requests?status=eq.requested&select=id", { from: 0, to: 0 }, { noStore: true, requireTotal: true }),
+    supabaseRestPage("brand_orders?status=in.(queued,needs_attention)&select=id,orders!inner(id)&" + LIVE_FULFILLMENT_JOIN_FILTER, { from: 0, to: 0 }, { noStore: true, requireTotal: true }),
+    supabaseRestPage("order_requests?status=eq.requested&select=id,orders!inner(id)&" + PAID_LIVE_ORDER_JOIN_FILTER, { from: 0, to: 0 }, { noStore: true, requireTotal: true }),
   ]);
   return { toBuy: queued.total, requests: requests.total };
 }

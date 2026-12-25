@@ -17,7 +17,7 @@ function seed({ fulfillment = "queued", brands = ["queued", "queued"], total = 1
   db.__reset();
   for (const name of ["orders", "order_items", "brand_orders", "order_events", "order_refunds", "order_requests", "commerce_settings"]) db.__table(name);
   clearCommerceSettingsCache();
-  db.__push("orders", { id: ORDER, external_id: "ST-10001", order_number: "ST-10001", email: "ada@example.com", status: "paid", fulfillment_status: fulfillment, placed_at: "2026-12-10T00:00:00Z", paid_at: "2026-12-10T00:01:00Z", total_cents: total, subtotal_cents: total - 800, shipping_cents: 800, tax_cents: 0, access_token: "tok", is_test: true, ship_to: null });
+  db.__push("orders", { id: ORDER, external_id: "ST-10001", order_number: "ST-10001", email: "ada@example.com", status: "paid", fulfillment_status: fulfillment, placed_at: "2026-12-10T00:00:00Z", paid_at: "2026-12-10T00:01:00Z", total_cents: total, subtotal_cents: total - 800, shipping_cents: 800, tax_cents: 0, access_token: "tok", is_test: false, stripe_livemode: true, ship_to: null });
   brands.forEach((status, i) => db.__push("brand_orders", { id: i === 0 ? B1 : B2, order_id: ORDER, brand_slug: i === 0 ? "alpha" : "beta", status, brand_subtotal_cents: 5000, brand_shipping_cents: 400, placed_at: status === "placed" ? "2026-12-11T00:00:00Z" : null, shipped_at: status === "shipped" || status === "delivered" ? "2026-12-12T00:00:00Z" : null, delivered_at: null, note: null }));
 }
 const events = () => db.__rows("order_events").map((e) => e.kind);
@@ -26,7 +26,7 @@ const order = () => db.__rows("orders")[0];
 const okRefund = (calls = []) => async (input) => { calls.push(input); return { ok: true, refundCents: input.amountCents, stripeRefundId: `re_${calls.length}` }; };
 const badRefund = async () => ({ ok: false, message: "Stripe said no" });
 
-beforeEach(() => seed());
+beforeEach(() => { process.env.STREET_ENV = "production"; seed(); });
 
 test("the order's overall step follows its brand orders", () => {
   assert.equal(deriveFulfillment(["queued", "queued"], "queued"), "queued");
@@ -279,4 +279,41 @@ test("a delay note is refused on a finished order, and says so when no email cou
   const result = await sendDelayNote({ orderId: ORDER, message: "Late", actor: "Matt" }, { email });
   assert.equal(result.ok, true);
   assert.match(result.message, /not sent/);
+});
+test("non-live and inconsistent orders cannot change production fulfillment through admin actions", async () => {
+  for (const flags of [{ is_test: true, stripe_livemode: false }, { is_test: false, stripe_livemode: false }, { is_test: true, stripe_livemode: true }, { is_test: null, stripe_livemode: null }]) {
+    seed();
+    db.__update("orders", row => row.id === ORDER, flags);
+    db.__push("order_requests", { id: REQ, order_id: ORDER, kind: "return", status: "requested" });
+    const before = JSON.stringify([order(), brand(B1), brand(B2), db.__rows("order_requests"), events()]);
+    let externalCalls = 0;
+    const deps = { refund: async () => { externalCalls++; throw Error("refund forbidden"); }, email: async () => { externalCalls++; throw Error("email forbidden"); } };
+    const blocked = [
+      await markBrandOrderPlaced({ brandOrderId: B1, actualCostCents: null, actor: "Matt" }),
+      await saveBrandTracking({ brandOrderId: B1, trackingNumber: "x", actor: "Matt" }),
+      await markBrandOrderDelivered({ brandOrderId: B1, actor: "Matt" }),
+      await flagBrandOrder({ brandOrderId: B1, note: "x", actor: "Matt" }),
+      await clearBrandOrderFlag({ brandOrderId: B1, actor: "Matt" }),
+      await cancelPaidOrder({ orderId: ORDER, reason: "x", actor: "Matt" }, deps),
+      await cancelBrandOrder({ brandOrderId: B1, reason: "x", actor: "Matt" }, deps),
+      await refundAmount({ orderId: ORDER, amountCents: 1, reason: "x", actor: "Matt" }, deps),
+      await declineRequest({ requestId: REQ, note: "x", actor: "Matt" }),
+      await completeReturn({ requestId: REQ, refundCents: 1, note: "x", actor: "Matt" }, deps),
+      await sendDelayNote({ orderId: ORDER, message: "x", actor: "Matt" }, deps),
+    ];
+    assert.ok(blocked.every(result => !result.ok));
+    assert.equal(JSON.stringify([order(), brand(B1), brand(B2), db.__rows("order_requests"), events()]), before);
+    assert.equal(externalCalls, 0);
+    assert.equal((await saveInternalNote({ orderId: ORDER, note: "Test note", actor: "Matt" })).ok, true);
+  }
+});
+
+test("staging can simulate strictly consistent test orders, never live orders", async () => {
+  process.env.STREET_ENV = "staging";
+  try {
+    assert.equal((await markBrandOrderPlaced({ brandOrderId: B1, actualCostCents: null, actor: "Matt" })).ok, false);
+    db.__update("orders", row => row.id === ORDER, { is_test: true, stripe_livemode: false });
+    assert.equal((await markBrandOrderPlaced({ brandOrderId: B1, actualCostCents: null, actor: "Matt" })).ok, true);
+    assert.equal(brand(B1).status, "placed");
+  } finally { process.env.STREET_ENV = "production"; }
 });

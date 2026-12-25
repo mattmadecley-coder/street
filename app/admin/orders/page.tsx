@@ -1,3 +1,4 @@
+import { isLiveOrder, canManageOrderFulfillment } from "@/lib/order-mode";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import styles from "@/app/admin/admin.module.css";
@@ -64,7 +65,7 @@ function QueueCard({ entry, returnTo }: { entry: QueueEntry; returnTo: string })
           <address className={o.address}>{formatAddress(order.ship_to)}</address>
           <p className={o.muted}>Buyer email: {order.email}</p>
         </div>
-        <BrandOrderControls brandOrder={brandOrder} returnTo={returnTo} />
+        {canManageOrderFulfillment(order) ? <BrandOrderControls brandOrder={brandOrder} returnTo={returnTo} /> : <p className={o.warn}>Fulfillment is disabled for this order here.</p>}
       </div>
     </article>
   );
@@ -92,6 +93,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
         tabs={ORDER_VIEWS.map((v) => ({ href: `/admin/orders?view=${v.id}`, label: v.label, badge: v.id === "queue" ? work?.toBuy || undefined : v.id === "requests" ? work?.requests || undefined : undefined }))}
       />
 
+      {view === "test" ? <Banner tone="warn">Test and unverified orders are records only, not real purchases. Do not buy or ship these orders.</Banner> : null}
       {view !== "queue" ? (
         <form className={o.search} action="/admin/orders">
           <input type="hidden" name="view" value={view} />
@@ -102,7 +104,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
 
       {view === "queue" ? (
         groups.length === 0 ? (
-          <EmptyState title="Nothing to buy right now">New paid orders show up here, grouped by brand.</EmptyState>
+          <EmptyState title="Nothing to buy right now">New verified live paid orders show up here, grouped by brand.</EmptyState>
         ) : (
           groups.map((group) => (
             <section className={o.group} key={group.slug}>
@@ -128,10 +130,10 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
               const progress = describeOrder(row, []);
               return (
                 <tr key={row.id}>
-                  <th scope="row"><Link href={`/admin/orders/${row.id}`}>{row.order_number}</Link> {row.is_test ? <Badge tone="warn">Test</Badge> : null}</th>
+                  <th scope="row"><Link href={`/admin/orders/${row.id}`}>{row.order_number}</Link> {!isLiveOrder(row) ? <Badge tone="warn">{row.is_test === true && row.stripe_livemode === false ? "Test" : "Unverified payment mode"}</Badge> : null}</th>
                   <td>{when(row.paid_at ?? row.placed_at)}</td>
                   <td>{row.email}{row.ship_to?.country && row.ship_to.country !== "US" ? ` · ${row.ship_to.country}` : ""}</td>
-                  <td>{row.status !== "paid" ? <Badge>{row.status === "pending" ? "Not paid" : "Never paid"}</Badge> : <Badge tone={progress.tone === "bad" ? "danger" : progress.tone === "warn" ? "warn" : progress.tone === "good" ? "success" : undefined}>{adminLabel(row.fulfillment_status)}</Badge>}</td>
+                  <td>{row.status !== "paid" ? <Badge>{row.status === "pending" ? "Not paid" : "Never paid"}</Badge> : <Badge tone={progress.tone === "bad" ? "danger" : progress.tone === "warn" ? "warn" : progress.tone === "good" ? "success" : undefined}>{isLiveOrder(row) ? adminLabel(row.fulfillment_status) : `Recorded: ${row.fulfillment_status.replace(/_/g, " ")}`}</Badge>}</td>
                   <td className={o.num}>{formatCents(row.total_cents)}</td>
                 </tr>
               );

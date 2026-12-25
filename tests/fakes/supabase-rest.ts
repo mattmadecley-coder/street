@@ -117,7 +117,11 @@ function matchesFilter(value: any, spec: string): boolean {
 }
 
 function select(rows: Row[], params: ReadonlyArray<readonly [string, string]>) {
-  let out = rows;
+  // PostgREST inner embedding removes child rows whose parent is missing or filtered.
+  const projection = params.find(([key]) => key === "select")?.[1] ?? "";
+  let out: Row[] = projection.includes("orders!inner(")
+    ? rows.flatMap((row) => { const order = tables.get("orders")?.find((parent) => parent.id === row.order_id); return order ? [{ ...row, orders: order }] : []; })
+    : rows;
   for (const [key, spec] of params) {
     if (["select", "order", "limit", "on_conflict"].includes(key)) continue;
     if (key === "or") {
@@ -125,7 +129,7 @@ function select(rows: Row[], params: ReadonlyArray<readonly [string, string]>) {
       out = out.filter((row) => parts.some((part) => { const dot = part.indexOf("."); return matchesFilter(row[part.slice(0, dot)], part.slice(dot + 1)); }));
       continue;
     }
-    out = out.filter((row) => matchesFilter(row[key], spec));
+    out = out.filter((row) => matchesFilter(key.startsWith("orders.") ? row.orders?.[key.slice(7)] : row[key], spec));
   }
   const order = params.find(([key]) => key === "order")?.[1];
   if (order) {

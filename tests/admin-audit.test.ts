@@ -8,11 +8,13 @@ import { socialSyncWarning } from "../lib/social-dashboard.ts";
 test("order counts distinguish failed reads, true zero and queues above previous limits", async () => {
   db.__reset();
   db.__table("brand_orders");
+  db.__table("orders");
   await assert.rejects(countWork());
   db.__table("order_requests");
   assert.deepEqual(await countWork(),{toBuy:0,requests:0});
-  db.__table("brand_orders",Array.from({length:503},(_,id)=>({id,status:"queued"})));
-  db.__table("order_requests",Array.from({length:204},(_,id)=>({id,status:"requested"})));
+  db.__table("orders", [{id:"fixture-live-order",status:"paid",is_test:false,stripe_livemode:true,fulfillment_status:"queued"}]);
+  db.__table("brand_orders",Array.from({length:503},(_,id)=>({id,order_id:"fixture-live-order",status:"queued"})));
+  db.__table("order_requests",Array.from({length:204},(_,id)=>({id,order_id:"fixture-live-order",status:"requested"})));
   assert.deepEqual(await countWork(),{toBuy:503,requests:204});
 });
 

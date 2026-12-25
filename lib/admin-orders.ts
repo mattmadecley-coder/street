@@ -1,3 +1,4 @@
+import { canManageOrderFulfillment } from "@/lib/order-mode";
 import { supabaseRest } from "@/lib/supabase-rest";
 import { getCommerceSettings } from "@/lib/commerce-settings";
 import { refundOrder } from "@/lib/payments";
@@ -13,6 +14,7 @@ import { getBrandOrders, getOrderById, getOrderItems, recordOrderEvent, type Bra
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
 const fail = (message: string): ActionResult => ({ ok: false, message });
 const done = (message: string): ActionResult => ({ ok: true, message });
+const NONLIVE = "This is not a verified live order. Fulfillment actions are disabled here.";
 
 /** Order states the brand-order steps must never change on their own. */
 const LOCKED = new Set(["awaiting_payment", "cancelled", "returned", "return_requested"]);
@@ -34,6 +36,7 @@ export function deriveFulfillment(brandStatuses: string[], current: string, unlo
 export async function syncOrderFulfillment(orderId: string, unlock = false): Promise<string | null> {
   const order = await getOrderById(orderId);
   if (!order) return null;
+  if (!canManageOrderFulfillment(order)) return order.fulfillment_status;
   const brandOrders = await getBrandOrders(orderId);
   const next = deriveFulfillment(brandOrders.map((b) => b.status), order.fulfillment_status, unlock);
   if (next !== order.fulfillment_status) {
@@ -76,7 +79,7 @@ export function parseMoneyToCents(value: unknown): number | null {
 
 async function paidOrderFor(brandOrder: BrandOrderRow): Promise<OrderRow | null> {
   const order = await getOrderById(brandOrder.order_id);
-  return order && order.status === "paid" ? order : null;
+  return order && order.status === "paid" && canManageOrderFulfillment(order) ? order : null;
 }
 
 async function emailContext(order: OrderRow) {
@@ -88,7 +91,7 @@ export async function markBrandOrderPlaced(input: { brandOrderId: string; brandO
   const brandOrder = await getBrandOrder(input.brandOrderId);
   if (!brandOrder) return fail("We could not find that brand order.");
   const order = await paidOrderFor(brandOrder);
-  if (!order || order.fulfillment_status === "cancelled" || order.fulfillment_status === "returned") return fail("This order is cancelled or unpaid. Do not buy it.");
+  if (!order || order.fulfillment_status === "cancelled" || order.fulfillment_status === "returned") return fail("This order is cancelled, unpaid, or not eligible for fulfillment. Do not buy it.");
   const claimed = await claim(brandOrder.id, ["queued", "needs_attention"], {
     status: "placed",
     placed_at: nowIso,
@@ -106,7 +109,7 @@ export async function saveBrandTracking(input: { brandOrderId: string; carrier?:
   const brandOrder = await getBrandOrder(input.brandOrderId);
   if (!brandOrder) return fail("We could not find that brand order.");
   const order = await paidOrderFor(brandOrder);
-  if (!order || order.fulfillment_status === "cancelled") return fail("This order is cancelled or unpaid.");
+  if (!order || order.fulfillment_status === "cancelled") return fail("This order is cancelled, unpaid, or not eligible for fulfillment.");
   const number = cleanText(input.trackingNumber, 120);
   const url = cleanUrl(input.trackingUrl);
   if (!number && !url) return fail("Enter a tracking number or a tracking link.");
@@ -137,6 +140,7 @@ export async function saveBrandTracking(input: { brandOrderId: string; carrier?:
 export async function markBrandOrderDelivered(input: { brandOrderId: string; actor: string }, nowIso = new Date().toISOString()): Promise<ActionResult> {
   const brandOrder = await getBrandOrder(input.brandOrderId);
   if (!brandOrder) return fail("We could not find that brand order.");
+  if (!(await paidOrderFor(brandOrder))) return fail(NONLIVE);
   const claimed = await claim(brandOrder.id, ["shipped"], { status: "delivered", delivered_at: nowIso });
   if (!claimed) return fail("Only a shipped order can be marked delivered.");
   await syncOrderFulfillment(brandOrder.order_id);
@@ -147,6 +151,7 @@ export async function markBrandOrderDelivered(input: { brandOrderId: string; act
 export async function flagBrandOrder(input: { brandOrderId: string; note: unknown; actor: string }): Promise<ActionResult> {
   const brandOrder = await getBrandOrder(input.brandOrderId);
   if (!brandOrder) return fail("We could not find that brand order.");
+  if (!(await paidOrderFor(brandOrder))) return fail(NONLIVE);
   const note = cleanText(input.note, 500);
   if (!note) return fail("Say what is wrong so the next person knows.");
   const claimed = await claim(brandOrder.id, ["queued", "placed"], { status: "needs_attention", note });
@@ -159,6 +164,7 @@ export async function flagBrandOrder(input: { brandOrderId: string; note: unknow
 export async function clearBrandOrderFlag(input: { brandOrderId: string; actor: string }): Promise<ActionResult> {
   const brandOrder = await getBrandOrder(input.brandOrderId);
   if (!brandOrder) return fail("We could not find that brand order.");
+  if (!(await paidOrderFor(brandOrder))) return fail(NONLIVE);
   const claimed = await claim(brandOrder.id, ["needs_attention"], { status: brandOrder.placed_at ? "placed" : "queued", note: null });
   if (!claimed) return fail("It is not flagged any more.");
   await syncOrderFulfillment(brandOrder.order_id);
@@ -184,6 +190,7 @@ export async function cancelPaidOrder(input: { orderId: string; reason: unknown;
   const email = deps.email ?? sendOrderEmail;
   const order = await getOrderById(input.orderId);
   if (!order || order.status !== "paid") return fail("Only a paid order can be cancelled and refunded.");
+  if (!canManageOrderFulfillment(order)) return fail(NONLIVE);
   if (order.fulfillment_status === "cancelled") return fail("This order is already cancelled.");
   const brandOrders = await getBrandOrders(order.id);
   if (brandOrders.some((b) => b.status === "shipped" || b.status === "delivered")) return fail("Part of this order has already shipped. Handle it as a return instead.");
@@ -223,7 +230,7 @@ export async function cancelBrandOrder(input: { brandOrderId: string; reason: un
   const brandOrder = await getBrandOrder(input.brandOrderId);
   if (!brandOrder) return fail("We could not find that brand order.");
   const order = await paidOrderFor(brandOrder);
-  if (!order) return fail("Only a paid order can be changed.");
+  if (!order) return fail("Only an eligible paid order can be changed.");
   const reason = cleanText(input.reason, 300) || "Sold out at the brand";
   const previous = brandOrder.status;
   const claimed = await claim(brandOrder.id, ["queued", "placed", "needs_attention"], { status: "cancelled", note: reason });
@@ -260,6 +267,7 @@ export async function refundAmount(input: { orderId: string; amountCents: number
   const email = deps.email ?? sendOrderEmail;
   const order = await getOrderById(input.orderId);
   if (!order || order.status !== "paid") return fail("Only a paid order can be refunded.");
+  if (!canManageOrderFulfillment(order)) return fail(NONLIVE);
   if (!input.amountCents || input.amountCents < 1) return fail("Enter the amount to refund, like 25.00.");
   const reason = cleanText(input.reason, 300);
   if (!reason) return fail("Add a reason. It goes on the order's history.");
@@ -273,6 +281,10 @@ export async function refundAmount(input: { orderId: string; amountCents: number
 
 export async function declineRequest(input: { requestId: string; note: unknown; actor: string }): Promise<ActionResult> {
   if (!/^[0-9a-f-]{36}$/i.test(input.requestId)) return fail("We could not find that request.");
+  const pending = await supabaseRest<Array<{ order_id: string }>>(`order_requests?id=eq.${input.requestId}&status=eq.requested&select=order_id&limit=1`, { noStore: true });
+  if (!pending[0]) return fail("That request was already handled.");
+  const order = await getOrderById(pending[0].order_id);
+  if (!order || !canManageOrderFulfillment(order)) return fail(NONLIVE);
   const rows = await supabaseRest<Array<{ id: string; order_id: string; kind: string }>>(`order_requests?id=eq.${input.requestId}&status=eq.requested`, { method: "PATCH", body: { status: "declined", resolved_at: new Date().toISOString(), resolved_by: input.actor.slice(0, 80), resolution_note: cleanText(input.note, 300) || null }, noStore: true });
   const request = rows[0];
   if (!request) return fail("That request was already handled.");
@@ -292,6 +304,7 @@ export async function completeReturn(input: { requestId: string; refundCents: nu
   if (request.status !== "requested") return fail("That return was already handled.");
   const order = await getOrderById(request.order_id);
   if (!order || order.status !== "paid") return fail("That order is not paid.");
+  if (!canManageOrderFulfillment(order)) return fail(NONLIVE);
   if (!input.refundCents || input.refundCents < 1) return fail("Enter how much to refund (the item price).");
   const result = await refund({ orderId: order.id, amountCents: input.refundCents, reason: cleanText(input.note, 300) || "Return received", actor: input.actor, key: `return-${request.id}` });
   if (!result.ok) return fail(result.message);
@@ -311,6 +324,7 @@ export async function sendDelayNote(input: { orderId: string; message: unknown; 
   const email = deps.email ?? sendOrderEmail;
   const order = await getOrderById(input.orderId);
   if (!order || order.status !== "paid") return fail("Only a paid order can get a delay note.");
+  if (!canManageOrderFulfillment(order)) return fail(NONLIVE);
   if (["cancelled", "returned", "delivered"].includes(order.fulfillment_status)) return fail("This order is already finished.");
   const message = cleanText(input.message, 500);
   if (!message) return fail("Write a line for the buyer about the delay.");
@@ -332,11 +346,11 @@ export async function saveInternalNote(input: { orderId: string; note: unknown; 
 /** What cancelling this brand's part would refund (its items plus delivery), or null if it cannot be found. */
 export async function brandOrderRefundCents(brandOrderId: string): Promise<number | null> {
   const brandOrder = await getBrandOrder(brandOrderId);
-  return brandOrder ? (brandOrder.brand_subtotal_cents ?? 0) + (brandOrder.brand_shipping_cents ?? 0) : null;
+  return brandOrder && await paidOrderFor(brandOrder) ? (brandOrder.brand_subtotal_cents ?? 0) + (brandOrder.brand_shipping_cents ?? 0) : null;
 }
 
 /** What is still refundable on an order (its total less earlier refunds), or null if it cannot be found. */
 export async function orderRefundableCents(orderId: string): Promise<number | null> {
   const order = await getOrderById(orderId);
-  return order ? Math.max(0, (order.total_cents ?? 0) - (await totalRefundedCents(order.id))) : null;
+  return order && canManageOrderFulfillment(order) ? Math.max(0, (order.total_cents ?? 0) - (await totalRefundedCents(order.id))) : null;
 }

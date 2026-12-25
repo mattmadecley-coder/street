@@ -1,5 +1,6 @@
 import { supabaseRest } from "@/lib/supabase-rest";
 import { loadQueue } from "@/lib/admin-orders-data";
+import { isLiveFulfillmentOrder, liveOrderJoinFilter, LIVE_FULFILLMENT_JOIN_FILTER } from "@/lib/order-mode";
 import type { Alert } from "@/lib/admin-alert-rules";
 
 /** When an order or a payment problem becomes an alert. */
@@ -93,11 +94,11 @@ export async function loadStoreAlertInput(nowMs: number): Promise<StoreAlertInpu
   };
 
   const [waiting, flagged, failures, disputes, refunds, queue] = await Promise.all([
-    safe(() => supabaseRest<Array<{ orders: { paid_at: string | null } | null }>>("brand_orders?status=in.(queued,needs_attention)&select=orders!inner(paid_at)&limit=500", { noStore: true }), []),
-    safe(() => supabaseRest<Array<{ id: string }>>("brand_orders?status=eq.needs_attention&select=id&limit=500", { noStore: true }), []),
-    safe(() => supabaseRest<Array<{ id: number }>>(`order_events?kind=eq.payment_failed&at=gte.${iso(dayAgo)}&select=id&limit=500`, { noStore: true }), []),
-    safe(() => supabaseRest<Array<{ id: number }>>(`order_events?kind=eq.dispute_opened&at=gte.${iso(nowMs - 30 * 86_400_000)}&select=id&limit=100`, { noStore: true }), []),
-    safe(() => supabaseRest<Array<{ amount: string | number }>>(`order_refunds?refunded_at=gte.${iso(dayAgo)}&select=amount&limit=500`, { noStore: true }), []),
+    safe(() => supabaseRest<Array<{ orders: { paid_at: string | null } | null }>>(`brand_orders?status=in.(queued,needs_attention)&select=orders!inner(paid_at)&limit=500&${LIVE_FULFILLMENT_JOIN_FILTER}`, { noStore: true }), []),
+    safe(() => supabaseRest<Array<{ id: string }>>(`brand_orders?status=eq.needs_attention&select=id,orders!inner(id)&limit=500&${LIVE_FULFILLMENT_JOIN_FILTER}`, { noStore: true }), []),
+    safe(() => supabaseRest<Array<{ id: number }>>(`order_events?kind=eq.payment_failed&at=gte.${iso(dayAgo)}&select=id,orders!inner(id)&limit=500&${liveOrderJoinFilter()}`, { noStore: true }), []),
+    safe(() => supabaseRest<Array<{ id: number }>>(`order_events?kind=eq.dispute_opened&at=gte.${iso(nowMs - 30 * 86_400_000)}&select=id,orders!inner(id)&limit=100&${liveOrderJoinFilter()}`, { noStore: true }), []),
+    safe(() => supabaseRest<Array<{ amount: string | number }>>(`order_refunds?refunded_at=gte.${iso(dayAgo)}&select=amount,orders!inner(id)&limit=500&${liveOrderJoinFilter()}`, { noStore: true }), []),
     safe(() => loadQueue(), []),
   ]);
 
@@ -107,6 +108,7 @@ export async function loadStoreAlertInput(nowMs: number): Promise<StoreAlertInpu
   let soldOut = 0;
   for (const group of queue) {
     for (const entry of group.toBuy) {
+      if (!isLiveFulfillmentOrder(entry.order)) continue;
       if (entry.items.some((item) => item.soldOutAtSync)) soldOut += 1;
       else if (entry.items.some((item) => item.currentBrandPriceCents !== null && item.brand_price_cents !== null && item.currentBrandPriceCents !== item.brand_price_cents)) priceChanged += 1;
     }

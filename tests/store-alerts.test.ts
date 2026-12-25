@@ -1,7 +1,8 @@
 // @ts-nocheck
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateStoreAlerts, mergeStoreAlerts, STORE_ALERT_LIMITS } from "../lib/store-alerts.ts";
+import * as db from "./fakes/supabase-rest.ts";
+import { evaluateStoreAlerts, loadStoreAlertInput, mergeStoreAlerts, STORE_ALERT_LIMITS } from "../lib/store-alerts.ts";
 
 const quiet = { stuckOrders: 0, oldestStuckHours: null, needsAttention: 0, priceChanged: 0, soldOut: 0, paymentFailures: 0, disputes: 0, refunds24h: 0, refundCents24h: 0, unavailable: false };
 const keys = (alerts) => alerts.map((a) => a.key);
@@ -56,4 +57,66 @@ test("merging puts order alerts in severity order and drops the all clear note",
   const store = evaluateStoreAlerts({ ...quiet, disputes: 1 });
   assert.deepEqual(keys(mergeStoreAlerts(analytics, store)), ["chargeback", "weak-ctr"]);
   assert.equal(mergeStoreAlerts(analytics, []), analytics);
+});
+
+const NOW = Date.parse("2026-12-25T18:00:00Z");
+const OLD = new Date(NOW - 80 * 3600000).toISOString();
+const RECENT = new Date(NOW - 3600000).toISOString();
+const PRODUCT = "11111111-1111-4111-8111-111111111111";
+
+function seedAlertRows(includeLive) {
+  db.__reset();
+  const testOrders = [
+    { id: "test", is_test: true, stripe_livemode: false },
+    { id: "nonlive", is_test: false, stripe_livemode: false },
+    { id: "test-live", is_test: true, stripe_livemode: true },
+  ].map(record => ({ status: "paid", fulfillment_status: "queued", paid_at: OLD, ...record }));
+  const inactiveOrders = [
+    { id: "inactive-cancelled", status: "paid", fulfillment_status: "cancelled" },
+    { id: "inactive-returned", status: "paid", fulfillment_status: "returned" },
+    { id: "inactive-unpaid", status: "pending", fulfillment_status: "awaiting_payment" },
+  ].map(record => ({ is_test: false, stripe_livemode: true, paid_at: OLD, ...record }));
+  const liveOrders = includeLive ? [
+    { id: "live-stock", status: "paid", fulfillment_status: "queued" },
+    { id: "live-price", status: "paid", fulfillment_status: "needs_attention" },
+  ].map(record => ({ is_test: false, stripe_livemode: true, paid_at: OLD, ...record })) : [];
+  const orders = [...testOrders, ...inactiveOrders, ...liveOrders];
+  db.__table("orders", orders);
+  db.__table("brand_orders", orders.map(order => ({
+    id: `brand-${order.id}`, order_id: order.id, brand_slug: "synthetic", status: order.id === "live-stock" ? "queued" : "needs_attention",
+  })));
+  db.__table("order_items", orders.map(order => ({
+    order_id: order.id, brand_slug: "synthetic", product_id: PRODUCT, variant_external_id: order.id === "live-price" ? "2" : "1", brand_price_cents: 1000,
+  })));
+  db.__table("brands", [{ slug: "synthetic", name: "Synthetic", store_url: null }]);
+  db.__table("product_variants", [
+    { product_id: PRODUCT, external_id: "1", available: false, price: 12 },
+    { product_id: PRODUCT, external_id: "2", available: true, price: 12 },
+  ]);
+  const paymentOrders = [...testOrders, ...(includeLive ? [{ id: "inactive-unpaid" }] : [])];
+  const disputeOrders = [...testOrders, ...(includeLive ? [{ id: "live-stock" }] : [])];
+  db.__table("order_events", [
+    ...paymentOrders.flatMap(order => Array.from({ length: 3 }, (_, i) => ({ id: `failed-${order.id}-${i}`, order_id: order.id, kind: "payment_failed", at: RECENT }))),
+    ...disputeOrders.map(order => ({ id: `dispute-${order.id}`, order_id: order.id, kind: "dispute_opened", at: RECENT })),
+  ]);
+  db.__table("order_refunds", disputeOrders.map(order => ({ order_id: order.id, amount: 450, refunded_at: RECENT })));
+}
+
+test("test and nonlive rows never raise operational alerts even if paid or flagged", async () => {
+  seedAlertRows(false);
+  const result = await loadStoreAlertInput(NOW);
+  assert.deepEqual(result, quiet);
+  assert.deepEqual(evaluateStoreAlerts(result), []);
+});
+
+test("genuine paid fulfillment alerts and live unpaid payment failures still work", async () => {
+  seedAlertRows(true);
+  const result = await loadStoreAlertInput(NOW);
+  assert.deepEqual(result, {
+    stuckOrders: 2, oldestStuckHours: 80, needsAttention: 1, priceChanged: 1, soldOut: 1,
+    paymentFailures: 3, disputes: 1, refunds24h: 1, refundCents24h: 45000, unavailable: false,
+  });
+  assert.deepEqual(keys(evaluateStoreAlerts(result)), [
+    "chargeback", "sold-out-after-payment", "brand-price-changed", "orders-stuck", "orders-need-attention", "payment-failures", "refund-spike",
+  ]);
 });
